@@ -1,18 +1,21 @@
 # État
-Version 1 : pics de volume (filtre actif > P90-20 dB, médiane locale
-±2 min, seuil +6 dB), clips de 30 s, h264_amf.
-VODtest : au moins 5 bons clips sur 10. Ratés : souffles micro, rien à
-l'écran. Silero et passe-haut 150 Hz essayés : non retenus.
-Un test échoue (3 pics au lieu de 1).
+Version 1 : pics de volume (filtre souffle actif, seuil +6 dB sur médiane
+locale ±2 min), clips de 30 s, h264_amf.
+30 candidats filtrés validés bons dans evaluation.csv (vod1, vod2/standard,
+vod2/reparti). Ratés initiaux : souffles micro, rien à l'écran. Silero,
+passe-haut 150 Hz et le modèle whisper small ne sont pas retenus.
+Un test échoue (3 pics au lieu de 1), documenté dans README.md.
+Transcriptions faites avec whisper.cpp Vulkan et large-v3-turbo, sous-titres
+ajustés (2 lignes de 42 caractères max) et rangés par clip dans clips/.
 
 # Étapes, dans l'ordre
-1. VODtest2 : version par défaut. Réussi si au moins 5 bons sur 10.
-2. Comprendre le test qui échoue avant de toucher à la règle.
-3. README Windows, puis étiqueter la version 1 (tag Git).
-4. whisper.cpp (Vulkan), modèle small, sur 30 candidats seulement,
-   pas sur toute la VOD. Réussi si le texte est compréhensible.
+1. VODtest2 : version par défaut. Réussi si au moins 5 bons sur 10. (fait)
+2. Comprendre le test qui échoue avant de toucher à la règle. (fait)
+3. README Windows, puis étiqueter la version 1 (tag Git). (fait)
+4. whisper.cpp (Vulkan), large-v3-turbo, sur 30 candidats seulement,
+   pas sur toute la VOD. Réussi si le texte est compréhensible. (fait)
 5. Ollama, petit modèle (~4B) : note les 30 candidats et garde 10.
-   Réussi s'il fait mieux que la version 1 sur les deux VOD.
+   Réussi s'il fait mieux que la version 1 sur les deux VOD. (en cours)
 6. Format vertical 9:16, puis sous-titres.
 7. Petite interface : regarder, garder ou jeter.
 8. Envoi YouTube (privé d'abord), puis TikTok (brouillon en sandbox).

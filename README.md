@@ -49,8 +49,8 @@ python -m pip install -r requirements-dev.txt
 ## Utilisation
 
 ```powershell
-.\.venv\Scripts\python.exe clips.py chemin\vers\vod.mp4
-.\.venv\Scripts\python.exe clips.py vod.mp4 --duree 30 --nombre 10 --sortie clips
+.\.venv\Scripts\python.exe clips.py chemin\vers\vod.mp4 --sortie clips\vod1
+.\.venv\Scripts\python.exe clips.py vod.mp4 --duree 30 --nombre 10 --sortie clips\vod1
 ```
 
 Options :
@@ -69,13 +69,13 @@ Exemples :
 
 ```powershell
 # Filtre souffle actif et sélection globale des 10 meilleurs pics
-.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --sortie clips_vod2
+.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --sortie clips\vod2\standard
 
 # Répartition en 5 tranches, filtre souffle actif
-.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --repartir --sortie clips_vod2_reparti
+.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --repartir --sortie clips\vod2\reparti
 
 # Sans filtre souffle
-.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --no-filtrer-souffle --sortie clips_vod2_sans_filtre
+.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --no-filtrer-souffle --sortie clips\vod2\sans_filtre
 ```
 
 ## Sorties
@@ -91,13 +91,46 @@ L'encodeur vidéo est choisi à chaque exécution par un test réel :
 `h264_amf` (AMD, 6 Mbit/s) s'il fonctionne, sinon `libx264` (`-preset medium
 -crf 18`).
 
+## Organisation des clips
+
+Les clips sont rangés dans `clips/`, un dossier par VOD et par mode, puis un
+dossier par clip contenant la vidéo et ses transcriptions :
+
+```
+clips/
+  vod1/                    (VODtest)
+    clips.csv
+    clip_01/
+      clip_01.mp4  clip_01.srt  clip_01.txt  clip_01.json
+    ...
+  vod2/
+    standard/              (VODtest2)
+      clips.csv
+      clip_01/ ...
+    reparti/               (VODtest2 --repartir)
+      clips.csv
+      clip_01/ ...
+  index.csv                (les 30 clips avec score et verdict)
+  README.md
+```
+
+Chaque `clips.csv` donne `nom,debut,fin,score` pour sa série. Les `.srt` sont
+ajustés par `sous_titres.py` à partir de la sortie JSON complète de
+whisper.cpp (`-ojf`), transcrite avec le modèle `large-v3-turbo` en Vulkan
+(2 lignes de 42 caractères maximum, durée 0,8 à 6 s). Le dossier `clips/` est
+ignoré par Git, comme les vidéos.
+
+Attention : avec `clips.py`, passer `--sortie clips\vodX\<mode>` (par exemple
+`--sortie clips\vod2\standard`) ; le dossier de sortie par défaut reste
+`clips` si l'option n'est pas donnée.
+
 ## Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `45 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `57 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous.
 
 ## Notes et limites
