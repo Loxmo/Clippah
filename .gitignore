@@ -27,3 +27,7 @@ __pycache__/
 # Clips et résultats générés
 clips/
 clips.csv
+transcripts/
+
+# Modèles Whisper téléchargés (non versionnés)
+models/ggml-*.bin
