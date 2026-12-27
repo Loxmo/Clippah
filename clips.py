@@ -123,10 +123,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--filtrer-souffle",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=True,
         help=(
             "ecarte les pics dont la fenetre de 0,5 s est un souffle micro "
-            "(centroide < 80 Hz et energie >= 250 Hz < 6 %%; desactive par defaut)"
+            "(centroide < 80 Hz et energie >= 250 Hz < 6 %%; actif par defaut, "
+            "--no-filtrer-souffle pour desactiver)"
         ),
     )
     parser.add_argument(
@@ -175,7 +177,7 @@ def run(
     sortie: str | Path = "clips",
     passe_haut: float | None = None,
     repartir: bool = False,
-    filtrer_souffle: bool = False,
+    filtrer_souffle: bool = True,
 ) -> list[Path]:
     """Execute le pipeline complet et renvoie les clips crees."""
     tools = find_ffmpeg_tools()

@@ -17,13 +17,20 @@ def test_option_repartir_active_la_repartition() -> None:
     assert args.repartir is True
 
 
-def test_filtrer_souffle_est_desactive_par_defaut() -> None:
+def test_filtrer_souffle_est_actif_par_defaut() -> None:
     args = build_parser().parse_args(["vod.mp4"])
+
+    assert args.filtrer_souffle is True
+
+
+def test_option_no_filtrer_souffle_desactive_le_filtre() -> None:
+    args = build_parser().parse_args(["vod.mp4", "--no-filtrer-souffle"])
 
     assert args.filtrer_souffle is False
 
 
-def test_option_filtrer_souffle_active_le_filtre() -> None:
-    args = build_parser().parse_args(["vod.mp4", "--filtrer-souffle"])
+def test_repartir_reste_desactive_meme_avec_filtre_actif() -> None:
+    args = build_parser().parse_args(["vod.mp4"])
 
+    assert args.repartir is False
     assert args.filtrer_souffle is True
