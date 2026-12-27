@@ -15,7 +15,13 @@ import csv
 from pathlib import Path
 import sys
 
-from detection import Clip, plan_clips
+from detection import (
+    Clip,
+    find_peaks,
+    plan_clips,
+    select_clips,
+    select_clips_per_slice,
+)
 from media import (
     MediaError,
     choose_video_encoder,
@@ -25,6 +31,7 @@ from media import (
     probe_media,
     validate_audio_track,
 )
+from souffle import decode_analysis_audio, split_souffle_peaks
 
 CSV_FILENAME = "clips.csv"
 CSV_HEADER = ("nom", "debut", "fin", "score")
@@ -115,6 +122,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--filtrer-souffle",
+        action="store_true",
+        help=(
+            "ecarte les pics dont la fenetre de 0,5 s est un souffle micro "
+            "(centroide < 80 Hz et energie >= 250 Hz < 6 %%; desactive par defaut)"
+        ),
+    )
+    parser.add_argument(
         "--sortie",
         default="clips",
         metavar="DOSSIER",
@@ -160,6 +175,7 @@ def run(
     sortie: str | Path = "clips",
     passe_haut: float | None = None,
     repartir: bool = False,
+    filtrer_souffle: bool = False,
 ) -> list[Path]:
     """Execute le pipeline complet et renvoie les clips crees."""
     tools = find_ffmpeg_tools()
@@ -190,14 +206,39 @@ def run(
     )
     print(f"Fenetres analysees : {len(curve)} ({curve.window_seconds:.1f} s)")
 
-    clips = plan_clips(
-        curve.times,
-        curve.levels,
-        video_duration=media.duration,
-        clip_duration=duree,
-        max_clips=nombre,
-        repartir=repartir,
-    )
+    if filtrer_souffle:
+        peaks = find_peaks(curve.times, curve.levels)
+        audio = decode_analysis_audio(
+            media.path, piste_audio, tools=tools
+        )
+        kept_peaks, souffle_peaks = split_souffle_peaks(peaks, audio)
+        print(
+            f"Filtre souffle : {len(souffle_peaks)} pic(s) ecarte(s) "
+            f"sur {len(peaks)}"
+        )
+        if repartir:
+            clips = select_clips_per_slice(
+                kept_peaks,
+                video_duration=media.duration,
+                clip_duration=duree,
+                max_clips=nombre,
+            )
+        else:
+            clips = select_clips(
+                kept_peaks,
+                video_duration=media.duration,
+                clip_duration=duree,
+                max_clips=nombre,
+            )
+    else:
+        clips = plan_clips(
+            curve.times,
+            curve.levels,
+            video_duration=media.duration,
+            clip_duration=duree,
+            max_clips=nombre,
+            repartir=repartir,
+        )
     output_dir = Path(sortie)
     output_dir.mkdir(parents=True, exist_ok=True)
     csv_path = output_dir / CSV_FILENAME
@@ -248,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
             sortie=args.sortie,
             passe_haut=args.passe_haut,
             repartir=args.repartir,
+            filtrer_souffle=args.filtrer_souffle,
         )
     except MediaError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)

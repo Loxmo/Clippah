@@ -1,0 +1,131 @@
+"""Détection des souffles micro dans la fenêtre sonore d'un pic.
+
+Critère validé sur VODtest et VODtest2 : sur les 0,5 s qui suivent l'instant
+du pic, après retrait de la moyenne, le centroïde spectral est inférieur à
+80 Hz ET la part d'énergie au-dessus de 250 Hz est inférieure à 6 %.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from pathlib import Path
+import subprocess
+
+import numpy as np
+
+from detection import Peak
+from media import FFmpegTools, MediaError, find_ffmpeg_tools
+
+SAMPLE_RATE = 16000
+WINDOW_SECONDS = 0.5
+WINDOW_SAMPLES = int(SAMPLE_RATE * WINDOW_SECONDS)
+SOUFFLE_MAX_CENTROID_HZ = 80.0
+SOUFFLE_MAX_HIGH_ENERGY_RATIO = 0.06
+HIGH_ENERGY_FROM_HZ = 250.0
+
+
+def decode_analysis_audio(
+    video_path: str | Path,
+    audio_index: int = 0,
+    *,
+    tools: FFmpegTools | None = None,
+) -> np.ndarray:
+    """Décode toute la piste audio en mono 16 kHz float32 via FFmpeg."""
+    tools = tools or find_ffmpeg_tools()
+    command = [
+        tools.ffmpeg,
+        "-hide_banner",
+        "-nostats",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-i",
+        str(Path(video_path).resolve()),
+        "-map",
+        f"0:a:{audio_index}",
+        "-vn",
+        "-sn",
+        "-dn",
+        "-af",
+        f"aresample={SAMPLE_RATE},aformat=channel_layouts=mono",
+        "-f",
+        "f32le",
+        "-",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            encoding=None,
+            check=False,
+        )
+    except OSError as exc:
+        raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
+    if result.returncode != 0:
+        error = result.stderr.decode("utf-8", "replace").strip()
+        raise MediaError(
+            f"Échec du décodage audio de {Path(video_path).name} : {error}"
+        )
+    raw = result.stdout
+    if len(raw) % 4 != 0:
+        raise MediaError(
+            f"Flux PCM invalide pour {Path(video_path).name} : "
+            f"{len(raw)} octets"
+        )
+    return np.frombuffer(raw, dtype="<f4").astype(np.float32, copy=True)
+
+
+def _normalise_window(window: np.ndarray) -> np.ndarray:
+    samples = np.asarray(window, dtype=np.float64)
+    if samples.ndim != 1:
+        samples = samples.reshape(-1)
+    if samples.size < WINDOW_SAMPLES:
+        samples = np.pad(samples, (0, WINDOW_SAMPLES - samples.size))
+    elif samples.size > WINDOW_SAMPLES:
+        samples = samples[:WINDOW_SAMPLES]
+    return samples - samples.mean()
+
+
+def window_metrics(window: np.ndarray) -> tuple[float, float, float]:
+    """Retourne (centroïde Hz, part d'énergie >= 250 Hz, énergie totale)."""
+    samples = _normalise_window(window)
+    if not np.any(samples):
+        return 0.0, 0.0, 0.0
+    spectrum = (
+        np.abs(np.fft.rfft(samples * np.hanning(samples.size))) ** 2
+    )
+    total = float(spectrum.sum())
+    if total <= 0.0:
+        return 0.0, 0.0, 0.0
+    frequencies = np.fft.rfftfreq(samples.size, 1.0 / SAMPLE_RATE)
+    centroid = float((frequencies * spectrum).sum() / total)
+    high_ratio = float(
+        spectrum[frequencies >= HIGH_ENERGY_FROM_HZ].sum() / total
+    )
+    return centroid, high_ratio, total
+
+
+def is_souffle_window(window: np.ndarray) -> bool:
+    """Indique si une fenêtre audio correspond au critère de souffle."""
+    centroid, high_ratio, total = window_metrics(window)
+    return (
+        total > 0.0
+        and centroid < SOUFFLE_MAX_CENTROID_HZ
+        and high_ratio < SOUFFLE_MAX_HIGH_ENERGY_RATIO
+    )
+
+
+def split_souffle_peaks(
+    peaks: Sequence[Peak], audio: np.ndarray
+) -> tuple[list[Peak], list[Peak]]:
+    """Sépare les pics en (pics conservés, pics souffle écartés)."""
+    kept: list[Peak] = []
+    removed: list[Peak] = []
+    for peak in peaks:
+        start = max(0, int(round(peak.time * SAMPLE_RATE)))
+        window = audio[start : start + WINDOW_SAMPLES]
+        if is_souffle_window(window):
+            removed.append(peak)
+        else:
+            kept.append(peak)
+    return kept, removed
