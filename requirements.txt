@@ -1,0 +1,8 @@
+# Dependances d'execution (Python 3.14, Windows x64)
+# Inference CPU du modele Silero VAD ONNX : aucun paquet CUDA.
+numpy==2.5.5
+onnxruntime==1.32.0
+# Dependances transitives de onnxruntime
+flatbuffers==26.12.11
+packaging==26.4
+protobuf==7.37.1
