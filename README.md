@@ -4,6 +4,12 @@ Détecte les pics sonores d'une VOD et découpe des clips vidéo + son synchroni
 (30 s par défaut) avec un tableau `clips.csv`. La VOD d'origine n'est jamais
 modifiée.
 
+Objectif final : générer des clips à partir d'une VOD pour en faire des
+**formats courts** (9:16, sous-titrés) à publier sur YouTube Shorts et TikTok.
+Le pipeline avance par étapes : détection et découpe des clips, transcription,
+sélection des meilleurs moments, format vertical et sous-titres, interface de
+tri (regarder / garder / jeter), puis diffusion.
+
 ## Prérequis (Windows)
 
 - Windows 10/11 x64.
