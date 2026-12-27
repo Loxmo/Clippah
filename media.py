@@ -4,7 +4,8 @@ Ce module centralise tous les appels externes :
   - vérification de FFmpeg et ffprobe ;
   - lecture des informations d'un fichier avec ffprobe ;
   - extraction de la courbe de volume avec FFmpeg ;
-  - test réel de l'encodeur h264_amf, avec repli sur libx264.
+  - test réel de l'encodeur h264_amf, avec repli sur libx264 ;
+  - découpage des clips avec réencodage image et son.
 """
 
 from __future__ import annotations
@@ -310,6 +311,117 @@ def extract_volume_curve(
         levels=tuple(levels),
         window_seconds=window_seconds,
     )
+
+
+def cut_clip(
+    video_path: str | Path,
+    output_path: str | Path,
+    start: float,
+    duration: float,
+    audio_index: int = 0,
+    encoder: str = "h264_amf",
+    *,
+    tools: FFmpegTools | None = None,
+) -> Path:
+    """Découpe un clip en réencodant l'image et le son.
+
+    La lecture est avancée à ``start`` avant l'entrée FFmpeg, puis les deux
+    flux sont réencodés ensemble pendant ``duration`` secondes. Le
+    réencodage donne des bornes précises et un démarrage commun à 0 pour
+    l'image et le son. La VOD source n'est jamais ouverte en écriture.
+    """
+    if encoder not in {"h264_amf", "libx264"}:
+        raise ValueError(f"Encodeur vidéo non pris en charge : {encoder}")
+    if start < 0:
+        raise ValueError("start doit être positif ou nul")
+    if duration <= 0:
+        raise ValueError("duration doit être strictement positive")
+
+    tools = tools or find_ffmpeg_tools()
+    media = probe_media(video_path, tools)
+    validate_audio_track(media, audio_index)
+
+    source = media.path.resolve()
+    output = Path(output_path)
+    destination = output.resolve()
+    if destination == source:
+        raise MediaError(
+            "Le fichier de sortie ne peut pas être la VOD d'origine."
+        )
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    command = [
+        tools.ffmpeg,
+        "-hide_banner",
+        "-nostats",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-y",
+        "-ss",
+        f"{start:.3f}",
+        "-i",
+        str(source),
+        "-t",
+        f"{duration:.3f}",
+        "-map",
+        "0:v:0",
+        "-map",
+        f"0:a:{audio_index}",
+        "-sn",
+        "-dn",
+        "-c:v",
+        encoder,
+    ]
+    if encoder == "h264_amf":
+        command.extend(
+            [
+                "-b:v",
+                "6M",
+                "-maxrate",
+                "8M",
+                "-bufsize",
+                "12M",
+                "-quality",
+                "quality",
+            ]
+        )
+    else:
+        command.extend(["-preset", "medium", "-crf", "18"])
+    command.extend(
+        [
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            str(output),
+        ]
+    )
+
+    try:
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError as exc:
+        raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
+    if result.returncode != 0:
+        raise MediaError(
+            f"Echec du decoupage de {output.name} : "
+            f"{_last_error_line(result.stderr)}"
+        )
+    if not output.is_file() or output.stat().st_size == 0:
+        raise MediaError(
+            f"Le clip {output.name} n'a pas ete cree ou est vide."
+        )
+    return output
 
 
 def _test_encoder(

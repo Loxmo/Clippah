@@ -320,6 +320,68 @@ def test_reaction_dans_un_calme_court_entoure_de_son_normal() -> None:
     assert clips[0].start <= 300.0 <= clips[0].end
 
 
+def test_filtre_actif_exclut_une_fenetre_sous_p90_moins_20_db() -> None:
+    duration = 600.0
+    times = make_times(duration)
+    levels: list[float] = []
+
+    for index, time in enumerate(times):
+        if 200.0 <= time < 400.0:
+            level = -60.0 + 0.3 * math.sin(index * 0.5)
+        else:
+            level = -30.0 + 0.5 * math.sin(index * 0.4)
+        if 300.0 <= time < 302.0:
+            # +13 dB au-dessus du calme local, mais sous P90 - 20 dB.
+            level = -47.0
+        levels.append(level)
+
+    peaks = find_peaks(times, levels)
+    clips = plan_clips(
+        times, levels, video_duration=duration, clip_duration=30.0, max_clips=10
+    )
+
+    assert peaks == []
+    assert clips == []
+
+
+def test_mediane_locale_sur_fenetres_actives_et_score() -> None:
+    duration = 1000.0
+    times = make_times(duration)
+    levels: list[float] = []
+
+    for index, time in enumerate(times):
+        # 760 s de son normal (-34), 240 s de calme (-50) accessibles par
+        # des rampes douces de 30 s. La médiane GLOBALE vaut -34, mais la
+        # médiane LOCALE autour du pic (500 s) vaut -50.
+        if time < 350.0 or time >= 650.0:
+            baseline = -34.0
+        elif time < 380.0:
+            baseline = -34.0 - 16.0 * (time - 350.0) / 30.0
+        elif time < 620.0:
+            baseline = -50.0
+        else:
+            baseline = -50.0 + 16.0 * (time - 620.0) / 30.0
+        level = baseline + 0.3 * math.sin(index * 0.6)
+        if 500.0 <= time < 502.0:
+            level = -30.0 + 0.2 * math.sin(index * 0.9)
+        levels.append(level)
+
+    peaks = find_peaks(times, levels)
+    clips = plan_clips(
+        times, levels, video_duration=duration, clip_duration=30.0, max_clips=10
+    )
+
+    assert len(peaks) == 1
+    assert len(clips) == 1
+    peak = peaks[0]
+    assert peak.time == pytest.approx(500.0, abs=2.0)
+    assert peak.local_median_db == pytest.approx(-50.0, abs=0.5)
+    assert peak.score == pytest.approx(20.0, abs=0.7)
+    assert peak.score == pytest.approx(peak.level_db - peak.local_median_db)
+    assert clips[0].start == pytest.approx(clips[0].peak_time - 20.0)
+    assert clips[0].end == pytest.approx(clips[0].peak_time + 10.0)
+
+
 def test_reaction_dans_un_passage_calme_detectee() -> None:
     duration = 600.0
     times = make_times(duration)

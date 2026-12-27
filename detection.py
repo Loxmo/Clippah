@@ -3,6 +3,15 @@
 Ce module est volontairement indépendant de FFmpeg : il travaille sur une
 série de niveaux en dBFS et des instants en secondes. Toute la logique de
 décision est donc testable sans vidéo.
+
+Règle de détection :
+  1. P90 est calculé sur toutes les valeurs finies.
+  2. Une fenêtre est active si son niveau dépasse P90 - 20 dB.
+  3. Pour chaque fenêtre active, la médiane locale est calculée sur les
+     fenêtres actives situées à ±2 minutes.
+  4. La fenêtre est chaude si elle dépasse cette médiane locale d'au moins
+     6 dB.
+  5. Le score d'un pic est son niveau moins la médiane locale.
 """
 
 from __future__ import annotations
@@ -13,14 +22,14 @@ from dataclasses import dataclass
 import math
 
 # --- Constantes de détection (à modifier ici si besoin) ---
+ACTIVE_FILTER_MARGIN_DB = 20.0
+"""Une fenêtre est active si son niveau dépasse P90 - 20 dB."""
+
 LOCAL_HALF_WINDOW_SECONDS = 120.0
 """Demi-fenêtre glissante : 2 minutes avant et 2 minutes après chaque valeur."""
 
 MIN_EXCESS_ABOVE_MEDIAN_DB = 6.0
 """Une fenêtre chaude doit dépasser la médiane locale d'au moins 6 dB."""
-
-QUARTILE_FACTOR = 1.5
-"""Seuil de quartile : Q3 + QUARTILE_FACTOR * (Q3 - Q1)."""
 
 MAX_UNHOT_GAP_FRAMES = 1
 """Nombre maximal de fenêtres non chaudes tolérées dans un même événement."""
@@ -68,46 +77,33 @@ def _median_sorted(values: Sequence[float]) -> float:
     return (values[middle - 1] + values[middle]) / 2.0
 
 
-def _local_quartiles_sorted(
-    values: Sequence[float],
-) -> tuple[float, float, float]:
-    """Renvoie (médiane, Q1, Q3) d'une liste triée et non vide.
-
-    Les quartiles sont les médianes des deux moitiés (méthode des gonds de
-    Tukey). Pour un nombre impair de valeurs, la médiane appartient aux deux
-    moitiés.
-    """
-    count = len(values)
-    median = _median_sorted(values)
-    if count == 1:
-        return median, values[0], values[0]
-
-    middle = count // 2
-    if count % 2 == 0:
-        lower = values[:middle]
-        upper = values[middle:]
-    else:
-        lower = values[: middle + 1]
-        upper = values[middle:]
-
-    return median, _median_sorted(lower), _median_sorted(upper)
+def _percentile_sorted(values: Sequence[float], fraction: float) -> float:
+    """Quantile d'une liste triée, par interpolation linéaire."""
+    if not values:
+        raise ValueError("liste vide")
+    position = (len(values) - 1) * fraction
+    lower = int(math.floor(position))
+    upper = int(math.ceil(position))
+    if lower == upper:
+        return values[lower]
+    weight = position - lower
+    return values[lower] * (1.0 - weight) + values[upper] * weight
 
 
-def _local_statistics(
+def _active_and_local_medians(
     times: Sequence[float],
     levels: Sequence[float | None],
     half_window_seconds: float,
-) -> list[tuple[float, float, float] | None]:
-    """Calcule (médiane, Q1, Q3) locaux pour chaque fenêtre d'origine.
+    active_filter_margin_db: float,
+) -> tuple[list[bool], list[float | None]]:
+    """Applique le filtre actif et calcule les médianes locales.
 
-    Seules les valeurs finies participent aux statistiques. Les valeurs
-    None, NaN ou infinies (silence numérique ``-inf``) sont ignorées.
+    Seules les valeurs finies (temps et niveau) participent au P90. Les
+    fenêtres dont le niveau est strictement supérieur à P90 - marge sont
+    actives. Pour chaque fenêtre active, la médiane locale est calculée
+    uniquement sur les fenêtres actives situées dans ± demi-fenêtre.
     """
-    if len(times) != len(levels):
-        raise ValueError("times et levels doivent avoir la même longueur")
-    if half_window_seconds < 0:
-        raise ValueError("half_window_seconds doit être positif ou nul")
-
+    count = len(times)
     finite_points: list[tuple[float, float, int]] = []
     for index, (time, level) in enumerate(zip(times, levels)):
         if level is None:
@@ -118,27 +114,73 @@ def _local_statistics(
             continue
         finite_points.append((time_float, level_float, index))
 
-    finite_points.sort(key=lambda point: point[0])
-    finite_times = [point[0] for point in finite_points]
-    finite_levels = [point[1] for point in finite_points]
+    active_mask = [False] * count
+    medians: list[float | None] = [None] * count
+    if not finite_points:
+        return active_mask, medians
 
-    stats: list[tuple[float, float, float] | None] = [None] * len(times)
-    for position, (time, _level, original_index) in enumerate(finite_points):
+    finite_points.sort(key=lambda point: point[0])
+    sorted_levels = sorted(point[1] for point in finite_points)
+    p90 = _percentile_sorted(sorted_levels, 0.90)
+    active_threshold = p90 - active_filter_margin_db
+
+    active_points = [
+        point for point in finite_points if point[1] > active_threshold
+    ]
+    if not active_points:
+        return active_mask, medians
+
+    active_times = [point[0] for point in active_points]
+    active_levels = [point[1] for point in active_points]
+
+    for position, (time, _level, original_index) in enumerate(active_points):
+        active_mask[original_index] = True
         left = bisect_left(
-            finite_times, time - half_window_seconds - _EPSILON
+            active_times, time - half_window_seconds - _EPSILON
         )
         right = bisect_right(
-            finite_times, time + half_window_seconds + _EPSILON
+            active_times, time + half_window_seconds + _EPSILON
         )
-        # On inclut toujours la valeur courante, même si deux timestamps
-        # identiques ou un demi-tour de bisect pouvaient l'exclure.
+        # La fenêtre courante fait toujours partie de son propre voisinage.
         if not (left <= position < right):
             left = min(left, position)
             right = max(right, position + 1)
-        window = sorted(finite_levels[left:right])
-        stats[original_index] = _local_quartiles_sorted(window)
+        window = sorted(active_levels[left:right])
+        medians[original_index] = _median_sorted(window)
 
-    return stats
+    return active_mask, medians
+
+
+def hot_windows(
+    times: Sequence[float],
+    levels: Sequence[float | None],
+    *,
+    half_window_seconds: float = LOCAL_HALF_WINDOW_SECONDS,
+    min_excess_db: float = MIN_EXCESS_ABOVE_MEDIAN_DB,
+    active_filter_margin_db: float = ACTIVE_FILTER_MARGIN_DB,
+) -> list[bool]:
+    """Indique, pour chaque fenêtre, si elle est chaude.
+
+    Une fenêtre est chaude si elle est active et si son niveau dépasse la
+    médiane locale des fenêtres actives d'au moins ``min_excess_db`` dB.
+    """
+    if len(times) != len(levels):
+        raise ValueError("times et levels doivent avoir la même longueur")
+
+    active_mask, medians = _active_and_local_medians(
+        times, levels, half_window_seconds, active_filter_margin_db
+    )
+
+    hot = [False] * len(times)
+    for index, level in enumerate(levels):
+        if not active_mask[index]:
+            continue
+        median = medians[index]
+        if median is None:
+            continue
+        if float(level) - median >= min_excess_db - _EPSILON:
+            hot[index] = True
+    return hot
 
 
 def find_peaks(
@@ -147,17 +189,10 @@ def find_peaks(
     *,
     half_window_seconds: float = LOCAL_HALF_WINDOW_SECONDS,
     min_excess_db: float = MIN_EXCESS_ABOVE_MEDIAN_DB,
-    quartile_factor: float = QUARTILE_FACTOR,
     max_gap_frames: int = MAX_UNHOT_GAP_FRAMES,
+    active_filter_margin_db: float = ACTIVE_FILTER_MARGIN_DB,
 ) -> list[Peak]:
     """Détecte les pics sonores, triés par instant croissant.
-
-    Pour chaque fenêtre finie :
-      - médiane, Q1 et Q3 sont calculés sur les fenêtres finies situées à
-        ± ``half_window_seconds`` ;
-      - la fenêtre est chaude si elle est strictement au-dessus de
-        ``Q3 + quartile_factor * (Q3 - Q1)`` ET si elle dépasse la médiane
-        locale d'au moins ``min_excess_db`` dB.
 
     Les fenêtres chaudes consécutives forment un événement. Un trou d'au plus
     ``max_gap_frames`` fenêtres non chaudes est fusionné dans l'événement.
@@ -170,20 +205,19 @@ def find_peaks(
         raise ValueError("max_gap_frames doit être positif ou nul")
 
     count = len(times)
-    stats = _local_statistics(times, levels, half_window_seconds)
+    active_mask, medians = _active_and_local_medians(
+        times, levels, half_window_seconds, active_filter_margin_db
+    )
 
     hot = [False] * count
     for index, level in enumerate(levels):
-        local = stats[index]
-        if local is None:
+        if not active_mask[index]:
             continue
-        median, q1, q3 = local
-        level_float = float(level)
-        fence = q3 + quartile_factor * (q3 - q1)
-        hot[index] = (
-            level_float > fence + _EPSILON
-            and level_float - median >= min_excess_db - _EPSILON
-        )
+        median = medians[index]
+        if median is None:
+            continue
+        if float(level) - median >= min_excess_db - _EPSILON:
+            hot[index] = True
 
     peaks: list[Peak] = []
     index = 0
@@ -228,7 +262,8 @@ def find_peaks(
                 best = candidate
 
         level_best = float(levels[best])
-        median, _q1, _q3 = stats[best]  # type: ignore[misc]
+        median = medians[best]
+        assert median is not None
         peaks.append(
             Peak(
                 time=float(times[best]),
