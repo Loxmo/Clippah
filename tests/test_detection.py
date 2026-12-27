@@ -12,6 +12,7 @@ from detection import (
     find_peaks,
     plan_clips,
     select_clips,
+    select_clips_per_slice,
 )
 
 DT = 0.5
@@ -449,3 +450,101 @@ def test_meilleur_score_est_la_reaction_dans_le_passage_calme() -> None:
     assert best.score == pytest.approx(best.level_db - best.local_median_db)
     assert best.score >= 13.0
     assert all(other.score < best.score for other in peaks if other is not best)
+
+
+# ---------------------------------------------------------------------------
+# Répartition en 5 tranches
+# ---------------------------------------------------------------------------
+
+
+def test_repartition_garde_au_plus_deux_meilleurs_pics_par_tranche() -> None:
+    duration = 500.0
+    peaks: list[Peak] = []
+    for slice_index in range(5):
+        base = slice_index * 100.0
+        # Trois pics espacés de 31 s : les clips de 30 s ne se chevauchent pas.
+        peaks.append(synthetic_peak(time=base + 20.0, score=10.0 + slice_index))
+        peaks.append(synthetic_peak(time=base + 51.0, score=30.0 + slice_index))
+        peaks.append(synthetic_peak(time=base + 82.0, score=20.0 + slice_index))
+    peaks.reverse()
+
+    clips = select_clips_per_slice(
+        peaks, video_duration=duration, clip_duration=30.0, max_clips=10
+    )
+
+    expected_times = [
+        base + offset
+        for base in (0.0, 100.0, 200.0, 300.0, 400.0)
+        for offset in (51.0, 82.0)
+    ]
+    assert [clip.peak_time for clip in clips] == expected_times
+    assert len(clips) == 10
+    for slice_index in range(5):
+        in_slice = [
+            clip
+            for clip in clips
+            if slice_index * 100.0 <= clip.peak_time < (slice_index + 1) * 100.0
+        ]
+        assert len(in_slice) == 2
+
+
+def test_repartition_ecarte_le_chevauchement_a_la_limite_de_tranche() -> None:
+    peaks = [
+        synthetic_peak(time=98.0, score=15.0),   # tranche 0, clip [78, 108]
+        synthetic_peak(time=102.0, score=20.0),  # tranche 1, clip [82, 112]
+    ]
+
+    clips = select_clips_per_slice(
+        peaks, video_duration=500.0, clip_duration=30.0, max_clips=10
+    )
+
+    assert [clip.peak_time for clip in clips] == [102.0]
+    assert clips[0].score == pytest.approx(20.0)
+
+
+def test_repartition_ne_complete_pas_une_tranche_sans_pic() -> None:
+    peaks = [
+        synthetic_peak(time=20.0, score=10.0),
+        synthetic_peak(time=51.0, score=30.0),
+        synthetic_peak(time=82.0, score=20.0),
+    ]
+
+    clips = select_clips_per_slice(
+        peaks, video_duration=500.0, clip_duration=30.0, max_clips=10
+    )
+
+    assert [clip.peak_time for clip in clips] == [51.0, 82.0]
+
+
+def test_repartition_pic_sur_une_limite_appartient_a_la_tranche_suivante() -> None:
+    peaks = [
+        synthetic_peak(time=95.0, score=20.0),
+        synthetic_peak(time=97.0, score=10.0),
+        synthetic_peak(time=100.0, score=30.0),
+        synthetic_peak(time=102.0, score=5.0),
+    ]
+
+    clips = select_clips_per_slice(
+        peaks, video_duration=500.0, clip_duration=1.0, max_clips=10
+    )
+
+    assert [clip.peak_time for clip in clips] == [95.0, 97.0, 100.0, 102.0]
+
+
+def test_repartition_plafonne_globalement_au_nombre_de_pics_par_tranche() -> None:
+    peaks = [
+        synthetic_peak(time=slice_index * 100.0 + 20.0, score=10.0 + slice_index)
+        for slice_index in range(5)
+    ] + [
+        synthetic_peak(time=slice_index * 100.0 + 60.0, score=20.0 + slice_index)
+        for slice_index in range(5)
+    ]
+
+    clips = select_clips_per_slice(
+        peaks, video_duration=500.0, clip_duration=30.0, max_clips=7
+    )
+
+    assert len(clips) == 5
+    assert [clip.peak_time for clip in clips] == [
+        60.0, 160.0, 260.0, 360.0, 460.0
+    ]

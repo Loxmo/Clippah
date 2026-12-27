@@ -106,6 +106,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--repartir",
+        action="store_true",
+        help=(
+            "decoupe la VOD en 5 tranches egales et retient au plus "
+            "nombre/5 meilleurs pics par tranche, sans chevauchement "
+            "(desactive par defaut)"
+        ),
+    )
+    parser.add_argument(
         "--sortie",
         default="clips",
         metavar="DOSSIER",
@@ -150,6 +159,7 @@ def run(
     piste_audio: int = 0,
     sortie: str | Path = "clips",
     passe_haut: float | None = None,
+    repartir: bool = False,
 ) -> list[Path]:
     """Execute le pipeline complet et renvoie les clips crees."""
     tools = find_ffmpeg_tools()
@@ -186,6 +196,7 @@ def run(
         video_duration=media.duration,
         clip_duration=duree,
         max_clips=nombre,
+        repartir=repartir,
     )
     output_dir = Path(sortie)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -236,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
             piste_audio=args.piste_audio,
             sortie=args.sortie,
             passe_haut=args.passe_haut,
+            repartir=args.repartir,
         )
     except MediaError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)

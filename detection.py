@@ -361,13 +361,95 @@ def select_clips(
     return selected
 
 
+def select_clips_per_slice(
+    peaks: Sequence[Peak],
+    video_duration: float,
+    clip_duration: float,
+    max_clips: int,
+    *,
+    slice_count: int = 5,
+) -> list[Clip]:
+    """Sélectionne les meilleurs pics de chaque tranche égale de la VOD.
+
+    La VOD est découpée en ``slice_count`` tranches égales. Un pic appartient
+    à la tranche contenant son instant (une borne intérieure appartient à la
+    tranche suivante). Chaque tranche fournit au plus ``max_clips //
+    slice_count`` clips ; une tranche sans pic n'est pas complétée.
+
+    Les candidats sont examinés par score décroissant (puis par instant
+    croissant), tous les clips déjà retenus étant pris en compte : un clip
+    qui chevauche un clip d'une autre tranche, notamment à la limite entre
+    deux tranches, est écarté. Les clips retenus sont renvoyés dans l'ordre
+    chronologique.
+    """
+    if slice_count <= 0:
+        raise ValueError("slice_count doit être strictement positif")
+    if video_duration <= 0:
+        raise ValueError("la durée de la vidéo doit être strictement positive")
+    if clip_duration <= 0:
+        raise ValueError("la durée du clip doit être strictement positive")
+    if max_clips <= 0:
+        return []
+
+    per_slice_limit = max_clips // slice_count
+    if per_slice_limit <= 0:
+        return []
+
+    inner_boundaries = [
+        video_duration * index / slice_count
+        for index in range(1, slice_count)
+    ]
+    candidates: list[tuple[int, Clip]] = []
+    for peak in peaks:
+        slice_index = bisect_right(inner_boundaries, peak.time)
+        slice_index = min(max(slice_index, 0), slice_count - 1)
+        start, end = compute_clip_bounds(
+            peak.time, video_duration, clip_duration
+        )
+        candidates.append(
+            (
+                slice_index,
+                Clip(
+                    start=start,
+                    end=end,
+                    peak_time=peak.time,
+                    score=peak.score,
+                ),
+            )
+        )
+
+    candidates.sort(key=lambda item: (-item[1].score, item[1].peak_time))
+
+    selected: list[Clip] = []
+    counts = [0] * slice_count
+    for slice_index, candidate in candidates:
+        if counts[slice_index] >= per_slice_limit:
+            continue
+        if any(
+            _overlap(candidate.start, candidate.end, kept.start, kept.end)
+            for kept in selected
+        ):
+            continue
+        selected.append(candidate)
+        counts[slice_index] += 1
+
+    selected.sort(key=lambda clip: (clip.start, clip.peak_time))
+    return selected
+
+
 def plan_clips(
     times: Sequence[float],
     levels: Sequence[float | None],
     video_duration: float,
     clip_duration: float = 30.0,
     max_clips: int = 10,
+    *,
+    repartir: bool = False,
 ) -> list[Clip]:
     """Enchaîne détection des pics et sélection des clips."""
     peaks = find_peaks(times, levels)
+    if repartir:
+        return select_clips_per_slice(
+            peaks, video_duration, clip_duration, max_clips
+        )
     return select_clips(peaks, video_duration, clip_duration, max_clips)
