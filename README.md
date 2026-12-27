@@ -8,7 +8,9 @@ Objectif final : générer des clips à partir d'une VOD pour en faire des
 **formats courts** (9:16, sous-titrés) à publier sur YouTube Shorts et TikTok.
 Le pipeline avance par étapes : détection et découpe des clips, transcription,
 sélection des meilleurs moments, format vertical et sous-titres, interface de
-tri (regarder / garder / jeter), puis diffusion.
+tri (regarder / garder / jeter), puis diffusion. Le montage pourra être
+automatique : les sous-titres seront incrustés directement sur la vidéo, et il
+faudra aussi pouvoir produire le format « caméra jeu ».
 
 ## Prérequis (Windows)
 
