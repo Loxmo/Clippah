@@ -238,31 +238,44 @@ def extract_volume_curve(
     tools: FFmpegTools | None = None,
     window_seconds: float = 0.5,
     sample_rate: int = 16000,
+    highpass_hz: float | None = None,
 ) -> VolumeCurve:
     """Mesure le niveau RMS de la piste audio par fenêtres successives.
 
     FFmpeg convertit l'audio en mono à ``sample_rate`` Hz, le découpe en
     fenêtres de ``window_seconds`` secondes, puis ``astats`` fournit le RMS
-    de chaque fenêtre. Le résultat est lu sur la sortie standard : aucun
-    fichier temporaire n'est créé et la VOD n'est jamais modifiée.
+    de chaque fenêtre. Si ``highpass_hz`` est fourni, un filtre passe-haut
+    FFmpeg de cette fréquence est appliqué uniquement à cette analyse. Le
+    résultat est lu sur la sortie standard : aucun fichier temporaire n'est
+    créé et la VOD n'est jamais modifiée.
     """
     if window_seconds <= 0:
         raise ValueError("window_seconds doit être strictement positif")
     if sample_rate <= 0:
         raise ValueError("sample_rate doit être strictement positif")
+    if highpass_hz is not None:
+        if not math.isfinite(highpass_hz) or highpass_hz <= 0:
+            raise ValueError("highpass_hz doit être strictement positif")
 
     tools = tools or find_ffmpeg_tools()
     media = probe_media(video_path, tools)
     validate_audio_track(media, audio_index)
 
     samples_per_window = max(1, int(round(window_seconds * sample_rate)))
-    filter_chain = (
-        f"aresample={sample_rate},"
-        "aformat=channel_layouts=mono,"
-        f"asetnsamples=n={samples_per_window}:p=0,"
-        "astats=metadata=1:reset=1,"
-        "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-"
+    filter_parts = [
+        f"aresample={sample_rate}",
+        "aformat=channel_layouts=mono",
+    ]
+    if highpass_hz is not None:
+        filter_parts.append(f"highpass=f={highpass_hz:g}")
+    filter_parts.extend(
+        [
+            f"asetnsamples=n={samples_per_window}:p=0",
+            "astats=metadata=1:reset=1",
+            "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+        ]
     )
+    filter_chain = ",".join(filter_parts)
     command = [
         tools.ffmpeg,
         "-hide_banner",

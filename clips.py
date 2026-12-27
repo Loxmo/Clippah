@@ -96,6 +96,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="numero de la piste audio a analyser (0 par defaut)",
     )
     parser.add_argument(
+        "--passe-haut",
+        type=_positive_float,
+        default=None,
+        metavar="HZ",
+        help=(
+            "filtre passe-haut (Hz) applique uniquement a l'analyse du volume, "
+            "pas au son des clips (desactive par defaut)"
+        ),
+    )
+    parser.add_argument(
         "--sortie",
         default="clips",
         metavar="DOSSIER",
@@ -139,6 +149,7 @@ def run(
     nombre: int = 10,
     piste_audio: int = 0,
     sortie: str | Path = "clips",
+    passe_haut: float | None = None,
 ) -> list[Path]:
     """Execute le pipeline complet et renvoie les clips crees."""
     tools = find_ffmpeg_tools()
@@ -154,8 +165,19 @@ def run(
         f"{track.channels} canal/canaux, {track.sample_rate} Hz)"
     )
 
-    print("Analyse du volume...")
-    curve = extract_volume_curve(media.path, piste_audio, tools=tools)
+    if passe_haut is None:
+        print("Analyse du volume...")
+    else:
+        print(
+            f"Analyse du volume avec filtre passe-haut {passe_haut:g} Hz "
+            "(analyse seulement, pas le son des clips)..."
+        )
+    curve = extract_volume_curve(
+        media.path,
+        piste_audio,
+        tools=tools,
+        highpass_hz=passe_haut,
+    )
     print(f"Fenetres analysees : {len(curve)} ({curve.window_seconds:.1f} s)")
 
     clips = plan_clips(
@@ -213,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
             nombre=args.nombre,
             piste_audio=args.piste_audio,
             sortie=args.sortie,
+            passe_haut=args.passe_haut,
         )
     except MediaError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)
