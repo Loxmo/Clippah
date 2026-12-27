@@ -1,11 +1,21 @@
-nom,verdict
-clip_01.mp4,bon
-clip_02.mp4,mauvais
-clip_03.mp4,à confirmer
-clip_04.mp4,bon
-clip_05.mp4,mauvais
-clip_06.mp4,mauvais
-clip_07.mp4,mauvais
-clip_08.mp4,bon
-clip_09.mp4,bon
-clip_10.mp4,bon
+vod,nom,verdict,commentaire
+VODtest,clip_01.mp4,bon,
+VODtest,clip_02.mp4,mauvais,
+VODtest,clip_03.mp4,à confirmer,
+VODtest,clip_04.mp4,bon,
+VODtest,clip_05.mp4,mauvais,
+VODtest,clip_06.mp4,mauvais,
+VODtest,clip_07.mp4,mauvais,
+VODtest,clip_08.mp4,bon,
+VODtest,clip_09.mp4,bon,
+VODtest,clip_10.mp4,bon,
+VODtest2,clip_01.mp4,bon,
+VODtest2,clip_02.mp4,bon,
+VODtest2,clip_03.mp4,bon,
+VODtest2,clip_04.mp4,bon,
+VODtest2,clip_05.mp4,mauvais,souffle
+VODtest2,clip_06.mp4,bon,
+VODtest2,clip_07.mp4,mauvais,"légère hausse de voix, rien à l'écran"
+VODtest2,clip_08.mp4,mauvais,souffle
+VODtest2,clip_09.mp4,bon,
+VODtest2,clip_10.mp4,bon,
