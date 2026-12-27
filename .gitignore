@@ -1,0 +1,29 @@
+# Environnements virtuels Python
+.venv/
+venv/
+
+# Caches et fichiers Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# VOD, vidéos et fichiers audio : jamais versionnés
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.m4v
+*.ts
+*.flv
+*.wmv
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.flac
+*.ogg
+
+# Clips et résultats générés
+clips/
+clips.csv
