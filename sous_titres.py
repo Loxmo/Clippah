@@ -42,6 +42,10 @@ def split_sentences(text: str) -> list[str]:
     return [part.strip() for part in parts if part.strip()]
 
 
+def _fits_two_lines(text: str) -> bool:
+    return len(wrap_two_lines(text)) <= MAX_LINES
+
+
 def _split_words(text: str, max_chars: int) -> list[str]:
     words = text.split()
     chunks: list[str] = []
@@ -58,9 +62,26 @@ def _split_words(text: str, max_chars: int) -> list[str]:
     return chunks
 
 
+def _split_words_to_fit(text: str) -> list[str]:
+    """Découpe aux espaces pour que chaque morceau tienne sur deux lignes."""
+    words = text.split()
+    chunks: list[str] = []
+    current: list[str] = []
+    for word in words:
+        trial = " ".join(current + [word])
+        if current and not _fits_two_lines(trial):
+            chunks.append(" ".join(current))
+            current = [word]
+        else:
+            current.append(word)
+    if current:
+        chunks.append(" ".join(current))
+    return chunks
+
+
 def _pack_clauses(text: str, max_chars: int) -> list[str]:
     """Découpe un texte trop long, de préférence aux virgules et points-virgules."""
-    if len(text) <= max_chars:
+    if len(text) <= max_chars and _fits_two_lines(text):
         return [text]
     clauses = [
         part.strip()
@@ -72,16 +93,23 @@ def _pack_clauses(text: str, max_chars: int) -> list[str]:
         current = ""
         for clause in clauses:
             trial = f"{current} {clause}".strip()
-            if current and len(trial) > max_chars:
+            if current and (
+                len(trial) > max_chars or not _fits_two_lines(trial)
+            ):
                 chunks.append(current)
                 current = clause
             else:
                 current = trial
         if current:
             chunks.append(current)
-        if all(len(chunk) <= max_chars for chunk in chunks):
-            return chunks
-    return _split_words(text, max_chars)
+        result: list[str] = []
+        for chunk in chunks:
+            if _fits_two_lines(chunk):
+                result.append(chunk)
+            else:
+                result.extend(_split_words_to_fit(chunk))
+        return result
+    return _split_words_to_fit(text)
 
 
 def _weight(text: str) -> int:
@@ -145,7 +173,7 @@ def _build_unit_captions(
         current = units[0]
         for unit in units[1:]:
             trial = f"{current} {unit}"
-            if len(trial) <= MAX_CAPTION_CHARS:
+            if len(trial) <= MAX_CAPTION_CHARS and _fits_two_lines(trial):
                 current = trial
             else:
                 merged.append(current)
@@ -179,6 +207,8 @@ def _split_long_captions(captions: list[Caption]) -> list[Caption]:
             continue
         parts = min(len(words), int(duration // MAX_DURATION_SECONDS) + 1)
         chunks = _balanced_word_chunks(caption.text, parts)
+        if any(not _fits_two_lines(chunk) for chunk in chunks):
+            chunks = _split_words_to_fit(caption.text)
         if len(chunks) <= 1:
             result.append(caption)
             continue
@@ -208,6 +238,7 @@ def _merge_short_captions(captions: list[Caption]) -> list[Caption]:
             if (
                 too_short
                 and len(trial) <= MAX_CAPTION_CHARS
+                and _fits_two_lines(trial)
                 and merged_duration <= MAX_MERGE_DURATION_SECONDS
             ):
                 result[-1] = Caption(

@@ -45,6 +45,19 @@ def test_ligne_longue_coupee_en_deux_lignes_de_42_caracteres_max() -> None:
     assert " ".join(lines) == text
 
 
+def test_texte_qui_ne_tient_pas_en_deux_lignes_est_decoupe() -> None:
+    text = (
+        "Je vais faire des live ou je fais des prompt de Claude, "
+        "voila c'est bon, c'est bon,"
+    )
+
+    captions = build_captions([(0.0, 3.0, text)])
+
+    assert len(captions) >= 2
+    assert all(len(wrap_two_lines(caption.text)) <= 2 for caption in captions)
+    assert " ".join(caption.text for caption in captions) == text
+
+
 def test_phrase_longue_decoupee_en_sous_titres_lisibles() -> None:
     text = (
         "pourquoi il a pousse la balle quand ca frere je courais meme pas "
