@@ -152,6 +152,23 @@ def test_transcrire_clips_utilise_les_memes_reglages(
     assert "-->" in srt
 
 
+def test_transcription_remplit_un_dossier_existant_sans_modifier_la_video(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dossier, clip_dir = _preparer_clip(tmp_path)
+    video = clip_dir / "clip_01.mp4"
+    avant = video.read_bytes()
+    _installer_faux_run(monkeypatch)
+
+    nombre = transcrire_clips(dossier, **_outils(tmp_path))
+
+    assert nombre == 1
+    assert video.read_bytes() == avant
+    srt = clip_dir / "clip_01.srt"
+    assert srt.is_file()
+    assert "Bonjour tout le monde." in srt.read_text(encoding="utf-8")
+
+
 def test_transcrire_plusieurs_clips_dans_l_ordre(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -372,7 +372,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `154 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `155 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous.
 
 ## Notes et limites
