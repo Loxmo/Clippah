@@ -4,7 +4,7 @@ locale ±2 min), clips de 30 s, h264_amf.
 30 candidats filtrés validés bons dans evaluation.csv (vod1, vod2/standard,
 vod2/reparti). Ratés initiaux : souffles micro, rien à l'écran. Silero,
 passe-haut 150 Hz et le modèle whisper small ne sont pas retenus.
-Un test échoue (3 pics au lieu de 1), documenté dans README.md.
+Un test échoue (3 pics au lieu de 1), documenté dans docs/technique.md.
 Transcriptions faites avec whisper.cpp Vulkan et large-v3-turbo, sous-titres
 ajustés (2 lignes de 42 caractères max) et rangés par clip dans clips/.
 Choix selon le volume et l'accroche du texte (accroche.py), désactivé par défaut

@@ -1,684 +1,76 @@
 # Clippah
 
-Détecte les pics sonores d'une VOD et découpe des clips vidéo + son synchronisés
-(30 s par défaut) avec un tableau `clips.csv`. La VOD d'origine n'est jamais
-modifiée.
+Clippah trouve les moments forts d'une VOD et en fait des vidéos verticales
+sous-titrées pour YouTube Shorts ou TikTok. Tout tourne sur ton PC, et tes VOD ne
+sont jamais modifiées.
 
-Objectif final : générer des clips à partir d'une VOD pour en faire des
-**formats courts** (9:16, sous-titrés) à publier sur YouTube Shorts et TikTok.
-Le pipeline avance par étapes : détection et découpe des clips, transcription,
-sélection des meilleurs moments, format vertical et sous-titres, interface de
-tri (regarder / garder / jeter), puis diffusion. Le montage pourra être
-automatique : les sous-titres seront incrustés directement sur la vidéo, et il
-faudra aussi pouvoir produire le format « caméra jeu ».
+## Lancer Clippah
 
-## Prérequis (Windows)
-
-- Windows 10/11 x64.
-- Python 3.14 (testé avec 3.14.0).
-- FFmpeg et ffprobe dans le `PATH` (testé avec FFmpeg 9.1 full build de
-  gyan.dev). Installation possible avec `winget install Gyan.FFmpeg`, ou en
-  téléchargeant l'archive sur https://www.gyan.dev/ffmpeg/builds/ puis en
-  ajoutant le dossier `bin` au `PATH`. Rouvrir le terminal ensuite.
-- Pour l'encodage matériel `h264_amf` : un GPU AMD avec ses pilotes. Sinon
-  `clips.py` se replie automatiquement sur `libx264` après un test réel des
-  deux encodeurs. Aucune dépendance CUDA n'est utilisée.
-
-Vérification rapide dans PowerShell :
-
-```powershell
-ffmpeg -version
-ffprobe -version
-```
-
-## Installation
-
-Depuis le dossier du projet, dans PowerShell :
-
-```powershell
-py -3.14 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-Si PowerShell refuse d'exécuter `Activate.ps1` :
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-```
-
-ou utiliser directement `.\.venv\Scripts\python.exe` sans activer
-l'environnement. Pour les tests, installer aussi `requirements-dev.txt` :
-
-```powershell
-python -m pip install -r requirements-dev.txt
-```
-
-## Installation de whisper.cpp et du modèle
-
-La transcription est faite par `whisper-cli` de whisper.cpp compilé avec Vulkan
-(aucune dépendance CUDA). Sur ce PC, le dépôt est dans
-`C:\Users\Bastien\tools\whisper.cpp`, la compilation dans `build-vulkan` et
-l'exécutable est :
-
-```text
-C:\Users\Bastien\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe
-```
-
-Version essayée : whisper.cpp `1.9.6-dev` (commit `96ec4d9`), build `Release`,
-générateur Ninja, `GGML_VULKAN=ON`, avec MSVC et le Vulkan SDK `1.4.370.0`.
-
-Pour refaire l'installation (PowerShell, avec CMake, Ninja, Visual Studio C++
-et le Vulkan SDK dans le `PATH`) :
-
-```powershell
-git clone https://github.com/ggml-org/whisper.cpp.git C:\Users\Bastien\tools\whisper.cpp
-Set-Location C:\Users\Bastien\tools\whisper.cpp
-cmake -B build-vulkan -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON
-cmake --build build-vulkan --config Release
-```
-
-Télécharger le modèle `large-v3-turbo` (environ 1,6 Go) dans
-`models\ggml-large-v3-turbo.bin` depuis le dépôt Hugging Face de whisper.cpp :
-
-```powershell
-New-Item -ItemType Directory -Force models | Out-Null
-Invoke-WebRequest `
-  -Uri "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin" `
-  -OutFile models\ggml-large-v3-turbo.bin
-```
-
-Taille observée : `1 624 555 275` octets, SHA-256
-`1FC70F774D38EB169993AC391EEA357EF47C88757EF72EE5943879B7E8E2BC69`. Le modèle
-n'est pas versionné (ignoré par `.gitignore` via `models/ggml-*.bin`). Le petit
-modèle `small` a été abandonné au profit de `large-v3-turbo`.
-
-## Utilisation
-
-```powershell
-.\.venv\Scripts\python.exe clippah\clips.py chemin\vers\vod.mp4 --sortie clips\vod1
-.\.venv\Scripts\python.exe clippah\clips.py vod.mp4 --duree 30 --nombre 10 --sortie clips\vod1
-```
-
-Options :
-
-| Option | Défaut | Effet |
-|---|---|---|
-| `--duree S` | `30` | Durée de chaque clip en secondes. |
-| `--nombre N` | `10` | Nombre maximal de clips produits. |
-| `--piste-audio N` | `0` | Numéro de la piste audio analysée et copiée. |
-| `--sortie DOSSIER` | `clips` | Dossier des clips et de `clips.csv`. |
-| `--filtrer-souffle` / `--no-filtrer-souffle` | actif | Écarte les pics dont la fenêtre de 0,5 s est un souffle micro (centroïde spectral < 80 Hz et énergie ≥ 250 Hz < 6 %). |
-| `--repartir` | désactivé | Découpe la VOD en 5 tranches égales et retient au plus `nombre/5` pics par tranche, sans chevauchement. |
-| `--accroche` / `--no-accroche` | désactivé | Choisit les clips parmi deux fois plus de candidats, selon leur volume et l'accroche de leur texte (voir « Choix selon le texte »). Ignoré avec `--repartir`. |
-| `--passe-haut HZ` | désactivé | Applique un filtre passe-haut uniquement à l'analyse du volume, jamais au son des clips. |
-| `--debut MM:SS` | `00:00` | Début de la partie de la VOD à analyser (format `mm:ss`). |
-| `--fin MM:SS` | fin de la VOD | Fin de la partie de la VOD à analyser (format `mm:ss`). Les clips restent dans cette zone ; `clips.csv` garde les temps depuis le début de la VOD. |
-
-Exemples :
-
-```powershell
-# Filtre souffle actif et sélection globale des 10 meilleurs pics
-.\.venv\Scripts\python.exe clippah\clips.py VODtest2.mp4 --sortie clips\vod2\standard
-
-# Répartition en 5 tranches, filtre souffle actif
-.\.venv\Scripts\python.exe clippah\clips.py VODtest2.mp4 --repartir --sortie clips\vod2\reparti
-
-# Sans filtre souffle
-.\.venv\Scripts\python.exe clippah\clips.py VODtest2.mp4 --no-filtrer-souffle --sortie clips\vod2\sans_filtre
-
-# N'analyser que le passage de 10:00 à 25:30
-.\.venv\Scripts\python.exe clippah\clips.py VODtest2.mp4 --debut 10:00 --fin 25:30 --sortie clips\vod2\extrait
-```
-
-Attention : ces exemples peuvent **écraser des clips existants**. FFmpeg est
-appelé avec `-y` et `clips.csv` est réécrit : relancer une commande dans un
-dossier `--sortie` qui contient déjà des `clip_01.mp4`, `clip_02.mp4`, ...
-remplace les fichiers de même nom. Utiliser un nouveau dossier de sortie ou
-sauvegarder l'ancien avant de relancer.
-
-Précisions sur `--debut` et `--fin` : le format est `mm:ss` (secondes
-`00` à `59`). La zone analysée doit vérifier `fin > debut`, `debut` strictement
-avant la fin de la VOD et `fin` au plus égale à la durée de la VOD ; sinon
-`clips.py` s'arrête avec une erreur. Avec `--repartir`, les 5 tranches égales
-sont calculées sur la zone analysée. Les clips produits restent dans cette zone
-et `clips.csv` garde les temps absolus depuis le début de la VOD. `--debut` et
-`--fin` ne modifient jamais la VOD source.
-
-## Sorties
-
-Dans le dossier de sortie :
-
-- `clip_01.mp4`, `clip_02.mp4`, ... : clips H.264 + AAC 192 kbit/s, image et
-  son réencodés ensemble pour des bornes précises et un démarrage commun.
-- `clips.csv` : colonnes `nom,debut,fin,pic,score` (`debut`, `fin` et `pic`
-  en secondes depuis le début de la VOD ; `pic` est l'instant réel du pic,
-  y compris près du début ou de la fin de la VOD).
-
-L'encodeur vidéo est choisi à chaque exécution par un test réel :
-`h264_amf` (AMD, 6 Mbit/s) s'il fonctionne, sinon `libx264` (`-preset medium
--crf 18`).
-
-## Rangement du projet
-
-```
-interface.py        lance Clippah
-clippah/            tout le code
-  interface.py      pages et adresses de l'interface
-  generation.py     analyse d'une nouvelle VOD
-  bibliotheque.py   liste des clips et choix garder / jeter
-  commun.py         petites fonctions partagées
-  stockage.py       tailles et suppression des clips
-  static/ templates/
-  outils/           diagnostic.py et notation.py, pas utilisés au quotidien
-tests/              tests automatiques
-models/             modèles Whisper et Silero
-clips/ choix.csv parametres/   tes clips, tes choix et tes réglages (hors de Git)
-archives/           anciens essais (hors de Git)
-```
-
-Les scripts cités plus bas par leur seul nom, comme `clips.py`, sont dans
-`clippah/`. Lance-les depuis le dossier du projet.
-
-## Organisation des clips
-
-Les clips sont rangés dans `clips/`, un dossier par VOD et par mode, puis un
-dossier par clip contenant la vidéo et ses transcriptions :
-
-```
-clips/
-  vod1/                    (VODtest)
-    clips.csv
-    clip_01/
-      clip_01.mp4  clip_01.srt  clip_01.txt  clip_01.json
-    ...
-  vod2/
-    standard/              (VODtest2)
-      clips.csv
-      clip_01/ ...
-    reparti/               (VODtest2 --repartir)
-      clips.csv
-      clip_01/ ...
-  index.csv                (les 30 clips avec score et verdict)
-  README.md
-```
-
-Chaque `clips.csv` donne `nom,debut,fin,pic,score` pour sa série. Les `.srt` sont
-ajustés par `sous_titres.py` à partir de la sortie JSON complète de
-whisper.cpp (`-ojf`), transcrite avec le modèle `large-v3-turbo` en Vulkan
-(2 lignes de 42 caractères maximum, durée 0,8 à 6 s). Le dossier `clips/` est
-ignoré par Git, comme les vidéos.
-
-Attention : avec `clips.py`, passer `--sortie clips\vodX\<mode>` (par exemple
-`--sortie clips\vod2\standard`) ; le dossier de sortie par défaut reste
-`clips` si l'option n'est pas donnée. L'interface ignore un `clips.csv` placé
-directement à la racine de `clips/` : chaque série doit être dans un
-sous-dossier.
-
-## Parcours complet pour une nouvelle VOD
-
-Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Pour une VOD lancée
-depuis l'écran **Nouvelle VOD** de l'interface (voir plus bas), les étapes 1 à
-3 (découpe, rangement, transcription et sous-titres SRT) sont automatiques.
-Les étapes marquées « manuel » concernent les commandes lancées à la main.
-
-1. **Découper les clips** avec `clips.py` dans un nouveau dossier de série,
-   ou depuis l'écran **Nouvelle VOD**, qui crée le dossier, lance `clips.py` en
-   arrière-plan, range les clips pour le tri et les transcrit :
-
-   ```powershell
-   .\.venv\Scripts\python.exe clippah\clips.py VODtest3.mp4 --sortie clips\vod3\standard
-   ```
-
-   Cela analyse le volume, applique le filtre souffle par défaut, sélectionne
-   les pics et écrit `clip_01.mp4`, `clip_02.mp4`, ... ainsi que `clips.csv`
-   (`nom,debut,fin,pic,score`) directement dans `clips\vod3\standard`
-   (fichiers à plat, sans sous-dossier par clip). La VOD d'origine n'est jamais
-   modifiée. Avec l'écran **Nouvelle VOD**, le dossier créé contient aussi un
-   `source.json` et les clips sont rangés en `clip_XX\clip_XX.mp4`.
-
-2. **Transcrire chaque clip** (automatique depuis l'écran **Nouvelle VOD** ;
-   manuel, un clip à la fois, pour un découpage lancé à la main) : extraire
-   l'audio en WAV mono 16 kHz avec FFmpeg, lancer `whisper-cli` en français
-   avec le modèle `large-v3-turbo` et `-ojf` (JSON complet) et `-otxt`
-   (texte), puis convertir le JSON en SRT ajusté avec `sous_titres.py`.
-   Exemple pour `clip_01` :
-
-   ```powershell
-   ffmpeg -y -i clips\vod3\standard\clip_01.mp4 -vn -ac 1 -ar 16000 "$env:TEMP\clip_01.wav"
-   & "C:\Users\Bastien\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe" `
-     -m models\ggml-large-v3-turbo.bin -f "$env:TEMP\clip_01.wav" `
-     -l fr -ojf -otxt -of clips\vod3\standard\clip_01
-   .\.venv\Scripts\python.exe clippah\sous_titres.py `
-     clips\vod3\standard\clip_01.json clips\vod3\standard\clip_01.srt
-   ```
-
-   Cela produit `clip_01.json`, `clip_01.txt` et `clip_01.srt` (2 lignes de
-   42 caractères maximum, durée 0,8 à 6 s). L'écran **Nouvelle VOD** boucle
-   sur tous les clips avec exactement ces réglages ; pour un lancement manuel
-   de `clips.py`, il faut répéter l'opération pour chaque clip.
-
-3. **Ranger chaque clip dans son dossier** (manuel uniquement pour un
-   découpage fait avec `clips.py` à la main ; l'écran **Nouvelle VOD** le fait
-   automatiquement) : l'interface attend
-   `clips\vod3\standard\clip_01\clip_01.mp4` et
-   `clips\vod3\standard\clip_01\clip_01.srt` (avec éventuellement `.txt` et
-   `.json`), puis de même pour `clip_02`, etc. **Aucun script du dépôt ne
-   range les clips produits à plat par `clips.py` lancé manuellement** ; sans
-   ce dossier `clip_XX/`, l'interface ne voit pas le clip.
-
-4. **Trier avec l'interface locale** : lancer `interface.py`, regarder chaque
-   clip avec ses sous-titres et choisir **Garder** (`G`) ou **Jeter** (`J`).
-   Les choix sont écrits dans `choix.csv` à la racine du projet et relus au
-   redémarrage ; « Jeter » ne supprime ni ne déplace aucun fichier de clip.
-   Un clic dans la liste permet de revenir sur un clip déjà trié.
-
-Ce qui n'est **pas** automatique aujourd'hui : la transcription en lot pour un
-`clips.py` lancé à la main (l'écran **Nouvelle VOD** le fait en revanche
-automatiquement) et l'envoi vers YouTube ou TikTok. L'écran **Nouvelle VOD** lance
-`clips.py`, range les clips, les transcrit, cale leurs sous-titres et crée leurs
-vidéos verticales ; l'écran de tri ne fait que le tri.
-
-### Calage des sous-titres sur la voix
-
-Whisper étire souvent un texte sur le silence qui le précède. Pour les VOD
-lancées depuis **Nouvelle VOD**, `calage.py` replace chaque texte sur les zones
-de parole trouvées par Silero VAD (`models/silero_vad.onnx`, sur processeur),
-sans changer les mots. Si le calage échoue, le SRT précédent est conservé.
-
-Pour recaler des clips déjà transcrits (le premier SRT est gardé dans
-`clip_XX.origine.srt`, les vidéos ne sont pas modifiées) :
-
-```powershell
-.\.venv\Scripts\python.exe clippah\calage.py clips\vod1
-```
-
-### Vidéos verticales 9:16
-
-Après la transcription, **Nouvelle VOD** crée pour chaque clip
-`clip_XX_vertical.mp4` (1080 × 1920, sous-titres incrustés) à côté de
-`clip_XX.mp4`, qui n'est pas modifié. `montage_auto.py` choisit le cadrage :
-
-- **caméra seule**, en carré sur fond flou, quand la grande caméra est affichée ;
-- **caméra plein écran**, dans le même style, quand la webcam remplit tout
-  l'écran, sans cadre ni fond rouge ;
-- **caméra + jeu** quand la petite caméra est à l'écran ;
-- **jeu large** sur fond flou quand il n'y a pas de caméra ;
-- **jeu large** aussi pour les jeux de foot (pelouse détectée).
-
-Le cadrage est automatique et peut changer plusieurs fois dans le même clip.
-Le programme regarde dix images par seconde et reconnaît chaque caméra à ses
-bords nets et, pour la grande, au fond rouge. Un passage de moins d'une seconde
-est ignoré, pour éviter les clignotements.
-
-La caméra plein écran n'a ni bord ni couleur à elle : le programme compare les
-contours de l'image entière à ceux de la webcam, vue en petit ou en grand dans le
-clip et à 48 moments de la VOD (lue seulement). Il faut donc que la petite ou la
-grande caméra apparaisse au moins quelques fois dans la VOD, et que la VOD soit
-encore sur le disque si le clip ne montre que la caméra plein écran. Dans le
-doute, le cadrage reste celui du jeu. Cette scène n'existait dans aucune VOD :
-les essais sont simulés, en agrandissant la webcam de vraies VOD.
-
-Les deux autres caméras sont cherchées à un emplacement fixe : il n'a pas bougé dans les
-VOD contrôlées. Si tu les déplaces dans OBS, change leur emplacement dans
-**Paramètres**, « Réglage avancé ». Celui du fond rouge est en haut de
-`montage_auto.py`. Contrôle fait sur 20 extraits de 40 secondes : 797 secondes
-justes sur 800. Limites : une à trois images de la transition d'OBS restent
-visibles à un changement, et une webcam en panne dans la scène « grande caméra »
-compte encore comme une caméra.
-
-```powershell
-# Tous les clips d'un dossier
-.\.venv\Scripts\python.exe clippah\montage_auto.py clips\vod1
-
-# Un seul clip, avec un cadrage choisi à la main
-.\.venv\Scripts\python.exe clippah\vertical.py clips\vod1\clip_01\clip_01.mp4 --cadrage jeu-large
-```
-
-### Onglet Paramètres
-
-- **Découpe des VOD** : durée des clips, place du moment fort dans le clip,
-  sensibilité, nombre de clips proposé, répartition, choix selon le texte et
-  filtre des souffles. Ces
-  choix deviennent les options `--duree`, `--avant` et `--ecart-min` de
-  `clips.py` quand une VOD est lancée depuis **Nouvelle VOD**.
-- **Vidéos verticales** : taille et position des sous-titres. Le choix de la
-  caméra est automatique ; l'emplacement des caméras est un réglage avancé.
-- **Écran de fin** : voir ci-dessous.
-
-Les musiques ajoutées dans **Export** sont rangées dans `parametres/musiques/`.
-
-### Connexion à YouTube
-
-Le panneau **YouTube** de l'onglet **Paramètres** connecte ta chaîne. À faire
-une seule fois :
-
-1. Ouvre https://console.cloud.google.com/auth/overview/personal avec le compte
-   Google de ta chaîne et crée un projet en mode **Personnel**, avec un client
-   de type **Application de bureau**. Ce mode évite la vérification de Google
-   et la reconnexion tous les 7 jours, mais il est définitif pour ce projet.
-2. Télécharge le fichier JSON avant de fermer la fenêtre : Google ne montre le
-   secret qu'une fois.
-3. Dans le même projet (`personal-mode-app` par défaut), active **YouTube Data
-   API v3**. Si elle manque, Paramètres donne un lien vers le bon projet.
-4. Dans **Paramètres**, choisis ce fichier, clique sur **Connecter YouTube**,
-   choisis ta chaîne et accepte les deux autorisations (envoyer des vidéos,
-   voir ta chaîne). Son nom s'affiche ensuite.
-
-Les identifiants et le jeton sont enregistrés dans
-`%LOCALAPPDATA%\Clippah\youtube`, hors du projet, et ne sont pas chiffrés : ne
-partage pas ce dossier. **Déconnecter** efface le jeton et demande à Google de
-retirer l'accès. Le code est dans `youtube.py`, sans dépendance ajoutée.
-
-### Envoi sur YouTube
-
-Dans **Export**, le panneau **YouTube** de chaque clip contient un titre, une
-description et le bouton **Envoyer en privé**.
-
-- La vidéo part toujours en privé : aucun réglage ne permet de la publier d'ici.
-  Tu la relis et la publies toi-même dans YouTube Studio.
-- Elle est classée dans « Jeux vidéo » et déclarée « non conçue pour les
-  enfants », ce que tu peux changer dans YouTube Studio.
-- Il faut une vidéo à jour : après une correction, refais-la d'abord.
-- Un seul envoi à la fois. Après une coupure d'Internet, il reprend là où il en
-  était, pendant environ 5 minutes.
-- Un clip déjà envoyé demande une confirmation avant d'être renvoyé. Si la fin
-  d'un envoi est incertaine, la page demande de regarder dans YouTube Studio.
-
-**Proposer titres et description** demande des idées à `qwen3.5:4b`, avec Ollama,
-sur ce PC : rien ne sort de l'ordinateur et rien n'est payant. Le modèle regarde
-8 images du clip, puis écrit 5 titres et une description. Tu choisis, tu corriges,
-et rien n'est envoyé sans ton clic.
-
-- Les titres disent simplement ce qui arrive. Le modèle résume d'abord la scène,
-  avec les images et les sous-titres, puis écrit les titres sans voir les paroles.
-  Le code écarte ensuite ceux qui reprennent une phrase du clip, les mots
-  vulgaires et les mots trop forts (sang, cauchemar, etc.).
-- **Ce qui se passe** est facultatif, mais c'est ce qui aide le plus : une phrase
-  suffit, et elle remplace le résumé. Un mot fort que tu y écris reste permis.
-- **Jeu** est facultatif et repris pour les autres clips de la même VOD. Le modèle
-  reconnaît mal les jeux : leur nom vient seulement de ce champ.
-- Les hashtags sont choisis par le code (jeu, genre vu à l'image, `#gaming`,
-  `#twitchfr`).
-- L'IA se trompe parfois : relis toujours. Son effet sur les vues n'a pas été
-  mesuré. Le code est dans `titres_ia.py`.
-
-Le titre, la description et le numéro de la vidéo sont gardés dans
-`clip_XX.youtube.json`, à côté du clip. Le code est dans `envoi_youtube.py`.
-
-### Écran de fin (logo et texte)
-
-L'onglet **Paramètres** permet d'ajouter un écran de fin aux vidéos verticales :
-un logo (PNG, JPG ou WebP), un texte de 60 caractères au plus, ou les deux,
-pendant 1 à 3 secondes. Le fond est la dernière image du clip, floutée, et le
-son s'éteint à la fin du clip. L'écran de fin est désactivé au départ.
-
-Les réglages s'appliquent aux prochaines vidéos, aussi avec `montage_auto.py`.
-Ils sont enregistrés dans `parametres/`, à côté de `choix.csv`, et ignorés par
-Git. Pour les appliquer à des clips existants, relance `montage_auto.py` sur
-leur dossier : il remplace leurs vidéos verticales.
-
-## Interface web locale (tri des clips)
+Ouvre PowerShell dans le dossier du projet, puis tape :
 
 ```powershell
 .\.venv\Scripts\python.exe interface.py
 ```
 
-Écoute uniquement sur `127.0.0.1` (pas d'option pour exposer sur le réseau),
-sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
-(`clips` par défaut), `--choix` (`choix.csv` par défaut).
+Ouvre ensuite http://127.0.0.1:5000 dans ton navigateur. Laisse PowerShell ouvert
+pendant que tu utilises Clippah. Pour arrêter, appuie sur `Ctrl+C`.
 
-- Détecte automatiquement tout dossier sous `clips/` qui contient un
-  `clips.csv` (y compris les futurs dossiers). Pour les séries générées par
-  l'écran **Nouvelle VOD**, la VOD est identifiée par son `source.json`
-  (chemin, taille, date) et non par le nom du dossier ; pour les dossiers
-  historiques sans `source.json` (`clips/vod1`, `clips/vod2/...`), la VOD reste
-  le premier dossier sous `clips/`, ce qui garde les choix existants de
-  `vod1` et `vod2` valides. N'affiche qu'une fois les extraits identiques
-  (même VOD, même début, même fin) : 25 extraits uniques ici. Chaque clip doit
-  être rangé dans `clips/<vod>/<mode>/clip_XX/clip_XX.mp4` ou
-  `clips/<dossier>/clip_XX/clip_XX.mp4`, avec son `clip_XX.srt` dans le même
-  dossier. Un dossier qui contient un `echec.json` n'apparaît pas dans le tri.
-- La page **Export** montre les vidéos verticales des clips gardés. On peut y
-  changer les cadrages et leur moment, recentrer l'image, corriger, déplacer,
-  ajouter ou retirer un sous-titre, raccourcir le clip, retirer un passage,
-  ajouter un titre ou une musique de fond, puis refaire la vidéo. L'aperçu est dessiné
-  dans le navigateur avec les mêmes mesures que FFmpeg. Les corrections sont
-  enregistrées toutes seules dans `clip_XX.montage.json` ; le clip et son SRT
-  ne sont pas modifiés. Une seule vidéo est créée à la fois.
-- Une barre latérale commune aux pages (**Tri**, **Export**, **Nouvelle VOD**,
-  **Stockage**, **Paramètres**) met en évidence la page actuelle et signale une analyse en
-  cours. Le nom affiché vient de `NOM_APPLICATION` dans `interface.py`.
-- **Mode sombre / Mode clair** : suit le réglage de Windows au
-  départ, puis le choix fait avec le bouton est mémorisé dans le navigateur.
-  Les polices Inter et Sora (licence OFL) sont servies depuis
-  `clippah/static/polices/`, sans téléchargement.
-- Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
-  affichés sur la vidéo, boutons **Garder** (`G`), **Jeter** (`J`) et
-  **Agrandir** (`F`).
-- Raccourcis clavier : `G` garder, `J` jeter, `R` relire le clip depuis le
-  début, `F` basculer en plein écran et `Échap` quitter le plein écran. Après
-  `G` ou `J`, passage et lecture automatiques au clip suivant non trié
-  (recherche circulaire) ; compteur `x/25`. Un clic dans la liste permet de
-  revenir sur un clip pour changer son choix.
-- **Agrandir** met en plein écran le conteneur vidéo avec ses sous-titres
-  superposés (et non la vidéo seule), au format de l'écran ; `G`, `J` et `R`
-  continuent de fonctionner en plein écran. Un double-clic sur la vidéo fait de
-  même. Le bouton de plein écran natif du lecteur est désactivé
-  (`controlsList="nofullscreen"`).
-- Vitesse de lecture réglable (1×, 1,5×, 2×), conservée d'un clip à l'autre.
-- Option **Démarrer près du pic**, activée par défaut et mémorisée : la lecture
-  commence 5 s avant l'instant réel du pic (`pic` de `clips.csv`), en tenant
-  compte des bornes réelles du clip (y compris au début et à la fin de la VOD).
-  Pour un ancien `clips.csv` sans colonne `pic`, l'interface retombe sur
-  2/3 de la durée du clip.
-- La touche `R` relit le clip depuis le début, même si l'option près du pic est
-  active. Vitesse et option près du pic sont mémorisées dans le navigateur
-  (`localStorage`) et ne modifient aucun fichier.
-- Les choix sont enregistrés dans `choix.csv` à la racine du projet, colonnes
-  `vod,debut,fin,choix,horodatage` (`choix` vaut `garder` ou `jeter`), avec une
-  clé `(vod, debut, fin)` en secondes : régénérer les clips ne peut pas
-  attribuer un ancien verdict à un autre moment. Le CSV est relu au démarrage,
-  un choix peut être remplacé, et le fichier est ignoré par Git.
-- « Jeter » n'écrit que `choix.csv` : aucun fichier de clip n'est supprimé,
-  déplacé ou modifié. L'écran de tri n'effectue aucune analyse et n'appelle
-  pas Ollama ; aucune ressource externe (pas de CDN) : tout est servi
-  localement.
+Première fois sur un PC ? Suis [l'installation](docs/installation.md).
 
-## Écran « Nouvelle VOD »
+## Faire une vidéo
 
-Depuis le lien **Nouvelle VOD** en haut de l'écran de tri (ou
-`http://127.0.0.1:5000/nouvelle-vod`), un formulaire lance la génération d'une
-nouvelle VOD :
+1. **Nouvelle VOD** : choisis ta VOD avec **Parcourir…**, puis clique sur
+   **Générer**. Clippah découpe les clips, écrit les sous-titres et crée les vidéos
+   verticales. La page montre l'avancement.
+2. **Tri** : regarde chaque clip et choisis **Garder** ou **Jeter**.
+3. **Export** : corrige ce que tu veux (cadrage, sous-titres, titres, musique, début
+   et fin), puis clique sur **Refaire la vidéo**.
+4. Clique sur **Télécharger**, ou sur **Envoyer en privé** pour YouTube. Tu publies
+   ensuite toi-même dans YouTube Studio.
 
-- **Parcourir** ouvre la boîte de dialogue Windows dans un processus Python
-  séparé, au premier plan (`tkinter`, bibliothèque standard, sans nouvelle
-  dépendance), et renvoie seulement le chemin choisi : **la VOD n'est ni
-  copiée ni déplacée**. Le champ texte permet aussi de coller le chemin
-  directement (ou de continuer si `tkinter` est indisponible).
-- Champs **début** et **fin** au format `mm:ss` (`00:00` par défaut, fin vide =
-  fin de la VOD), **nombre de clips** (10 par défaut), case **Répartir**
-  (décochée par défaut) et case **Choisir aussi selon le texte** (décochée
-  par défaut, voir « Choix selon le texte »).
-- **Générer** lance `clips.py` en arrière-plan, avec une liste d'arguments et
-  `shell=False` (aucun passage par un shell), et `PYTHONUTF8=1` dans son
-  environnement. Une seule analyse peut tourner à la fois : une deuxième
-  demande reçoit `409`.
-- Pendant l'analyse, la page montre l'étape exacte (par exemple « Découpe des
-  clips, clip 3 sur 10 »), les étapes faites et à venir, le pourcentage, le temps
-  écoulé et, dès qu'il est crédible, le temps restant. Le menu des autres pages
-  rappelle le pourcentage. `clips.py` donne ces nouvelles dans des lignes
-  `@avancement`, écrites seulement quand l'interface le lance ; `avancement.py`
-  les transforme en pourcentage avec des durées mesurées sur de vraies VOD.
-- L'état est relu périodiquement (`GET /api/nouvelle-vod/etat`), y compris après
-  rechargement de la page, mais il est perdu si Clippah redémarre. Une erreur
-  s'affiche avec son étape et sa raison ; le journal de `clips.py` est dans
-  « Détails techniques ». En cas d'échec de `clips.py`, un `echec.json`
-  est écrit dans le dossier et ce dossier n'apparaît pas dans le tri. En cas
-  d'échec de la transcription après une découpe réussie, l'état passe à
-  `erreur` avec le message, aucun `echec.json` n'est écrit : les clips restent
-  en place et visibles dans le tri.
-- Chaque lancement crée un **nouveau dossier** sous `clips/`
-  (`<nom_vod>_<horodatage>`, avec suffixe `-2`, `-3`, ... si nécessaire) via
-  une création exclusive : aucun dossier existant n'est écrasé ni réutilisé.
-  Ce dossier reçoit un `source.json` (`chemin`, `taille`, `date`, `date_ns`,
-  `identifiant`) ; la clé de choix utilise cet identifiant : relancer la même
-  VOD retrouve ses verdicts, deux VOD différentes portant le même nom de
-  fichier restent séparées.
-- Après un succès, les `clip_XX.mp4` sont rangés dans `clip_XX/clip_XX.mp4`
-  dans ce nouveau dossier pour être visibles dans le tri. Chaque clip est
-  ensuite transcrit automatiquement avec `whisper-cli` (Vulkan,
-  `large-v3-turbo`, `-l fr`, `-ojf`, `-otxt`) puis `sous_titres.py` produit
-  `clip_XX.srt` (mêmes réglages que le parcours manuel, WAV mono 16 kHz
-  temporaire). Si la transcription échoue, les vidéos sont conservées et
-  l'erreur s'affiche dans l'état.
+### Raccourcis du tri
 
-Sécurité : l'interface reste sur `127.0.0.1` uniquement (`debug=False`, pas
-d'option `--host`). Toute requête dont l'en-tête `Host` n'est pas
-`127.0.0.1`/`localhost` est refusée (`403`), de même que les requêtes portant
-un `Origin` ou un `Referer` d'un autre site, ou `Sec-Fetch-Site: cross-site`.
-Aucun en-tête CORS n'est ajouté. Le dossier de sortie est toujours créé par le
-serveur sous `clips/`, jamais fourni par le client, et la VOD n'est ouverte
-qu'en lecture par `clips.py`.
+| Touche | Action |
+|---|---|
+| `G` | Garder |
+| `J` | Jeter |
+| `R` | Relire depuis le début |
+| `F` | Plein écran |
+| `Échap` | Quitter le plein écran |
 
-## Page « Stockage »
+## Les autres pages
 
-Depuis le lien **Stockage** en haut des écrans de tri et **Nouvelle VOD** (ou
-`http://127.0.0.1:5000/stockage`), chaque dossier de clips sous `clips/`
-(`clips.csv` ou `echec.json`) est listé avec sa taille, son nombre de fichiers
-et ses clips classés `jeter`, `garder` ou non triés. Les liens symboliques et
-jonctions ne sont pas suivis et ne sont donc pas inventoriés. Aucune VOD n'est
-listée et aucun bouton ni code ne supprime de VOD : `source.json` n'est qu'une
-métadonnée rangée avec les clips.
+- **Paramètres** : durée des clips, sensibilité, sous-titres, écran de fin et
+  connexion à YouTube.
+- **Stockage** : voir la place prise et supprimer des clips. La suppression est
+  définitive, mais elle ne touche jamais une VOD. **Jeter** dans le tri ne supprime
+  rien.
 
-- **Supprimer les clips jetés** : supprime définitivement uniquement les clips
-  dont le verdict dans `choix.csv` est `jeter`, toutes copies confondues dans
-  tous les dossiers de clips (même clé `(vod, debut, fin)`). Les dossiers
-  `clip_XX/` correspondants sont supprimés et chaque `clips.csv` concerné est
-  réécrit pour retirer ces lignes ; le dossier de clips lui-même reste en
-  place, ainsi que les clips `garder` et non triés. `choix.csv` n'est jamais
-  modifié.
-- **Supprimer ce dossier** : supprime définitivement tout le dossier de clips
-  sous `clips/` (vidéos, sous-titres, `clips.csv`, `source.json`, `echec.json`).
-  La VOD d'origine n'est jamais touchée.
-- Avant chaque suppression, une confirmation affiche les éléments concernés,
-  le nombre de clips, le nombre de fichiers, la taille totale et le fait que
-  la suppression est **définitive et irréversible**, sans passage par la
-  Corbeille. Elle signale les clips `garder` concernés : pour un dossier
-  entier, ceux qui seront aussi supprimés ; pour les clips jetés, ceux qui
-  restent conservés.
-- La suppression utilise uniquement la bibliothèque standard (`os`), sans
-  Corbeille ni nouvelle dépendance. Le navigateur n'envoie qu'une action, un
-  jeton opaque de dossier et un jeton d'aperçu ; le serveur reconstruit
-  l'inventaire et résout les chemins réels uniquement à l'intérieur de
-  `clips/`, sans accepter de chemin fourni par le client. Un élément inconnu,
-  un lien/jonction, un aperçu périmé (contenu ou `clips.csv` modifié, choix
-  changé) ou une suppression pendant une analyse en cours sont refusés
-  (`404`/`409`), sans rien supprimer. En cas d'échec, l'erreur s'affiche et
-  aucune suppression de secours n'est tentée ; la mise à jour de `clips.csv`
-  est préparée avant de supprimer les clips.
-- « Jeter » dans l'écran de tri continue de n'écrire que `choix.csv`.
+## Où sont tes fichiers
 
-## Choix selon le texte
+| Emplacement | Contenu |
+|---|---|
+| `clips\` | Tes clips, leurs sous-titres et leurs vidéos verticales |
+| `choix.csv` | Tes choix garder ou jeter |
+| `parametres\` | Tes réglages, ton logo et tes musiques |
+| `%LOCALAPPDATA%\Clippah\youtube` | Ta connexion YouTube : ne partage pas ce dossier |
 
-Avec `--accroche`, ou la case **Choisir aussi selon le texte** de **Nouvelle
-VOD**, `clips.py` prend deux fois plus de candidats au volume (20 pour 10 clips).
-`accroche.py` transcrit leur son avec whisper.cpp, sans découper de vidéo, puis
-`qwen3.5:4b` note l'accroche de 0 à 5 avec Ollama, sur ce PC. Les meilleurs selon
-`z(volume) + z(accroche)` sont gardés, puis découpés dans l'ordre
-chronologique. La colonne `score` de `clips.csv` reste le volume.
+Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pas
+`clips\` ni les dossiers qu'il contient : Clippah s'en sert pour retrouver tes choix.
 
-- Avec `--repartir`, l'option est ignorée et un message le dit : cette
-  combinaison n'a pas été testée.
-- Si Ollama, le modèle ou whisper.cpp manque ou répond mal, les clips sont
-  choisis au volume seul et un avertissement s'affiche. Rien n'est téléchargé.
-- Le modèle est retiré de la carte graphique après la notation.
-- `CLIPPAH_OLLAMA_URL` change l'adresse d'Ollama
-  (`http://localhost:11434` par défaut).
+## En cas de problème
 
-Mesures du 28/12/2026, d'après les choix manuels, sur les 10 clips retenus par
-VOD :
+- **FFmpeg est introuvable** : installe-le avec `winget install Gyan.FFmpeg`, puis
+  rouvre PowerShell.
+- **« Aucun encodeur H.264 utilisable »** : mets à jour les pilotes de ta carte
+  graphique et vérifie l'installation de FFmpeg.
+- **Les sous-titres ne se font pas** : vérifie whisper.cpp et son modèle dans
+  [l'installation](docs/installation.md). Les clips déjà découpés sont conservés.
+- **L'IA ne propose pas de titres** : ouvre Ollama, puis réessaie.
+- **YouTube refuse la connexion** : refais les étapes de
+  [la partie YouTube](docs/installation.md#youtube-facultatif).
 
-| VOD | Volume seul | Essai | Version de `clips.py` |
-|---|---|---|---|
-| vod1 | 7 | 8 | 9 |
-| vod2 | 8 | 9 | 9 |
-| vod3 | 8 | 8 | 8 |
-| Satisfactory | 8 | 9 | 7 ou 8 (un clip pas encore trié) |
-| **Total** | **31 sur 40** | **34 sur 40** | **33 ou 34 sur 40** |
+## Pour aller plus loin
 
-L'essai transcrivait les clips déjà découpés ; `clips.py` transcrit le son de la
-VOD. Whisper écrit alors un texte un peu différent, et 26 notes d'accroche sur 80
-changent : un écart d'un clip par VOD n'est donc pas significatif.
-
-Seule Satisfactory est un vrai test : la méthode a été retenue après avoir vu les
-résultats des trois autres. Le gain de l'essai sur cette VOD (9 contre 8) n'est
-pas retrouvé par `clips.py`. À confirmer sur de nouvelles VOD. Noter aussi des images du clip n'a rien apporté : 23 clips gardés
-sur 30, comme le volume seul.
-
-## Grille de notation Ollama (en pause)
-
-La grille complète de `clippah/outils/notation.py` est **en pause**. Son code et
-ses tests sont conservés ; son invite et son modèle sont dans `accroche.py`, qui
-s'en sert aussi.
-Testée avec le modèle
-`qwen3.5:4b` (deux passes), elle n'a pas fait mieux que le hasard contre les
-choix manuels de l'utilisateur, qui dépendent d'actions visibles à l'écran et
-pas seulement du texte transcrit.
-
-## Tests
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-```
-
-Résultat attendu : `371 passed, 2 xfailed`. Les deux `xfailed` sont des limites
-connues documentées ci-dessous. Les tests de la page Stockage
-(`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
-et ne suppriment aucun clip réel.
-
-## Notes et limites
-
-### Option `--passe-haut`
-
-Désactivée par défaut : sans `--passe-haut`, l'analyse du volume et les clips
-utilisent le son sans filtre. L'option applique un filtre passe-haut (fréquence
-en Hz) uniquement à l'analyse du volume ; le son des clips n'est pas filtré.
-
-Sur `VODtest.mp4`, à 150 Hz, `--passe-haut` a perdu 2 bons clips sur 5 : les
-anciens bons clips 1 et 9 ne sont plus recouverts (les bons clips 4, 8 et 10 le
-restent). L'option n'est pas retenue pour la détection.
-
-### Limite connue de la détection
-
-Dans un passage calme entouré de son normal, les fenêtres situées juste à la
-frontière entre les deux ambiances produisent des faux pics : leur médiane
-locale mélange les deux niveaux et devient artificiellement basse. Le test
-`test_reaction_dans_un_passage_calme_detectee` est donc marqué `xfail` strict
-(3 pics au lieu de 1). Le pic au meilleur score reste bien la réaction à 301 s,
-ce que vérifie `test_meilleur_score_est_la_reaction_dans_le_passage_calme`.
-
-### Filtre souffle
-
-Le filtre `--filtrer-souffle` écarte le pic dont la fenêtre de 0,5 s qui suit
-l'instant du pic a un centroïde spectral inférieur à 80 Hz et moins de 6 %
-d'énergie au-dessus de 250 Hz (après retrait de la moyenne). Il est actif par
-défaut ; `--no-filtrer-souffle` le désactive. Les seuils ont été essayés sur
-`VODtest` et `VODtest2` seulement. Il ne modifie pas la règle de détection des
-pics : il retire seulement des pics candidats avant la sélection des clips.
-
-### Diagnostic Silero
-
-`vad_diagnostic.py` et le modèle `models/silero_vad.onnx` restent disponibles
-pour des mesures exploratoires, mais Silero VAD n'est pas utilisé pour choisir
-les clips ; il sert seulement au calage des sous-titres. Voir `models/README.md` pour l'origine et la licence du modèle.
-
-## Dépannage
-
-- `Outil(s) introuvable(s) dans le PATH : ffmpeg et ffprobe` : installer FFmpeg,
-  puis rouvrir le terminal.
-- `Aucun encodeur H.264 utilisable` : vérifier l'installation FFmpeg (build
-  complet avec `libx264`) et les pilotes du GPU.
-- `Piste audio N inexistante` : le message liste les pistes audio disponibles.
-- Les dossiers de clips, `*.mp4` et `.venv` sont ignorés par Git : ne jamais
-  ajouter de VOD au dépôt.
+[Détails techniques](docs/technique.md) : options des scripts, organisation du code,
+tests, mesures et limites connues.

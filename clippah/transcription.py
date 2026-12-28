@@ -1,6 +1,6 @@
 """Transcription des clips avec whisper.cpp (Vulkan) et sous_titres.py.
 
-Mêmes réglages que le parcours manuel documenté dans le README :
+Mêmes réglages que le parcours manuel documenté dans docs/technique.md :
 - extraction audio WAV mono 16 kHz par FFmpeg ;
 - whisper-cli Vulkan avec le modèle large-v3-turbo, en français, sorties JSON
   complète (``-ojf``) et texte (``-otxt``) ;

@@ -91,7 +91,7 @@ def find_ffmpeg_tools() -> FFmpegTools:
         names = " et ".join(missing)
         raise MediaError(
             f"Outil(s) introuvable(s) dans le PATH : {names}. "
-            "Installe FFmpeg (voir README), puis rouvre le terminal."
+            "Installe FFmpeg (voir docs/installation.md), puis rouvre le terminal."
         )
     assert ffmpeg is not None and ffprobe is not None
     return FFmpegTools(ffmpeg=ffmpeg, ffprobe=ffprobe)
