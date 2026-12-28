@@ -222,7 +222,7 @@ def test_routes_protegees_et_dossier_hors_du_projet(client, monkeypatch, tmp_pat
     assert refus.status_code == 403
 
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "Local"))
-    projet = Path(interface.__file__).resolve().parent
+    projet = Path(interface.__file__).resolve().parent.parent
     assert youtube.dossier_defaut() == tmp_path / "Local" / "Clippah" / "youtube"
     assert projet not in youtube.dossier_defaut().parents
 

@@ -58,7 +58,7 @@ def _chemin_modele() -> Path:
     candidats: list[Path] = []
     if os.environ.get("WHISPER_MODEL"):
         candidats.append(Path(os.environ["WHISPER_MODEL"]))
-    candidats.append(Path(__file__).with_name("models") / MODELE_FILENAME)
+    candidats.append(Path(__file__).resolve().parent.parent / "models" / MODELE_FILENAME)
     for candidat in candidats:
         if candidat.is_file():
             return candidat

@@ -19,7 +19,7 @@ from detection import BEFORE_RATIO, MIN_EXCESS_ABOVE_MEDIAN_DB
 from media import FFmpegTools, MediaError, find_ffmpeg_tools, probe_media
 from vertical import TAILLE_TEXTE, Outro, Reglages, Zone
 
-DOSSIER_DEFAUT = Path(__file__).with_name("parametres")
+DOSSIER_DEFAUT = Path(__file__).resolve().parent.parent / "parametres"
 LONGUEUR_TEXTE_MAX = 60
 DUREE_MIN, DUREE_MAX = 1.0, 3.0
 TAILLE_LOGO_MAX = 10 * 1024 * 1024

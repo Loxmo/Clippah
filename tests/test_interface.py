@@ -294,7 +294,7 @@ def test_nom_defini_a_un_seul_endroit(
     for dossier in ("templates", "static"):
         for fichier in filter(Path.is_file, (racine / dossier).iterdir()):
             assert nom not in fichier.read_text(encoding="utf-8")
-    readme = (racine / "README.md").read_text(encoding="utf-8")
+    readme = (racine.parent / "README.md").read_text(encoding="utf-8")
     assert readme.splitlines()[0] == f"# {nom}"
 
     monkeypatch.setattr(interface, "NOM_APPLICATION", "Autre nom")

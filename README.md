@@ -96,8 +96,8 @@ modèle `small` a été abandonné au profit de `large-v3-turbo`.
 ## Utilisation
 
 ```powershell
-.\.venv\Scripts\python.exe clips.py chemin\vers\vod.mp4 --sortie clips\vod1
-.\.venv\Scripts\python.exe clips.py vod.mp4 --duree 30 --nombre 10 --sortie clips\vod1
+.\.venv\Scripts\python.exe clippah\clips.py chemin\vers\vod.mp4 --sortie clips\vod1
+.\.venv\Scripts\python.exe clippah\clips.py vod.mp4 --duree 30 --nombre 10 --sortie clips\vod1
 ```
 
 Options :
@@ -119,16 +119,16 @@ Exemples :
 
 ```powershell
 # Filtre souffle actif et sélection globale des 10 meilleurs pics
-.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --sortie clips\vod2\standard
+.\.venv\Scripts\python.exe clippah\clips.py VODtest2.mp4 --sortie clips\vod2\standard
 
 # Répartition en 5 tranches, filtre souffle actif
-.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --repartir --sortie clips\vod2\reparti
+.\.venv\Scripts\python.exe clippah\clips.py VODtest2.mp4 --repartir --sortie clips\vod2\reparti
 
 # Sans filtre souffle
-.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --no-filtrer-souffle --sortie clips\vod2\sans_filtre
+.\.venv\Scripts\python.exe clippah\clips.py VODtest2.mp4 --no-filtrer-souffle --sortie clips\vod2\sans_filtre
 
 # N'analyser que le passage de 10:00 à 25:30
-.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --debut 10:00 --fin 25:30 --sortie clips\vod2\extrait
+.\.venv\Scripts\python.exe clippah\clips.py VODtest2.mp4 --debut 10:00 --fin 25:30 --sortie clips\vod2\extrait
 ```
 
 Attention : ces exemples peuvent **écraser des clips existants**. FFmpeg est
@@ -206,7 +206,7 @@ Les étapes marquées « manuel » concernent les commandes lancées à la main.
    arrière-plan, range les clips pour le tri et les transcrit :
 
    ```powershell
-   .\.venv\Scripts\python.exe clips.py VODtest3.mp4 --sortie clips\vod3\standard
+   .\.venv\Scripts\python.exe clippah\clips.py VODtest3.mp4 --sortie clips\vod3\standard
    ```
 
    Cela analyse le volume, applique le filtre souffle par défaut, sélectionne
@@ -228,7 +228,7 @@ Les étapes marquées « manuel » concernent les commandes lancées à la main.
    & "C:\Users\Bastien\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe" `
      -m models\ggml-large-v3-turbo.bin -f "$env:TEMP\clip_01.wav" `
      -l fr -ojf -otxt -of clips\vod3\standard\clip_01
-   .\.venv\Scripts\python.exe sous_titres.py `
+   .\.venv\Scripts\python.exe clippah\sous_titres.py `
      clips\vod3\standard\clip_01.json clips\vod3\standard\clip_01.srt
    ```
 
@@ -269,7 +269,7 @@ Pour recaler des clips déjà transcrits (le premier SRT est gardé dans
 `clip_XX.origine.srt`, les vidéos ne sont pas modifiées) :
 
 ```powershell
-.\.venv\Scripts\python.exe calage.py clips\vod1
+.\.venv\Scripts\python.exe clippah\calage.py clips\vod1
 ```
 
 ### Vidéos verticales 9:16
@@ -308,10 +308,10 @@ compte encore comme une caméra.
 
 ```powershell
 # Tous les clips d'un dossier
-.\.venv\Scripts\python.exe montage_auto.py clips\vod1
+.\.venv\Scripts\python.exe clippah\montage_auto.py clips\vod1
 
 # Un seul clip, avec un cadrage choisi à la main
-.\.venv\Scripts\python.exe vertical.py clips\vod1\clip_01\clip_01.mp4 --cadrage jeu-large
+.\.venv\Scripts\python.exe clippah\vertical.py clips\vod1\clip_01\clip_01.mp4 --cadrage jeu-large
 ```
 
 ### Onglet Paramètres
@@ -431,7 +431,7 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
 - **Mode sombre / Mode clair** : suit le réglage de Windows au
   départ, puis le choix fait avec le bouton est mémorisé dans le navigateur.
   Les polices Inter et Sora (licence OFL) sont servies depuis
-  `static/polices/`, sans téléchargement.
+  `clippah/static/polices/`, sans téléchargement.
 - Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
   affichés sur la vidéo, boutons **Garder** (`G`), **Jeter** (`J`) et
   **Agrandir** (`F`).

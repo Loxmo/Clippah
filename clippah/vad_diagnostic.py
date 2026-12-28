@@ -30,7 +30,7 @@ from media import (
     validate_audio_track,
 )
 
-MODEL_PATH = Path(__file__).resolve().parent / "models" / "silero_vad.onnx"
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "silero_vad.onnx"
 SAMPLE_RATE = 16000
 WINDOW_SAMPLES = 512
 CONTEXT_SAMPLES = 64
