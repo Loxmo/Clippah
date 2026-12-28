@@ -1,4 +1,4 @@
-# clips.py
+# Clippah
 
 Détecte les pics sonores d'une VOD et découpe des clips vidéo + son synchronisés
 (30 s par défaut) avec un tableau `clips.csv`. La VOD d'origine n'est jamais
@@ -279,6 +279,13 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   être rangé dans `clips/<vod>/<mode>/clip_XX/clip_XX.mp4` ou
   `clips/<dossier>/clip_XX/clip_XX.mp4`, avec son `clip_XX.srt` dans le même
   dossier. Un dossier qui contient un `echec.json` n'apparaît pas dans le tri.
+- Une barre latérale commune aux trois pages (**Tri**, **Nouvelle VOD**,
+  **Stockage**) met en évidence la page actuelle et signale une analyse en
+  cours. Le nom affiché vient de `NOM_APPLICATION` dans `interface.py`.
+- **Mode sombre / Mode clair** : suit le réglage de Windows au
+  départ, puis le choix fait avec le bouton est mémorisé dans le navigateur.
+  Les polices Inter et Sora (licence OFL) sont servies depuis
+  `static/polices/`, sans téléchargement.
 - Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
   affichés sur la vidéo, boutons **Garder** (`G`), **Jeter** (`J`) et
   **Agrandir** (`F`).
@@ -412,7 +419,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `166 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `170 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.

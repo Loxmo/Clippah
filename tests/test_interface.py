@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 from pathlib import Path
+import re
 
 import pytest
 
@@ -222,6 +223,141 @@ def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None
     assert 'boutonAgrandir.addEventListener("click", basculerPleinEcran)' in js_text
     assert ":fullscreen" in css_text
     assert ".sous-titres" in css_text
+
+
+def test_menu_commun_sur_les_trois_pages(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    dossier_templates = Path(interface.__file__).with_name("templates")
+
+    for nom in ("interface.html", "nouvelle_vod.html", "stockage.html"):
+        source = (dossier_templates / nom).read_text(encoding="utf-8")
+        assert '{% include "_menu.html" %}' in source
+        assert 'class="entete"' not in source
+        assert "menu-lien" not in source
+
+    for url, actif in (
+        ("/", "tri"),
+        ("/nouvelle-vod", "nouvelle_vod"),
+        ("/stockage", "stockage"),
+    ):
+        html = client.get(url).get_data(as_text=True)
+        assert html.count('<nav class="menu-principal"') == 1
+        for libelle, lien in (
+            ("Tri", 'href="/"'),
+            ("Nouvelle VOD", 'href="/nouvelle-vod"'),
+            ("Stockage", 'href="/stockage"'),
+        ):
+            assert libelle in html
+            assert lien in html
+        assert re.findall(
+            r'class="menu-lien actif"\s+href="([^"]+)"\s+aria-current="page"',
+            html,
+        ) == [url]
+        assert html.count('aria-current="page"') == 1
+        assert 'id="indicateur-analyse"' in html
+        assert 'data-etat-url="/api/nouvelle-vod/etat"' in html
+        assert "static/menu.js" in html
+        assert "Analyse en cours" in html
+        assert "http://" not in html
+        assert "https://" not in html
+
+    js_reponse = client.get("/static/menu.js")
+    assert js_reponse.status_code == 200
+    js = js_reponse.get_data(as_text=True)
+    for attendu in (
+        "indicateur-analyse",
+        "etat === \"en_cours\"",
+        "indicateur.hidden",
+        "setTimeout",
+        "visibilitychange",
+    ):
+        assert attendu in js
+    assert "http://" not in js
+    assert "https://" not in js
+
+
+def test_nom_defini_a_un_seul_endroit(
+    arbre: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    racine = Path(interface.__file__).parent
+    nom = interface.NOM_APPLICATION
+    for dossier in ("templates", "static"):
+        for fichier in filter(Path.is_file, (racine / dossier).iterdir()):
+            assert nom not in fichier.read_text(encoding="utf-8")
+    readme = (racine / "README.md").read_text(encoding="utf-8")
+    assert readme.splitlines()[0] == f"# {nom}"
+
+    monkeypatch.setattr(interface, "NOM_APPLICATION", "Autre nom")
+    client = _client(arbre)
+    for url, page in (
+        ("/", "Tri"),
+        ("/nouvelle-vod", "Nouvelle VOD"),
+        ("/stockage", "Stockage"),
+    ):
+        html = client.get(url).get_data(as_text=True)
+        assert f"<title>{page} · Autre nom</title>" in html
+        assert '<span class="marque">Autre nom</span>' in html
+
+
+def test_mode_sombre_et_polices_locales(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    html = client.get("/").get_data(as_text=True)
+    assert 'id="btn-theme"' in html
+    # Charge avant l'affichage : ni defer ni async.
+    assert '<script src="/static/theme.js"></script>' in html
+
+    js = client.get("/static/theme.js").get_data(as_text=True)
+    for attendu in ("prefers-color-scheme: dark", "localStorage", "dataset.theme"):
+        assert attendu in js
+
+    css = client.get("/static/interface.css").get_data(as_text=True)
+    assert '[data-theme="sombre"] .clippah' in css
+    polices = re.findall(r'url\("([^"]+)"\)', css)
+    assert polices == ["polices/inter.woff2", "polices/sora.woff2"]
+    for police in polices:
+        reponse = client.get(f"/static/{police}")
+        assert reponse.status_code == 200
+        assert reponse.data[:4] == b"wOF2"
+
+
+def test_tri_progression_et_etats_visibles_sans_couleur(
+    arbre: dict[str, Path],
+) -> None:
+    client = _client(arbre)
+    html = client.get("/").get_data(as_text=True)
+
+    for attendu in (
+        'id="progression-tri"',
+        'role="progressbar"',
+        'id="barre-progression-remplie"',
+        'class="bouton garder grand"',
+        'class="bouton jeter grand"',
+        "<kbd>G</kbd>",
+        "<kbd>J</kbd>",
+        'class="cadre-video"',
+    ):
+        assert attendu in html
+
+    js = client.get("/static/interface.js").get_data(as_text=True)
+    for attendu in (
+        "barreProgression.style.width",
+        "aria-valuenow",
+        "badge.textContent = \"✓ gardé\"",
+        "badge.textContent = \"✕ jeté\"",
+        "badge.textContent = \"• à trier\"",
+    ):
+        assert attendu in js
+
+    css = client.get("/static/interface.css").get_data(as_text=True)
+    for attendu in (
+        ".badge.a-trier",
+        ".badge.garder",
+        ".badge.jeter",
+        ".barre-progression-remplie",
+        "@media (max-width: 900px)",
+        ":fullscreen",
+    ):
+        assert attendu in css
 
 
 def test_choix_enregistre_a_la_racine_par_vod_debut_fin(

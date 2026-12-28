@@ -3,45 +3,54 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Tri des clips</title>
+  <title>Tri · {{ nom_application }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
   <script src="{{ url_for('static', filename='interface.js') }}" defer></script>
 </head>
-<body>
-  <header class="entete">
-    <h1>Tri des clips</h1>
-    <div class="entete-droite">
-      <a class="lien-entete" href="{{ url_for('page_nouvelle_vod') }}">Nouvelle VOD</a>
-      <a class="lien-entete" href="{{ url_for('page_stockage') }}">Stockage</a>
-      <p class="compteur">
-        Triés : <strong id="compteur">0/0</strong>
-      </p>
-    </div>
-  </header>
+<body class="clippah">
+  {% set page_active = "tri" %}
+  {% include "_menu.html" %}
 
   <main
-    class="mise-en-page"
+    class="contenu page-tri"
     id="application"
     data-clips-url="{{ url_for('api_clips') }}"
     data-choix-url="{{ url_for('api_choix') }}"
   >
-    <aside class="panneau panneau-liste" aria-label="Liste des clips">
-      <h2>Clips</h2>
-      <ul id="liste-clips" class="liste-clips"></ul>
-    </aside>
-
-    <section class="panneau panneau-lecteur" aria-label="Lecteur vidéo">
-      <h2 id="titre-clip">Choisis un clip</h2>
-      <div id="zone-video" class="zone-video">
-        <video
-          id="lecteur"
-          controls
-          controlsList="nofullscreen"
-          playsinline
-          preload="metadata"
-        ></video>
-        <div id="sous-titres" class="sous-titres" aria-live="off"></div>
+    <h1 class="visuellement-cache">Tri des clips</h1>
+    <section class="colonne" aria-label="Lecteur vidéo">
+      <div class="page-entete">
+        <span id="tuile-clip" class="tuile" aria-hidden="true"></span>
+        <div>
+          <h2 id="titre-clip" class="page-titre">Choisis un clip</h2>
+          <p id="sous-titre-clip" class="page-sous-titre"></p>
+        </div>
       </div>
+
+      <div class="cadre-video">
+        <div id="zone-video" class="zone-video">
+          <video
+            id="lecteur"
+            controls
+            controlsList="nofullscreen"
+            playsinline
+            preload="metadata"
+          ></video>
+          <div id="sous-titres" class="sous-titres" aria-live="off"></div>
+        </div>
+      </div>
+
+      <div class="actions actions-tri">
+        <button id="btn-garder" class="bouton garder grand" type="button" disabled>
+          Garder <kbd>G</kbd>
+        </button>
+        <button id="btn-jeter" class="bouton jeter grand" type="button" disabled>
+          Jeter <kbd>J</kbd>
+        </button>
+      </div>
+
       <div class="options-lecture">
         <label class="option" for="vitesse">
           Vitesse
@@ -55,19 +64,11 @@
           <input id="pres-pic" type="checkbox" checked>
           Démarrer près du pic (5 s avant)
         </label>
-        <span class="raccourci">R : relire depuis le début</span>
-        <span class="raccourci">Échap : quitter le plein écran</span>
-      </div>
-      <div class="actions">
-        <button id="btn-garder" class="bouton garder" type="button" disabled>
-          Garder <kbd>G</kbd>
-        </button>
-        <button id="btn-jeter" class="bouton jeter" type="button" disabled>
-          Jeter <kbd>J</kbd>
-        </button>
-        <button id="btn-agrandir" class="bouton secondaire" type="button">
+        <button id="btn-agrandir" class="bouton secondaire agrandir" type="button">
           Agrandir <kbd>F</kbd>
         </button>
+        <span class="raccourci">R : relire depuis le début</span>
+        <span class="raccourci">Échap : quitter le plein écran</span>
       </div>
       <p id="message" class="message" role="status"></p>
     </section>

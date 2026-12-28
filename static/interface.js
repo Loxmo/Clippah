@@ -7,7 +7,11 @@
   const lecteur = document.getElementById("lecteur");
   const sousTitres = document.getElementById("sous-titres");
   const titreClip = document.getElementById("titre-clip");
+  const sousTitreClip = document.getElementById("sous-titre-clip");
+  const tuileClip = document.getElementById("tuile-clip");
   const compteur = document.getElementById("compteur");
+  const progressionTri = document.getElementById("progression-tri");
+  const barreProgression = document.getElementById("barre-progression-remplie");
   const message = document.getElementById("message");
   const boutonGarder = document.getElementById("btn-garder");
   const boutonJeter = document.getElementById("btn-jeter");
@@ -20,6 +24,7 @@
   const VITESSES = [1, 1.5, 2];
   const AVANT_PIC = 5;
   const RATIO_PIC = 2 / 3;
+  const NOMBRE_TEINTES = 5;
 
   const etat = {
     clips: [],
@@ -72,6 +77,20 @@
     return `${minutes}:${reste}`;
   }
 
+  function nomLisible(clip) {
+    return clip.clip.replace(/^clip_/, "Clip ");
+  }
+
+  function initiale(clip) {
+    return clip.serie.charAt(0).toUpperCase();
+  }
+
+  // Une couleur par VOD, dans l'ordre d'apparition (purement visuel).
+  function teinte(clip) {
+    const vods = [...new Set(etat.clips.map((element) => element.vod))];
+    return String((vods.indexOf(clip.vod) % NOMBRE_TEINTES) + 1);
+  }
+
   function positionDepart(clip) {
     const duree = Math.max(0, clip.fin - clip.debut);
     if (!etat.presPic) {
@@ -90,6 +109,19 @@
 
   function majCompteur(tries, total) {
     compteur.textContent = `${tries}/${total}`;
+    const pourcentage =
+      total > 0 ? Math.round((tries / total) * 100) : 0;
+    if (barreProgression) {
+      barreProgression.style.width = `${pourcentage}%`;
+    }
+    if (progressionTri) {
+      progressionTri.setAttribute("aria-valuemax", String(total));
+      progressionTri.setAttribute("aria-valuenow", String(tries));
+      progressionTri.setAttribute(
+        "aria-valuetext",
+        `${tries} clip(s) trié(s) sur ${total}`
+      );
+    }
   }
 
   function majBoutons() {
@@ -105,7 +137,16 @@
       if (clip.serie !== serieCourante) {
         const titre = document.createElement("li");
         titre.className = "serie-titre";
-        titre.textContent = clip.serie;
+        titre.title = clip.serie;
+        const tuile = document.createElement("span");
+        tuile.className = "tuile";
+        tuile.dataset.teinte = teinte(clip);
+        tuile.textContent = initiale(clip);
+        tuile.setAttribute("aria-hidden", "true");
+        const nomSerie = document.createElement("span");
+        nomSerie.className = "serie-nom";
+        nomSerie.textContent = clip.serie;
+        titre.append(tuile, nomSerie);
         liste.appendChild(titre);
         serieCourante = clip.serie;
       }
@@ -118,16 +159,13 @@
 
       const nom = document.createElement("span");
       nom.className = "clip-nom";
-      nom.textContent = clip.clip;
-
-      const duree = document.createElement("span");
-      duree.className = "clip-duree";
-      duree.textContent = formaterDuree(clip.fin - clip.debut);
+      nom.textContent = nomLisible(clip);
 
       const badge = document.createElement("span");
-      badge.className = "badge";
+      badge.className = "badge a-trier";
+      badge.textContent = "• à trier";
 
-      bouton.append(nom, duree, badge);
+      bouton.append(nom, badge);
       bouton.addEventListener("click", () => selectionner(index, false));
       element.appendChild(bouton);
       liste.appendChild(element);
@@ -147,13 +185,15 @@
       }
       const badge = bouton.querySelector(".badge");
       badge.className = "badge";
-      badge.textContent = "";
       if (clip.choix === "garder") {
         badge.classList.add("garder");
-        badge.textContent = "gardé";
+        badge.textContent = "✓ gardé";
       } else if (clip.choix === "jeter") {
         badge.classList.add("jeter");
-        badge.textContent = "jeté";
+        badge.textContent = "✕ jeté";
+      } else {
+        badge.classList.add("a-trier");
+        badge.textContent = "• à trier";
       }
     });
   }
@@ -270,9 +310,12 @@
     }
     etat.index = index;
     const clip = etat.clips[index];
-    titreClip.textContent = `${clip.serie} · ${clip.clip} (${formaterDuree(
+    titreClip.textContent = nomLisible(clip);
+    sousTitreClip.textContent = `${clip.serie}, ${formaterDuree(
       clip.fin - clip.debut
-    )})`;
+    )}`;
+    tuileClip.dataset.teinte = teinte(clip);
+    tuileClip.textContent = initiale(clip);
     etat.cues = [];
     sousTitres.textContent = "";
     sousTitres.classList.remove("visible");

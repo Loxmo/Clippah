@@ -3,26 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stockage</title>
+  <title>Stockage · {{ nom_application }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
   <script src="{{ url_for('static', filename='stockage.js') }}" defer></script>
 </head>
-<body>
-  <header class="entete">
-    <h1>Stockage</h1>
-    <div class="entete-droite">
-      <a class="lien-entete" href="{{ url_for('accueil') }}">Tri des clips</a>
-      <a class="lien-entete" href="{{ url_for('page_nouvelle_vod') }}">Nouvelle VOD</a>
-    </div>
-  </header>
+<body class="clippah">
+  {% set page_active = "stockage" %}
+  {% include "_menu.html" %}
 
   <main
-    class="stockage"
+    class="contenu stockage"
     id="stockage"
     data-inventaire-url="{{ url_for('api_stockage') }}"
     data-apercu-url="{{ url_for('api_stockage_apercu') }}"
     data-supprimer-url="{{ url_for('api_stockage_supprimer') }}"
   >
+    <div class="page-entete">
+      <div>
+        <h1 class="page-titre">Stockage</h1>
+        <p class="page-sous-titre">Libère de la place en supprimant des clips.</p>
+      </div>
+    </div>
+
     <section class="panneau panneau-stockage" aria-label="Dossiers de clips">
       <div class="stockage-entete">
         <h2>Dossiers de clips</h2>

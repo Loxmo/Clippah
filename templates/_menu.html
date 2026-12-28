@@ -1,0 +1,74 @@
+{% macro icone(nom) %}
+<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {%- if nom == "tri" %}<path d="M21 5H3"/><path d="M10 12H3"/><path d="M10 19H3"/><path d="M15 12.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997a1 1 0 0 1-1.517-.86z"/>
+  {%- elif nom == "vod" %}<path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/>
+  {%- elif nom == "stockage" %}<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>
+  {%- elif nom == "plus" %}<path d="M5 12h14"/><path d="M12 5v14"/>
+  {%- elif nom == "theme" %}<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12z"/>
+  {%- endif %}</svg>
+{% endmacro %}
+<aside class="barre-laterale">
+  <div class="barre-haut">
+    <span class="marque">{{ nom_application }}</span>
+    <a class="bouton action bouton-nouveau" href="{{ url_for('page_nouvelle_vod') }}">{{ icone("plus") }} Générer des clips</a>
+    <nav class="menu-principal" aria-label="Navigation principale">
+      <a
+        class="menu-lien{% if page_active == 'tri' %} actif{% endif %}"
+        href="{{ url_for('accueil') }}"
+        {% if page_active == 'tri' %}aria-current="page"{% endif %}
+      >{{ icone("tri") }} Tri</a>
+      <a
+        class="menu-lien{% if page_active == 'nouvelle_vod' %} actif{% endif %}"
+        href="{{ url_for('page_nouvelle_vod') }}"
+        {% if page_active == 'nouvelle_vod' %}aria-current="page"{% endif %}
+      >{{ icone("vod") }} Nouvelle VOD</a>
+      <a
+        class="menu-lien{% if page_active == 'stockage' %} actif{% endif %}"
+        href="{{ url_for('page_stockage') }}"
+        {% if page_active == 'stockage' %}aria-current="page"{% endif %}
+      >{{ icone("stockage") }} Stockage</a>
+    </nav>
+  </div>
+
+  {% if page_active == 'tri' %}
+  <section class="barre-clips" aria-label="Liste des clips">
+    <h2>Clips par VOD</h2>
+    <ul id="liste-clips" class="liste-clips"></ul>
+  </section>
+  {% endif %}
+
+  <div class="barre-bas">
+    <a
+      id="indicateur-analyse"
+      class="indicateur-analyse"
+      href="{{ url_for('page_nouvelle_vod') }}"
+      data-etat-url="{{ url_for('api_nouvelle_vod_etat') }}"
+      title="Voir l'état de l'analyse"
+      aria-live="polite"
+      hidden
+    >
+      <span class="puce-analyse" aria-hidden="true"></span>
+      Analyse en cours…
+    </a>
+    {% if page_active == 'tri' %}
+    <div class="suivi">
+      <p class="compteur"><strong id="compteur">0/0</strong> clips triés</p>
+      <div
+        id="progression-tri"
+        class="barre-progression"
+        role="progressbar"
+        aria-label="Progression du tri"
+        aria-valuemin="0"
+        aria-valuemax="0"
+        aria-valuenow="0"
+      >
+        <span id="barre-progression-remplie" class="barre-progression-remplie"></span>
+      </div>
+    </div>
+    {% endif %}
+    <button id="btn-theme" class="bouton-theme" type="button">
+      {{ icone("theme") }}
+      <span class="theme-libelle">Mode sombre</span>
+    </button>
+  </div>
+</aside>

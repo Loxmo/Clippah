@@ -37,6 +37,10 @@ from flask import Flask, abort, jsonify, render_template, request, send_file, ur
 from detection import BEFORE_RATIO
 import transcription
 
+# Nom affiché dans les titres, le menu et le README (seul endroit à modifier
+# dans le code ; un test vérifie que le README porte le même nom).
+NOM_APPLICATION = "Clippah"
+
 HOST = "127.0.0.1"
 PORT_DEFAUT = 5000
 CHOIX_AUTORISES = ("garder", "jeter")
@@ -1434,6 +1438,10 @@ def create_app(
     app.config["CHOIX_CSV"] = str(Path(choix_csv))
     app.extensions["choice_store"] = store
     app.extensions["generation_manager"] = manager
+
+    @app.context_processor
+    def injecter_nom() -> dict[str, str]:
+        return {"nom_application": NOM_APPLICATION}
 
     @app.before_request
     def verifier_origine():

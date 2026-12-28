@@ -3,26 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Nouvelle VOD</title>
+  <title>Nouvelle VOD · {{ nom_application }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
   <script src="{{ url_for('static', filename='nouvelle_vod.js') }}" defer></script>
 </head>
-<body>
-  <header class="entete">
-    <h1>Nouvelle VOD</h1>
-    <div class="entete-droite">
-      <a class="lien-entete" href="{{ url_for('accueil') }}">Tri des clips</a>
-      <a class="lien-entete" href="{{ url_for('page_stockage') }}">Stockage</a>
-    </div>
-  </header>
+<body class="clippah">
+  {% set page_active = "nouvelle_vod" %}
+  {% include "_menu.html" %}
 
   <main
-    class="nouvelle-vod"
+    class="contenu nouvelle-vod"
     id="nouvelle-vod"
     data-parcourir-url="{{ url_for('api_nouvelle_vod_parcourir') }}"
     data-generer-url="{{ url_for('api_nouvelle_vod_generer') }}"
     data-etat-url="{{ url_for('api_nouvelle_vod_etat') }}"
   >
+    <div class="page-entete">
+      <div>
+        <h1 class="page-titre">Nouvelle VOD</h1>
+        <p class="page-sous-titre">Découpe une VOD en clips prêts à trier.</p>
+      </div>
+    </div>
+
     <section class="panneau panneau-formulaire" aria-label="Générer des clips">
       <h2>Générer des clips</h2>
       <form id="formulaire-vod" novalidate>
