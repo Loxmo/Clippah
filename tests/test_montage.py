@@ -8,6 +8,7 @@ import subprocess
 import pytest
 
 import clips
+import generation
 import interface
 from media import FFmpegTools, MediaError, find_ffmpeg_tools, probe_media
 from parametres import DEFAUTS, Parametres
@@ -151,7 +152,7 @@ def test_ajouter_une_musique(client, tmp_path: Path, tools: FFmpegTools) -> None
 
 def test_reglages_de_decoupe_transmis_a_clips_py(tmp_path: Path) -> None:
     parametres = Parametres(tmp_path / "parametres")
-    manager = interface.GenerationManager(tmp_path, parametres=parametres)
+    manager = generation.GenerationManager(tmp_path, parametres=parametres)
 
     def options() -> list[str]:
         commande = manager._commande("vod.mp4", tmp_path, 0, None, 10, False)

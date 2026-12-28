@@ -12,7 +12,9 @@ import subprocess
 import pytest
 
 import interface
-from interface import ChoiceStore, create_app, identifiant_source, info_source_vod
+from bibliotheque import ChoiceStore, identifiant_source, info_source_vod
+from interface import create_app
+import stockage
 
 
 def _creer_serie(
@@ -254,8 +256,9 @@ def test_page_stockage_boutons_et_liens(arbre: dict[str, Path]) -> None:
     ):
         assert attendu in js
 
-    source = Path(interface.__file__).with_name("interface.py").read_text(
-        encoding="utf-8"
+    source = "".join(
+        Path(interface.__file__).with_name(nom).read_text(encoding="utf-8")
+        for nom in ("interface.py", "bibliotheque.py", "generation.py", "stockage.py")
     )
     assert "send2trash" not in source.lower()
     assert "shutil.rmtree" not in source
@@ -694,7 +697,7 @@ def test_securite_et_echec_sans_fallback(
     def echec_mkstemp(*args, **kwargs):
         raise OSError("disque occupe")
 
-    monkeypatch.setattr(interface.tempfile, "mkstemp", echec_mkstemp)
+    monkeypatch.setattr(stockage.tempfile, "mkstemp", echec_mkstemp)
     reponse = _supprimer(client, dossier_vod1, "clips_jetes", apercu)
     assert reponse.status_code == 500
     assert "erreur" in reponse.get_json()
@@ -708,7 +711,7 @@ def test_securite_et_echec_sans_fallback(
     def echec_suppression(chemin):
         raise OSError("fichier verrouille")
 
-    monkeypatch.setattr(interface, "_supprimer_dossier_sans_suivre", echec_suppression)
+    monkeypatch.setattr(stockage, "_supprimer_dossier_sans_suivre", echec_suppression)
     reponse = _supprimer(client, dossier_vod1, "clips_jetes", apercu)
     assert reponse.status_code == 500
     assert "erreur" in reponse.get_json()

@@ -12,14 +12,12 @@ import time
 
 import pytest
 
+from bibliotheque import discover_clips, info_source_vod
+import generation
+from generation import creer_dossier_unique
 import interface
+from interface import create_app
 import transcription
-from interface import (
-    creer_dossier_unique,
-    create_app,
-    discover_clips,
-    info_source_vod,
-)
 
 
 @pytest.fixture(autouse=True)
@@ -27,8 +25,8 @@ def _stub_transcription(monkeypatch: pytest.MonkeyPatch):
     def reussite(dossier, progression=None):
         return 0
 
-    monkeypatch.setattr(interface, "transcrire_clips", reussite)
-    monkeypatch.setattr(interface, "creer_verticales", lambda dossier, suivi, parametres: 0)
+    monkeypatch.setattr(generation, "transcrire_clips", reussite)
+    monkeypatch.setattr(generation, "creer_verticales", lambda dossier, suivi, parametres: 0)
 
 
 def _ecrire_serie(
@@ -103,7 +101,7 @@ def _fake_popen(
                 action(self.commande)
             return iter(sortie.splitlines(keepends=True))
 
-    monkeypatch.setattr(interface.subprocess, "Popen", FauxPopen)
+    monkeypatch.setattr(generation.subprocess, "Popen", FauxPopen)
     return lances
 
 
@@ -221,9 +219,9 @@ def test_parcourir_ouvre_un_processus_separe_au_premier_plan(
         capture["kwargs"] = dict(kwargs)
         return Resultat()
 
-    monkeypatch.setattr(interface.subprocess, "run", faux_run)
+    monkeypatch.setattr(generation.subprocess, "run", faux_run)
 
-    chemin = interface.ouvrir_dialogue_vod()
+    chemin = generation.ouvrir_dialogue_vod()
 
     assert chemin == r"C:\videos\ma vod.mp4"
     commande = capture["commande"]
@@ -403,7 +401,7 @@ def test_generation_transcrit_et_sert_les_sous_titres(
             )
         return 2
 
-    monkeypatch.setattr(interface, "transcrire_clips", transcrire)
+    monkeypatch.setattr(generation, "transcrire_clips", transcrire)
 
     assert client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)}).status_code == 200
     etat = _attendre(client)
@@ -434,7 +432,7 @@ def test_echec_transcription_garde_les_clips_et_affiche_erreur(
             "whisper-cli introuvable (test)"
         )
 
-    monkeypatch.setattr(interface, "transcrire_clips", echec)
+    monkeypatch.setattr(generation, "transcrire_clips", echec)
 
     assert client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)}).status_code == 200
     etat = _attendre(client)
@@ -558,7 +556,7 @@ def test_echec_de_lancement_marque_le_dossier(
     def refus(*args, **kwargs):
         raise OSError("exec introuvable")
 
-    monkeypatch.setattr(interface.subprocess, "Popen", refus)
+    monkeypatch.setattr(generation.subprocess, "Popen", refus)
     reponse = client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
     assert reponse.status_code == 200
     etat = reponse.get_json()
@@ -858,8 +856,8 @@ def test_generation_enchaine_les_videos_verticales(
             raise RuntimeError("encodage impossible (test)")
         return 2
 
-    monkeypatch.setattr(interface, "transcrire_clips", transcrire)
-    monkeypatch.setattr(interface, "creer_verticales", verticales)
+    monkeypatch.setattr(generation, "transcrire_clips", transcrire)
+    monkeypatch.setattr(generation, "creer_verticales", verticales)
 
     reglages = {"active": True, "texte": "En live", "duree": 2}
     assert client.post("/api/parametres", json=reglages).status_code == 200
@@ -910,8 +908,8 @@ def test_avancement_visible_pendant_apres_et_en_cas_d_erreur(
         etat()
         raise RuntimeError("encodage impossible (test)")
 
-    monkeypatch.setattr(interface, "transcrire_clips", transcrire)
-    monkeypatch.setattr(interface, "creer_verticales", verticales)
+    monkeypatch.setattr(generation, "transcrire_clips", transcrire)
+    monkeypatch.setattr(generation, "creer_verticales", verticales)
     client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
     fin = _attendre(client)
 
@@ -937,7 +935,7 @@ def test_avancement_visible_pendant_apres_et_en_cas_d_erreur(
     assert fin["avancement"]["etapes"][-1]["detail"] == "clip 2 sur 2"
     assert fin["avancement"]["reste"] is None
 
-    monkeypatch.setattr(interface, "creer_verticales", lambda *arguments: 2)
+    monkeypatch.setattr(generation, "creer_verticales", lambda *arguments: 2)
     client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
     fin = _attendre(client)
     assert fin["avancement"]["pourcentage"] == 100
@@ -955,7 +953,7 @@ def test_echec_avant_le_premier_clip_montre_la_bonne_etape(
     def echec(*arguments):
         raise RuntimeError("modele absent (test)")
 
-    monkeypatch.setattr(interface, "transcrire_clips", echec)
+    monkeypatch.setattr(generation, "transcrire_clips", echec)
     client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
     etapes = _attendre(client)["avancement"]["etapes"]
     assert [e["cle"] for e in etapes if e["etat"] == "erreur"] == ["transcription"]
@@ -973,7 +971,7 @@ def test_sortie_volumineuse_ne_bloque_pas(tmp_path: Path) -> None:
     )
     vod = tmp_path / "VOD.mp4"
     vod.write_bytes(b"VOD")
-    manager = interface.GenerationManager(tmp_path / "clips", script=script)
+    manager = generation.GenerationManager(tmp_path / "clips", script=script)
     manager.lancer(str(vod), 0, None, 2, False)
     limite = time.monotonic() + 20
     while manager.est_en_cours() and time.monotonic() < limite:

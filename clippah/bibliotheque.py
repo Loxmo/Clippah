@@ -1,0 +1,386 @@
+"""Clips ranges sous ``clips/`` : decouverte, VOD d'origine, sous-titres et choix.
+
+Un choix est identifie par (VOD, debut, fin) en secondes dans la VOD, jamais
+par le dossier ni par le nom du clip.
+"""
+
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import threading
+from typing import Any
+
+from detection import BEFORE_RATIO
+
+CHOIX_AUTORISES = ("garder", "jeter")
+CHAMPS_CHOIX = ("vod", "debut", "fin", "choix", "horodatage")
+SOURCE_FILENAME = "source.json"
+ECHEC_FILENAME = "echec.json"
+_TIMECODE_RE = re.compile(
+    r"(\d+):(\d{2}):(\d{2})[,.](\d+)\s*-->\s*"
+    r"(\d+):(\d{2}):(\d{2})[,.](\d+)"
+)
+
+
+def identifiant_source(source: dict[str, Any]) -> str:
+    """Identifiant stable d'une VOD a partir de son chemin, taille et date."""
+    chemin = str(source.get("chemin", ""))
+    taille = source.get("taille")
+    date_ns = source.get("date_ns")
+    date = str(date_ns) if date_ns is not None else str(source.get("date", ""))
+    brut = f"{chemin}\0{taille}\0{date}"
+    return hashlib.sha256(brut.encode("utf-8")).hexdigest()
+
+
+def info_source_vod(chemin: str | Path) -> dict[str, Any]:
+    """Chemin absolu, taille et date (mtime) d'une VOD existante."""
+    try:
+        path = Path(chemin).expanduser().resolve(strict=True)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"VOD introuvable : {chemin}") from exc
+    if not path.is_file():
+        raise ValueError(f"VOD introuvable : {chemin}")
+    stat = path.stat()
+    secondes, nanosecondes = divmod(stat.st_mtime_ns, 1_000_000_000)
+    date = datetime.fromtimestamp(secondes, tz=timezone.utc).replace(
+        microsecond=nanosecondes // 1000
+    ).isoformat(timespec="microseconds")
+    info: dict[str, Any] = {
+        "chemin": str(path),
+        "taille": int(stat.st_size),
+        "date": date,
+        "date_ns": int(stat.st_mtime_ns),
+    }
+    info["identifiant"] = identifiant_source(info)
+    return info
+
+
+def _lire_source_donnees(serie_dir: Path) -> dict[str, Any] | None:
+    """Contenu valide de source.json, ou None si absent ou invalide."""
+    source_path = serie_dir / SOURCE_FILENAME
+    if not source_path.is_file() or _est_lien(source_path):
+        return None
+    try:
+        donnees = json.loads(source_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(donnees, dict):
+        return None
+    if not donnees.get("chemin") or donnees.get("taille") is None:
+        return None
+    if donnees.get("date_ns") is None and not donnees.get("date"):
+        return None
+    return donnees
+
+
+def _lire_source_json(serie_dir: Path) -> str | None:
+    """Identifiant de VOD d'une serie generee, ou None si source invalide."""
+    donnees = _lire_source_donnees(serie_dir)
+    if donnees is None:
+        return None
+    return identifiant_source(donnees)
+
+
+def _serie_en_echec(serie_dir: Path, racine: Path) -> bool:
+    """Vrai si la serie ou un dossier parent sous clips/ marque un echec."""
+    courant = serie_dir
+    while courant != racine and _est_sous(courant, racine):
+        if (courant / ECHEC_FILENAME).exists():
+            return True
+        if courant.parent == courant:
+            break
+        courant = courant.parent
+    return False
+
+
+@dataclass(frozen=True)
+class ClipEntry:
+    """Un extrait unique decouvert sous ``clips/``."""
+
+    vod: str
+    serie: str
+    clip: str
+    debut: float
+    fin: float
+    pic: float
+    score: float | None
+    video: Path
+    srt: Path
+
+    @property
+    def cle(self) -> str:
+        return clip_key(self.vod, self.debut, self.fin)
+
+
+def clip_key(vod: str, debut: float, fin: float) -> str:
+    """Cle canonique d'un moment de VOD : (vod, debut, fin) a 3 decimales."""
+    return f"{vod}|{round(float(debut), 3):.3f}|{round(float(fin), 3):.3f}"
+
+
+def _parse_nombre(valeur: Any) -> float | None:
+    if isinstance(valeur, bool):
+        return None
+    try:
+        nombre = float(valeur)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(nombre):
+        return None
+    return nombre
+
+
+def _est_sous(chemin: Path, racine: Path) -> bool:
+    try:
+        chemin.resolve().relative_to(racine.resolve())
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
+    """Decouvre les clips de tous les dossiers de clips contenant clips.csv.
+
+    Chaque dossier est une serie ; la VOD est le premier dossier sous
+    ``clips_dir`` (``clips/vod1/...`` -> ``vod1``, ``clips/vod2/standard`` ->
+    ``vod2``). Les doublons (meme vod, meme debut, meme fin) ne sont gardes
+    qu'une fois. Un dossier ou un fichier sans ``clips.csv`` est ignore.
+    """
+    racine = Path(clips_dir)
+    if not racine.is_dir():
+        return []
+    fichiers = sorted(
+        (p for p in racine.rglob("clips.csv") if p.is_file()),
+        key=lambda p: p.relative_to(racine).as_posix(),
+    )
+    clips: list[ClipEntry] = []
+    vus: set[str] = set()
+    for csv_path in fichiers:
+        serie_dir = csv_path.parent
+        if serie_dir == racine:
+            continue
+        relatif = serie_dir.relative_to(racine)
+        if not relatif.parts:
+            continue
+        if _serie_en_echec(serie_dir, racine):
+            continue
+        source_path = serie_dir / SOURCE_FILENAME
+        if source_path.exists():
+            vod = _lire_source_json(serie_dir)
+            if vod is None:
+                continue
+        else:
+            # Series historiques sans source.json : cle = premier dossier.
+            vod = relatif.parts[0]
+        serie = relatif.as_posix()
+        try:
+            with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+                lignes = list(csv.DictReader(handle))
+        except (OSError, csv.Error):
+            continue
+        for ligne in lignes:
+            if not ligne:
+                continue
+            nom_brut = (ligne.get("nom") or "").strip()
+            if not nom_brut:
+                continue
+            nom = Path(nom_brut.replace("\\", "/")).name
+            if not nom:
+                continue
+            debut = _parse_nombre(ligne.get("debut"))
+            fin = _parse_nombre(ligne.get("fin"))
+            if debut is None or fin is None:
+                continue
+            debut = round(debut, 3)
+            fin = round(fin, 3)
+            if fin <= debut or debut < 0:
+                continue
+            clip_id = Path(nom).stem
+            dossier = serie_dir / clip_id
+            video = dossier / nom
+            if not _est_sous(video, racine) or not video.is_file():
+                continue
+            cle = clip_key(vod, debut, fin)
+            if cle in vus:
+                continue
+            vus.add(cle)
+            pic = _parse_nombre(ligne.get("pic"))
+            if pic is None or not (debut <= pic <= fin):
+                pic = debut + (fin - debut) * BEFORE_RATIO
+            pic = round(min(max(pic, debut), fin), 3)
+            score = _parse_nombre(ligne.get("score"))
+            clips.append(
+                ClipEntry(
+                    vod=vod,
+                    serie=serie,
+                    clip=clip_id,
+                    debut=debut,
+                    fin=fin,
+                    pic=pic,
+                    score=score,
+                    video=video,
+                    srt=dossier / f"{clip_id}.srt",
+                )
+            )
+    return clips
+
+
+def _est_lien(chemin: Path) -> bool:
+    """Vrai pour un lien symbolique, une jonction ou un point de reparse."""
+    try:
+        st = os.lstat(chemin)
+    except OSError:
+        return False
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    attributs = getattr(st, "st_file_attributes", 0)
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    if attributs and reparse and (attributs & reparse):
+        return True
+    isjunction = getattr(os.path, "isjunction", None)
+    if isjunction is not None:
+        try:
+            if isjunction(chemin):
+                return True
+        except OSError:
+            return False
+    return False
+
+
+def parse_srt_cues(texte: str) -> list[dict[str, Any]]:
+    """Transforme un SRT en liste ``{debut, fin, texte}`` en secondes."""
+    cues: list[dict[str, Any]] = []
+    for bloc in re.split(r"\r?\n\s*\r?\n", texte.strip()):
+        lignes = bloc.splitlines()
+        index_timecode = next(
+            (i for i, ligne in enumerate(lignes) if "-->" in ligne), None
+        )
+        if index_timecode is None:
+            continue
+        match = _TIMECODE_RE.search(lignes[index_timecode])
+        if not match:
+            continue
+        valeurs = [int(valeur) for valeur in match.groups()]
+        debut = (
+            valeurs[0] * 3600
+            + valeurs[1] * 60
+            + valeurs[2]
+            + valeurs[3] / (10 ** len(match.group(4)))
+        )
+        fin = (
+            valeurs[4] * 3600
+            + valeurs[5] * 60
+            + valeurs[6]
+            + valeurs[7] / (10 ** len(match.group(8)))
+        )
+        contenu = "\n".join(lignes[index_timecode + 1 :]).strip()
+        if not contenu or fin <= debut:
+            continue
+        cues.append(
+            {
+                "debut": round(debut, 3),
+                "fin": round(fin, 3),
+                "texte": contenu,
+            }
+        )
+    cues.sort(key=lambda cue: (cue["debut"], cue["fin"]))
+    return cues
+
+
+class ChoiceStore:
+    """Choix garder/jeter persistes dans un CSV, cle (vod, debut, fin)."""
+
+    def __init__(self, chemin: str | Path) -> None:
+        self.path = Path(chemin)
+        self._verrou = threading.Lock()
+        self._choix: dict[str, dict[str, Any]] = {}
+        self._charger()
+
+    def _charger(self) -> None:
+        if not self.path.is_file():
+            return
+        try:
+            with self.path.open(encoding="utf-8-sig", newline="") as handle:
+                lecteur = csv.DictReader(handle)
+                if not lecteur.fieldnames:
+                    return
+                for ligne in lecteur:
+                    if not ligne:
+                        continue
+                    vod = (ligne.get("vod") or "").strip()
+                    choix = (ligne.get("choix") or "").strip().lower()
+                    debut = _parse_nombre(ligne.get("debut"))
+                    fin = _parse_nombre(ligne.get("fin"))
+                    if (
+                        not vod
+                        or debut is None
+                        or fin is None
+                        or fin <= debut
+                        or debut < 0
+                        or choix not in CHOIX_AUTORISES
+                    ):
+                        continue
+                    entree = {
+                        "vod": vod,
+                        "debut": round(debut, 3),
+                        "fin": round(fin, 3),
+                        "choix": choix,
+                        "horodatage": (ligne.get("horodatage") or "").strip(),
+                    }
+                    self._choix[clip_key(vod, debut, fin)] = entree
+        except (OSError, csv.Error):
+            return
+
+    def get(self, vod: str, debut: float, fin: float) -> dict[str, Any] | None:
+        entree = self._choix.get(clip_key(vod, debut, fin))
+        return dict(entree) if entree is not None else None
+
+    def choix_pour(self, vod: str, debut: float, fin: float) -> str | None:
+        entree = self.get(vod, debut, fin)
+        return entree["choix"] if entree is not None else None
+
+    def set(self, vod: str, debut: float, fin: float, choix: str) -> dict[str, Any]:
+        if choix not in CHOIX_AUTORISES:
+            raise ValueError(f"choix invalide : {choix!r}")
+        entree = {
+            "vod": vod,
+            "debut": round(float(debut), 3),
+            "fin": round(float(fin), 3),
+            "choix": choix,
+            "horodatage": datetime.now(timezone.utc).isoformat(
+                timespec="seconds"
+            ),
+        }
+        with self._verrou:
+            self._choix[clip_key(vod, debut, fin)] = entree
+            self._sauvegarder()
+        return dict(entree)
+
+    def _sauvegarder(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporaire = self.path.with_name(self.path.name + ".tmp")
+        with temporaire.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.writer(handle, lineterminator="\n")
+            writer.writerow(CHAMPS_CHOIX)
+            for entree in sorted(
+                self._choix.values(),
+                key=lambda e: (e["vod"], e["debut"], e["fin"]),
+            ):
+                writer.writerow(
+                    [
+                        entree["vod"],
+                        f"{entree['debut']:.3f}",
+                        f"{entree['fin']:.3f}",
+                        entree["choix"],
+                        entree["horodatage"],
+                    ]
+                )
+        os.replace(temporaire, self.path)

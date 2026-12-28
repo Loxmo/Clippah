@@ -10,12 +10,8 @@ import re
 import pytest
 
 import interface
-from interface import (
-    ChoiceStore,
-    create_app,
-    discover_clips,
-    parse_srt_cues,
-)
+from bibliotheque import ChoiceStore, discover_clips, parse_srt_cues
+from interface import create_app
 
 SRT_VOD1 = """1
 00:00:00,500 --> 00:00:02,000

@@ -11,6 +11,7 @@ import pytest
 import accroche
 import clips as clips_module
 from detection import Clip
+import generation
 import interface
 from media import (
     AudioStream,
@@ -296,16 +297,16 @@ def test_option_desactivee_par_defaut_en_ligne_de_commande() -> None:
 
 
 def test_interface_transmet_la_case(tmp_path: Path) -> None:
-    manager = interface.GenerationManager(
+    manager = generation.GenerationManager(
         tmp_path, parametres=Parametres(tmp_path / "parametres")
     )
 
     assert "--accroche" in manager._commande("v.mp4", tmp_path, 0, None, 10, False, True)
     assert "--accroche" not in manager._commande("v.mp4", tmp_path, 0, None, 10, False)
-    assert interface._valider_generation({"vod": "v.mp4", "accroche": True})[-1] is True
-    assert interface._valider_generation({"vod": "v.mp4"})[-1] is False
+    assert generation._valider_generation({"vod": "v.mp4", "accroche": True})[-1] is True
+    assert generation._valider_generation({"vod": "v.mp4"})[-1] is False
     with pytest.raises(ValueError, match="accroche"):
-        interface._valider_generation({"vod": "v.mp4", "accroche": "oui"})
+        generation._valider_generation({"vod": "v.mp4", "accroche": "oui"})
 
 
 def test_case_suit_les_parametres(tmp_path: Path) -> None:
