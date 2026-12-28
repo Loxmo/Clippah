@@ -258,6 +258,20 @@ bas), le format vertical 9:16, l'incrustation des sous-titres et l'envoi vers
 YouTube ou TikTok. L'écran **Nouvelle VOD** lance `clips.py`, range les clips
 et les transcrit ; l'écran de tri ne fait que le tri.
 
+### Calage des sous-titres sur la voix
+
+Whisper étire souvent un texte sur le silence qui le précède. Pour les VOD
+lancées depuis **Nouvelle VOD**, `calage.py` replace chaque texte sur les zones
+de parole trouvées par Silero VAD (`models/silero_vad.onnx`, sur processeur),
+sans changer les mots. Si le calage échoue, le SRT précédent est conservé.
+
+Pour recaler des clips déjà transcrits (le premier SRT est gardé dans
+`clip_XX.origine.srt`, les vidéos ne sont pas modifiées) :
+
+```powershell
+.\.venv\Scripts\python.exe calage.py clips\vod1
+```
+
 ## Interface web locale (tri des clips)
 
 ```powershell
@@ -419,7 +433,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `170 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `178 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.
@@ -458,7 +472,7 @@ pics : il retire seulement des pics candidats avant la sélection des clips.
 
 `vad_diagnostic.py` et le modèle `models/silero_vad.onnx` restent disponibles
 pour des mesures exploratoires, mais Silero VAD n'est pas utilisé pour choisir
-les clips. Voir `models/README.md` pour l'origine et la licence du modèle.
+les clips ; il sert seulement au calage des sous-titres. Voir `models/README.md` pour l'origine et la licence du modèle.
 
 ## Dépannage
 

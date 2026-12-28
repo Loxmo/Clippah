@@ -5,7 +5,8 @@ Mêmes réglages que le parcours manuel documenté dans le README :
 - whisper-cli Vulkan avec le modèle large-v3-turbo, en français, sorties JSON
   complète (``-ojf``) et texte (``-otxt``) ;
 - ajustement du JSON en SRT par ``sous_titres.py`` (2 lignes de 42 caractères
-  maximum, durée de 0,8 à 6 s).
+  maximum, durée de 0,8 à 6 s) ;
+- calage des horaires sur la voix par ``calage.py``.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+from calage import CalageError, caler_fichiers
 
 MODELE_FILENAME = "ggml-large-v3-turbo.bin"
 
@@ -182,6 +185,12 @@ def transcrire_clip(
         raise TranscriptionError(
             f"Ajustement des sous-titres de {clip_id} : fichier SRT absent"
         )
+
+    # Le calage est un plus : s'il échoue, le SRT ajusté reste utilisable.
+    try:
+        caler_fichiers(json_path, wav, srt_path)
+    except CalageError as exc:
+        print(f"Calage de {clip_id} ignoré : {exc}", file=sys.stderr)
 
 
 def _lister_clips(dossier: Path) -> list[tuple[str, Path]]:

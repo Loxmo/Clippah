@@ -303,8 +303,8 @@ def format_srt(captions: list[Caption]) -> str:
     return "\n\n".join(blocks) + ("\n" if blocks else "")
 
 
-def captions_from_whisper_json(data: dict) -> list[Caption]:
-    """Lit la sortie ``-ojf`` de whisper.cpp et renvoie les sous-titres."""
+def segments_from_whisper_json(data: dict) -> list[tuple[float, float, str]]:
+    """Lit les segments (début, fin, texte) de la sortie ``-ojf``."""
     segments: list[tuple[float, float, str]] = []
     for segment in data.get("transcription") or []:
         text = str(segment.get("text") or "").strip()
@@ -319,7 +319,12 @@ def captions_from_whisper_json(data: dict) -> list[Caption]:
         if end <= start:
             continue
         segments.append((start, end, text))
-    return build_captions(segments)
+    return segments
+
+
+def captions_from_whisper_json(data: dict) -> list[Caption]:
+    """Lit la sortie ``-ojf`` de whisper.cpp et renvoie les sous-titres."""
+    return build_captions(segments_from_whisper_json(data))
 
 
 def convert_json_file(json_path: str | Path, srt_path: str | Path) -> list[Caption]:
