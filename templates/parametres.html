@@ -8,6 +8,7 @@
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
   <script src="{{ url_for('static', filename='parametres.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='youtube.js') }}" defer></script>
 </head>
 <body class="clippah">
   {% set page_active = "parametres" %}
@@ -199,6 +200,24 @@
         Les réglages s'appliquent aux prochaines vidéos verticales. Celles déjà
         créées ne changent pas : pour les mettre à jour, utilise « Refaire
         toutes les vidéos » dans <a href="{{ url_for('page_export') }}">Export</a>.
+      </p>
+    </section>
+
+    <section id="youtube" class="panneau" aria-label="YouTube" data-url="{{ url_for('api_youtube') }}">
+      <h2>YouTube</h2>
+      <p id="youtube-etat" role="status" aria-live="polite">Chargement…</p>
+      <input id="youtube-fichier" type="file" accept=".json,application/json" hidden>
+      <div class="actions">
+        <button id="btn-youtube-connecter" class="bouton action" type="button" hidden>Connecter YouTube</button>
+        <button id="btn-youtube-fichier" class="bouton secondaire" type="button" hidden>Choisir le fichier d'identifiants…</button>
+        <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler</button>
+        <button id="btn-youtube-deconnecter" class="bouton secondaire" type="button" hidden>Déconnecter</button>
+        <a id="youtube-lien" target="_blank" rel="noopener noreferrer" hidden>La page ne s'est pas ouverte ?</a>
+      </div>
+      <p id="message-youtube" class="message" role="status" aria-live="polite"></p>
+      <p class="aide">
+        Pour l'instant, {{ nom_application }} se connecte seulement : aucune vidéo n'est envoyée.
+        Tes identifiants restent sur cet ordinateur, en dehors du projet.
       </p>
     </section>
   </main>

@@ -1,0 +1,404 @@
+"""Connexion de Clippah à la chaîne YouTube de l'utilisateur (OAuth 2.0).
+
+Google ouvre une page dans le navigateur, puis renvoie sa réponse à un petit
+serveur local, ouvert sur ``127.0.0.1`` le temps de l'autorisation.
+
+Les identifiants et le jeton restent dans ``%LOCALAPPDATA%\\Clippah\\youtube``,
+hors du projet : ils ne peuvent pas partir sur GitHub. Ils ne sont jamais
+affichés ni renvoyés à la page.
+"""
+
+from __future__ import annotations
+
+import base64
+from collections.abc import Callable
+import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import secrets
+import threading
+import time
+from typing import Any
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+
+URL_AUTORISATION = "https://accounts.google.com/o/oauth2/v2/auth"
+URL_JETON = "https://oauth2.googleapis.com/token"
+URL_REVOCATION = "https://oauth2.googleapis.com/revoke"
+URL_CHAINE = "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
+# Envoyer des vidéos, et lire le nom de la chaîne pour vérifier que c'est la bonne.
+PORTEES = (
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+)
+DELAI_RESEAU = 30.0
+DELAI_AUTORISATION = 300.0
+# Un jeton est renouvelé un peu avant sa fin.
+MARGE = 60.0
+TAILLE_IDENTIFIANTS_MAX = 64 * 1024
+
+
+class YouTubeErreur(RuntimeError):
+    """Connexion à YouTube impossible ; le message est destiné à l'utilisateur."""
+
+
+class ConnexionExpiree(YouTubeErreur):
+    """L'autorisation n'est plus valable : il faut se reconnecter."""
+
+
+def dossier_defaut() -> Path:
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        return Path(local) / "Clippah" / "youtube"
+    return Path.home() / ".clippah" / "youtube"
+
+
+def _appeler(
+    url: str, *, formulaire: dict[str, str] | None = None, jeton: str | None = None
+) -> dict[str, Any]:
+    """Appelle Google et traduit ses erreurs, sans jamais citer un secret."""
+    requete = urllib.request.Request(
+        url,
+        data=None
+        if formulaire is None
+        else urllib.parse.urlencode(formulaire).encode("ascii"),
+        headers={} if jeton is None else {"Authorization": f"Bearer {jeton}"},
+    )
+    try:
+        with urllib.request.urlopen(requete, timeout=DELAI_RESEAU) as reponse:
+            contenu = reponse.read()
+    except urllib.error.HTTPError as exc:
+        with exc:
+            raise _erreur_google(exc.code, exc.read()) from None
+    except OSError:
+        raise YouTubeErreur(
+            "Google ne répond pas. Vérifie ta connexion Internet."
+        ) from None
+    try:
+        donnees = json.loads(contenu or b"{}")
+    except ValueError:
+        donnees = None
+    if not isinstance(donnees, dict):
+        raise YouTubeErreur("Réponse de Google illisible.")
+    return donnees
+
+
+def _erreur_google(code: int, contenu: bytes) -> YouTubeErreur:
+    texte = contenu.decode("utf-8", errors="replace")
+    if "invalid_grant" in texte or code == 401 and "invalid_client" not in texte:
+        return ConnexionExpiree("L'autorisation YouTube n'est plus valable. Reconnecte-toi.")
+    if "invalid_client" in texte or "deleted_client" in texte:
+        return YouTubeErreur(
+            "Google ne reconnaît pas ces identifiants. Télécharge à nouveau le fichier."
+        )
+    if "accessNotConfigured" in texte or "SERVICE_DISABLED" in texte:
+        return YouTubeErreur(
+            "Active « YouTube Data API v3 » dans ton projet Google, "
+            "attends quelques minutes, puis recharge cette page."
+        )
+    if "quotaExceeded" in texte:
+        return YouTubeErreur("La limite YouTube du jour est atteinte. Réessaie demain.")
+    return YouTubeErreur(f"Google a refusé la demande (erreur {code}).")
+
+
+def lire_identifiants(contenu: bytes) -> dict[str, str]:
+    """Vérifie le fichier JSON d'un client OAuth « Application de bureau »."""
+    try:
+        donnees = json.loads(contenu)
+    except ValueError:
+        raise ValueError("Ce fichier n'est pas le fichier JSON de Google.") from None
+    if isinstance(donnees, dict) and "web" in donnees:
+        raise ValueError(
+            "Ce client Google est de type « Application Web ». "
+            "Crée un client « Application de bureau »."
+        )
+    client = donnees.get("installed") if isinstance(donnees, dict) else None
+    if not isinstance(client, dict):
+        raise ValueError("Ce fichier n'est pas celui d'un client « Application de bureau ».")
+    identifiant, secret = client.get("client_id"), client.get("client_secret", "")
+    if not isinstance(identifiant, str) or not identifiant or not isinstance(secret, str):
+        raise ValueError("Le fichier de Google est incomplet.")
+    # Les adresses du fichier sont ignorées : seules celles de Google servent.
+    return {"client_id": identifiant, "client_secret": secret}
+
+
+class _Attente:
+    """Une demande d'autorisation, et le serveur local qui attend sa réponse."""
+
+    def __init__(self, terminer: Callable[[_Attente, dict[str, str]], str | None]) -> None:
+        self.etat = secrets.token_urlsafe(32)
+        self.verificateur = secrets.token_urlsafe(64)
+        self.finie = threading.Event()
+        attente = self
+        verrou = threading.Lock()
+
+        class Reponse(BaseHTTPRequestHandler):
+            timeout = 10
+
+            def do_GET(self) -> None:
+                morceaux = urllib.parse.urlsplit(self.path)
+                valeurs = dict(urllib.parse.parse_qsl(morceaux.query))
+                if morceaux.path != "/" or not secrets.compare_digest(
+                    valeurs.get("state", "").encode(), attente.etat.encode()
+                ):
+                    self.send_error(404)
+                    return
+                with verrou:
+                    if attente.finie.is_set():
+                        self.send_error(410)
+                        return
+                    try:
+                        erreur = terminer(attente, valeurs)
+                        self._page(erreur)
+                    finally:
+                        attente.finie.set()
+
+            def _page(self, erreur: str | None) -> None:
+                titre = "Connexion impossible" if erreur else "YouTube est connecté"
+                suite = "Retourne dans Clippah" + (
+                    " pour voir pourquoi." if erreur else " : tu peux fermer cet onglet."
+                )
+                corps = (
+                    "<!doctype html><html lang=\"fr\"><meta charset=\"utf-8\">"
+                    f"<title>{titre}</title><h1>{titre}</h1><p>{suite}</p></html>"
+                ).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(corps)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Referrer-Policy", "no-referrer")
+                self.end_headers()
+                self.wfile.write(corps)
+
+            def log_message(self, *args: Any) -> None:
+                """Rien dans la console : l'adresse contient le code de Google."""
+
+        self._serveur = ThreadingHTTPServer(("127.0.0.1", 0), Reponse)
+        self.retour = f"http://127.0.0.1:{self._serveur.server_port}"
+
+    def ecouter(self, delai: float, expirer: Callable[[_Attente], None]) -> None:
+        def attendre() -> None:
+            if not self.finie.wait(delai):
+                expirer(self)
+            self._serveur.shutdown()
+            self._serveur.server_close()
+
+        threading.Thread(target=self._serveur.serve_forever, daemon=True).start()
+        threading.Thread(target=attendre, daemon=True).start()
+
+    def url(self, client_id: str) -> str:
+        empreinte = hashlib.sha256(self.verificateur.encode("ascii")).digest()
+        return URL_AUTORISATION + "?" + urllib.parse.urlencode(
+            {
+                "client_id": client_id,
+                "redirect_uri": self.retour,
+                "response_type": "code",
+                "scope": " ".join(PORTEES),
+                "state": self.etat,
+                "code_challenge": base64.urlsafe_b64encode(empreinte).decode().rstrip("="),
+                "code_challenge_method": "S256",
+                "access_type": "offline",
+                # Permet de choisir la chaîne et garantit un jeton durable.
+                "prompt": "select_account consent",
+            }
+        )
+
+
+class Connexion:
+    """Identifiants, autorisation et jeton, enregistrés dans ``dossier``."""
+
+    def __init__(self, dossier: Path | None = None) -> None:
+        dossier = dossier or dossier_defaut()
+        self._identifiants = dossier / "identifiants.json"
+        self._jeton = dossier / "jeton.json"
+        self._verrou = threading.RLock()
+        self._attente: _Attente | None = None
+        self._erreur: str | None = None
+
+    def etat(self) -> dict[str, Any]:
+        """État affiché dans la page ; ne contient aucun secret."""
+        with self._verrou:
+            jeton = self._lire(self._jeton)
+            return {
+                "identifiants": self._lire(self._identifiants) is not None,
+                "connecte": jeton is not None,
+                "chaine": jeton.get("chaine") if jeton else None,
+                "en_attente": self._attente is not None,
+                "erreur": self._erreur,
+            }
+
+    def enregistrer_identifiants(self, contenu: bytes) -> None:
+        identifiants = lire_identifiants(contenu)
+        with self._verrou:
+            # Un jeton ne marche qu'avec le client qui l'a obtenu.
+            if identifiants != self._lire(self._identifiants):
+                self._oublier()
+            self._ecrire(self._identifiants, identifiants)
+            self._erreur = None
+
+    def demarrer(self) -> str:
+        """Ouvre la page de Google dans le navigateur et renvoie son adresse."""
+        with self._verrou:
+            identifiants = self._client()
+            self.annuler()
+            self._erreur = None
+            self._attente = attente = _Attente(self._terminer)
+            attente.ecouter(DELAI_AUTORISATION, self._expirer)
+        url = attente.url(identifiants["client_id"])
+        webbrowser.open(url)
+        return url
+
+    def annuler(self) -> None:
+        with self._verrou:
+            if self._attente is not None:
+                self._attente.finie.set()
+                self._attente = None
+
+    def verifier(self) -> None:
+        """Demande à YouTube le nom de la chaîne, ce qui teste la connexion."""
+        try:
+            jeton = self.jeton_acces()
+            elements = _appeler(URL_CHAINE, jeton=jeton).get("items")
+            if not elements:
+                self._oublier()
+                raise YouTubeErreur(
+                    "Aucune chaîne YouTube sur ce compte. Reconnecte-toi et choisis ta chaîne."
+                )
+            try:
+                nom = str(elements[0]["snippet"]["title"])
+            except (KeyError, IndexError, TypeError):
+                raise YouTubeErreur("Réponse de YouTube illisible.") from None
+        except ConnexionExpiree as exc:
+            self._oublier()
+            self._erreur = str(exc)
+            raise
+        except YouTubeErreur as exc:
+            self._erreur = str(exc)
+            raise
+        with self._verrou:
+            enregistre = self._lire(self._jeton)
+            # L'utilisateur a pu se déconnecter pendant l'appel.
+            if enregistre is not None and enregistre["acces"] == jeton:
+                self._ecrire(self._jeton, {**enregistre, "chaine": nom})
+                self._erreur = None
+
+    def jeton_acces(self) -> str:
+        """Jeton valable pour appeler YouTube, renouvelé si besoin."""
+        with self._verrou:
+            enregistre = self._lire(self._jeton)
+            if enregistre is None:
+                raise ConnexionExpiree("YouTube n'est pas connecté.")
+            if enregistre["expire"] - MARGE > time.time():
+                return enregistre["acces"]
+            reponse = _appeler(
+                URL_JETON,
+                formulaire={
+                    **self._client(),
+                    "grant_type": "refresh_token",
+                    "refresh_token": enregistre["renouvellement"],
+                },
+            )
+            nouveau = {**enregistre, **_acces(reponse)}
+            self._ecrire(self._jeton, nouveau)
+            return nouveau["acces"]
+
+    def deconnecter(self) -> bool:
+        """Oublie le jeton ; faux si Google n'a pas confirmé le retrait."""
+        with self._verrou:
+            self.annuler()
+            enregistre = self._lire(self._jeton)
+            self._oublier()
+            self._erreur = None
+        if enregistre is None:
+            return True
+        try:
+            _appeler(URL_REVOCATION, formulaire={"token": enregistre["renouvellement"]})
+        except YouTubeErreur:
+            return False
+        return True
+
+    def _terminer(self, attente: _Attente, valeurs: dict[str, str]) -> str | None:
+        """Traite la réponse de Google ; renvoie l'erreur à signaler."""
+        try:
+            if "code" not in valeurs:
+                raise YouTubeErreur("Tu as refusé l'autorisation, ou Google l'a bloquée.")
+            reponse = _appeler(
+                URL_JETON,
+                formulaire={
+                    **self._client(),
+                    "grant_type": "authorization_code",
+                    "code": valeurs["code"],
+                    "code_verifier": attente.verificateur,
+                    "redirect_uri": attente.retour,
+                },
+            )
+            if not set(PORTEES) <= set(str(reponse.get("scope", "")).split()):
+                raise YouTubeErreur(
+                    "Il manque une autorisation. Reconnecte-toi et coche les deux cases."
+                )
+            renouvellement = reponse.get("refresh_token")
+            if not isinstance(renouvellement, str):
+                raise YouTubeErreur("Google n'a pas donné d'autorisation durable.")
+            jeton = {**_acces(reponse), "renouvellement": renouvellement, "chaine": None}
+            with self._verrou:
+                if self._attente is not attente:
+                    return "demande annulée"
+                self._ecrire(self._jeton, jeton)
+            self.verifier()
+        except (YouTubeErreur, OSError) as exc:
+            message = (
+                str(exc)
+                if isinstance(exc, YouTubeErreur)
+                else "Impossible d'enregistrer la connexion sur cet ordinateur."
+            )
+            with self._verrou:
+                if self._attente is attente:
+                    self._erreur = message
+            return message
+        finally:
+            with self._verrou:
+                if self._attente is attente:
+                    self._attente = None
+        return None
+
+    def _expirer(self, attente: _Attente) -> None:
+        with self._verrou:
+            if self._attente is attente:
+                self._attente = None
+                self._erreur = "Pas de réponse de Google après 5 minutes. Recommence."
+
+    def _client(self) -> dict[str, str]:
+        identifiants = self._lire(self._identifiants)
+        if identifiants is None:
+            raise YouTubeErreur("Choisis d'abord le fichier d'identifiants de Google.")
+        return identifiants
+
+    def _oublier(self) -> None:
+        with self._verrou:
+            self._jeton.unlink(missing_ok=True)
+
+    @staticmethod
+    def _lire(fichier: Path) -> dict[str, Any] | None:
+        try:
+            donnees = json.loads(fichier.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return donnees if isinstance(donnees, dict) else None
+
+    @staticmethod
+    def _ecrire(fichier: Path, donnees: dict[str, Any]) -> None:
+        fichier.parent.mkdir(parents=True, exist_ok=True)
+        temporaire = fichier.with_suffix(".tmp")
+        temporaire.write_text(json.dumps(donnees), encoding="utf-8")
+        os.replace(temporaire, fichier)
+
+
+def _acces(reponse: dict[str, Any]) -> dict[str, Any]:
+    acces, duree = reponse.get("access_token"), reponse.get("expires_in")
+    if not isinstance(acces, str) or not isinstance(duree, (int, float)):
+        raise YouTubeErreur("Réponse de Google incomplète.")
+    return {"acces": acces, "expire": time.time() + duree}

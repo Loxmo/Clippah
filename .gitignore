@@ -36,5 +36,10 @@ choix.csv.bak*
 # Réglages et logo choisis dans l'onglet Paramètres
 /parametres/
 
+# Identifiants Google : rangés hors du projet, ignorés ici par précaution
+client_secret*.json
+identifiants.json
+jeton.json
+
 # Modèles Whisper téléchargés (non versionnés)
 models/ggml-*.bin

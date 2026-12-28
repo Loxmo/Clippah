@@ -41,6 +41,7 @@ import export
 from media import MediaError
 from parametres import DEFAUTS, TAILLE_LOGO_MAX, TAILLE_MUSIQUE_MAX, Parametres
 import transcription
+import youtube
 
 # Nom affiché dans les titres, le menu et le README (seul endroit à modifier
 # dans le code ; un test vérifie que le README porte le même nom).
@@ -1538,6 +1539,7 @@ class ChoiceStore:
 def create_app(
     clips_dir: str | Path = "clips",
     choix_csv: str | Path = "choix.csv",
+    dossier_youtube: Path | None = None,
 ) -> Flask:
     """Cree l'application Flask locale (sans analyse ni appel externe)."""
     app = Flask(__name__)
@@ -1547,6 +1549,7 @@ def create_app(
     parametres = Parametres(Path(choix_csv).resolve().parent / "parametres")
     manager = GenerationManager(racine_clips, parametres=parametres)
     file_export = export.FileExport(parametres)
+    connexion_youtube = youtube.Connexion(dossier_youtube)
     app.config["CLIPS_DIR"] = str(racine_clips)
     app.config["CHOIX_CSV"] = str(Path(choix_csv))
     app.extensions["choice_store"] = store
@@ -1614,6 +1617,55 @@ def create_app(
     @app.get("/parametres")
     def page_parametres() -> str:
         return render_template("parametres.html", defauts=DEFAUTS)
+
+    def _erreur_youtube(exc: Exception, code: int = 502):
+        return jsonify({**connexion_youtube.etat(), "erreur": str(exc)}), code
+
+    @app.get("/api/youtube")
+    def api_youtube():
+        return jsonify(connexion_youtube.etat())
+
+    @app.post("/api/youtube/identifiants")
+    def api_youtube_identifiants():
+        if (request.content_length or 0) > youtube.TAILLE_IDENTIFIANTS_MAX:
+            return _erreur_youtube(ValueError("Ce fichier est trop gros."), 413)
+        try:
+            connexion_youtube.enregistrer_identifiants(request.get_data())
+        except ValueError as exc:
+            return _erreur_youtube(exc, 400)
+        except OSError:
+            return _erreur_youtube(OSError("Enregistrement impossible."), 500)
+        return jsonify(connexion_youtube.etat())
+
+    @app.post("/api/youtube/connexion")
+    def api_youtube_connexion():
+        try:
+            url = connexion_youtube.demarrer()
+        except youtube.YouTubeErreur as exc:
+            return _erreur_youtube(exc, 409)
+        return jsonify({**connexion_youtube.etat(), "url": url})
+
+    @app.post("/api/youtube/annuler")
+    def api_youtube_annuler():
+        connexion_youtube.annuler()
+        return jsonify(connexion_youtube.etat())
+
+    @app.post("/api/youtube/verifier")
+    def api_youtube_verifier():
+        try:
+            connexion_youtube.verifier()
+        except youtube.YouTubeErreur:
+            pass  # L'erreur et l'état à jour sont dans la réponse.
+        return jsonify(connexion_youtube.etat())
+
+    @app.post("/api/youtube/deconnexion")
+    def api_youtube_deconnexion():
+        confirme = connexion_youtube.deconnecter()
+        avertissement = None if confirme else (
+            "Déconnecté ici, mais Google n'a pas confirmé. Tu peux aussi retirer "
+            "l'accès dans les paramètres de ton compte Google."
+        )
+        return jsonify({**connexion_youtube.etat(), "avertissement": avertissement})
 
     def _reponse_parametres(reglages: dict[str, Any]):
         logo = None

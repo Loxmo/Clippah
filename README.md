@@ -327,6 +327,27 @@ compte encore comme une caméra.
 
 Les musiques ajoutées dans **Export** sont rangées dans `parametres/musiques/`.
 
+### Connexion à YouTube
+
+Le panneau **YouTube** de l'onglet **Paramètres** connecte ta chaîne. Il
+n'envoie encore aucune vidéo. À faire une seule fois :
+
+1. Ouvre https://console.cloud.google.com/auth/overview/personal avec le compte
+   Google de ta chaîne et crée un projet en mode **Personnel**, avec un client
+   de type **Application de bureau**. Ce mode évite la vérification de Google
+   et la reconnexion tous les 7 jours, mais il est définitif pour ce projet.
+2. Télécharge le fichier JSON avant de fermer la fenêtre : Google ne montre le
+   secret qu'une fois.
+3. Dans le même projet, active **YouTube Data API v3**.
+4. Dans **Paramètres**, choisis ce fichier, clique sur **Connecter YouTube**,
+   choisis ta chaîne et accepte les deux autorisations (envoyer des vidéos,
+   voir ta chaîne). Son nom s'affiche ensuite.
+
+Les identifiants et le jeton sont enregistrés dans
+`%LOCALAPPDATA%\Clippah\youtube`, hors du projet, et ne sont pas chiffrés : ne
+partage pas ce dossier. **Déconnecter** efface le jeton et demande à Google de
+retirer l'accès. Le code est dans `youtube.py`, sans dépendance ajoutée.
+
 ### Écran de fin (logo et texte)
 
 L'onglet **Paramètres** permet d'ajouter un écran de fin aux vidéos verticales :
@@ -552,7 +573,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `284 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `318 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.
