@@ -33,6 +33,9 @@ choix.csv
 choix.csv.tmp
 choix.csv.bak*
 
+# Anciens essais, gardés sur le disque seulement
+/archives/
+
 # Réglages et logo choisis dans l'onglet Paramètres
 /parametres/
 

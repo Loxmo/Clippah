@@ -23,8 +23,8 @@ import tempfile
 from typing import Any
 
 import accroche
+from accroche import MODELE_DEFAUT
 from media import find_ffmpeg_tools
-from notation import MODELE_DEFAUT
 from sous_titres import Caption
 
 NOMBRE_TITRES = 5

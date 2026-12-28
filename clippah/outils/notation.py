@@ -32,9 +32,11 @@ from typing import Any
 import urllib.error
 import urllib.request
 
-from detection import BEFORE_RATIO
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-MODELE_DEFAUT = "qwen3.5:4b"
+from accroche import _SCHEMA, _SYSTEME, _USER, MODELE_DEFAUT  # noqa: E402
+from detection import BEFORE_RATIO  # noqa: E402
+
 URL_DEFAUT = "http://localhost:11434/api/chat"
 DUREE_CLIP = 30.0
 FENETRE_DEMARRAGE = DUREE_CLIP * BEFORE_RATIO  # 20 s
@@ -62,46 +64,6 @@ CONTEXTES_VOD = {
         "comme Satisfactory, commentee en francais."
     ),
 }
-
-_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "accroche": {"type": "integer", "minimum": 0, "maximum": 5},
-        "autonomie": {"type": "integer", "minimum": 0, "maximum": 5},
-        "coherence": {"type": "integer", "minimum": 0, "maximum": 5},
-        "reaction": {"type": "integer", "minimum": 0, "maximum": 5},
-        "interet": {"type": "integer", "minimum": 0, "maximum": 5},
-        "resume": {"type": "string"},
-        "raison": {"type": "string"},
-    },
-    "required": [
-        "accroche",
-        "autonomie",
-        "coherence",
-        "reaction",
-        "interet",
-        "resume",
-        "raison",
-    ],
-}
-
-_SYSTEME = """Tu notes des extraits de 30 secondes d'une VOD pour en faire des formats courts (YouTube Shorts, TikTok).
-Contexte de la VOD : {contexte}
-Tu recois uniquement la transcription automatique de l'extrait. Des erreurs de transcription sont possibles : ne penalise pas une phrase mal transcrite si le sens reste devinable.
-
-Note chaque critere de 0 a 5 (entier) :
-- accroche : les premieres phrases donnent-elles envie de rester (vanne, cri, question, tension) ? 0 = aucun interet, 5 = tres accrocheur.
-- autonomie : l'extrait est-il comprehensible sans avoir vu la VOD ? 0 = necessite tout le contexte, 5 = tout est clair.
-- coherence : le propos colle-t-il au jeu ou a la categorie du stream, comprend-on a quoi ca reagit ? 0 = hors sujet incomprehensible, 5 = evident.
-- reaction : force de la reaction ou de la punchline (rire, colere, surprise, vanne) ? 0 = plat, 5 = marquante.
-- interet : interet du propos (anecdote, avis tranche, histoire) ? 0 = banal, 5 = fort.
-
-Le demarrage est calcule par le script, ne le note pas.
-Redige "resume" (une phrase) et "raison" (une seule phrase courte justifiant les notes).
-Reponds uniquement en JSON."""
-
-_USER = """Transcription de l'extrait :
-{texte}"""
 
 _CSV_HEADER = (
     "vod",

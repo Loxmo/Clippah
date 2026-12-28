@@ -13,9 +13,12 @@ from __future__ import annotations
 
 import argparse
 import math
+from pathlib import Path
 import sys
 
-from detection import (
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from detection import (  # noqa: E402
     LOCAL_HALF_WINDOW_SECONDS,
     Clip,
     Peak,
@@ -23,7 +26,7 @@ from detection import (
     hot_windows,
     select_clips,
 )
-from media import (
+from media import (  # noqa: E402
     MediaError,
     extract_volume_curve,
     find_ffmpeg_tools,

@@ -13,7 +13,7 @@ contre 31 au volume seul, sur 4 VOD, dont
 une seule (Satisfactory, 9 contre 8) est un vrai test. La version de clips.py
 donne 33 ou 34 sur 40, sans gain sur Satisfactory : à confirmer sur de
 nouvelles VOD. Noter des images n'a rien apporté.
-Grille complète de notation.py mise en pause (le code est conservé) : elle n'a
+Grille complète de outils/notation.py mise en pause (le code est conservé) : elle n'a
 pas fait mieux que le hasard contre les choix manuels de l'utilisateur, et
 ces choix dépendent d'actions visibles à l'écran (le texte transcrit seul ne
 suffit pas).

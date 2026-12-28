@@ -159,6 +159,26 @@ L'encodeur vidéo est choisi à chaque exécution par un test réel :
 `h264_amf` (AMD, 6 Mbit/s) s'il fonctionne, sinon `libx264` (`-preset medium
 -crf 18`).
 
+## Rangement du projet
+
+```
+interface.py        lance Clippah
+clippah/            tout le code
+  interface.py      pages et adresses de l'interface
+  generation.py     analyse d'une nouvelle VOD
+  bibliotheque.py   liste des clips et choix garder / jeter
+  stockage.py       tailles et suppression des clips
+  static/ templates/
+  outils/           diagnostic.py et notation.py, pas utilisés au quotidien
+tests/              tests automatiques
+models/             modèles Whisper et Silero
+clips/ choix.csv parametres/   tes clips, tes choix et tes réglages (hors de Git)
+archives/           anciens essais (hors de Git)
+```
+
+Les scripts cités plus bas par leur seul nom, comme `clips.py`, sont dans
+`clippah/`. Lance-les depuis le dossier du projet.
+
 ## Organisation des clips
 
 Les clips sont rangés dans `clips/`, un dossier par VOD et par mode, puis un
@@ -597,8 +617,9 @@ sur 30, comme le volume seul.
 
 ## Grille de notation Ollama (en pause)
 
-La grille complète de `notation.py` est **en pause**. Son code et ses tests sont
-conservés, et `accroche.py` réutilise seulement son invite et son modèle.
+La grille complète de `clippah/outils/notation.py` est **en pause**. Son code et
+ses tests sont conservés ; son invite et son modèle sont dans `accroche.py`, qui
+s'en sert aussi.
 Testée avec le modèle
 `qwen3.5:4b` (deux passes), elle n'a pas fait mieux que le hasard contre les
 choix manuels de l'utilisateur, qui dépendent d'actions visibles à l'écran et
