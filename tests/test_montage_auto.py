@@ -10,10 +10,18 @@ import pytest
 
 from media import FFmpegTools, MediaError, find_ffmpeg_tools
 import montage_auto
-from montage_auto import construire_plans, passages_grande_camera
+from montage_auto import Passage, construire_plans, suivre_etats
 from vertical import Plan
 
-ROUGE, NOIR = (150, 20, 40), (10, 10, 10)
+FOND = "color=0x101018:size=1920x1080:rate=10:duration="
+PETITE = "drawbox=32:470:352:198:gray:fill"
+SCENE = "drawbox=0:0:1920:1080:0x961428:fill,drawbox=0:297:1148:630:gray:fill"
+
+
+def _de(filtre: str, debut: float, fin: float) -> str:
+    """Limite les dessins de ``filtre`` à une partie du clip."""
+    quand = rf":enable='gte(t\,{debut})*lt(t\,{fin})'"
+    return ",".join(dessin + quand for dessin in filtre.split(","))
 
 
 @pytest.fixture(scope="module")
@@ -35,11 +43,38 @@ def _video(chemin: Path, tools: FFmpegTools, filtre: str) -> Path:
     return chemin
 
 
-def test_passages_reperes_par_le_fond_rouge() -> None:
-    couleurs = np.array([NOIR] * 20 + [ROUGE] * 30 + [NOIR] * 10, dtype=float)
+def _signal(*morceaux: tuple[int, float]) -> np.ndarray:
+    return np.concatenate([np.full(nombre, valeur) for nombre, valeur in morceaux])
 
-    assert passages_grande_camera(couleurs) == [(2.0, 5.0)]
-    assert passages_grande_camera(couleurs[:50]) == [(2.0, 5.0)]
+
+def test_etats_suivis_sans_clignotement() -> None:
+    # Petite caméra, deux images ratées, passage douteux, puis grande caméra.
+    petite = _signal((20, 0.4), (2, -0.5), (18, 0.4), (10, 0.0), (30, -0.5))
+    grande = _signal((50, -0.6), (30, 0.3))
+
+    assert suivre_etats(petite, grande) == [
+        Passage(0.0, 5.0, "petite"),
+        Passage(5.0, 8.0, "grande"),
+    ]
+
+
+def test_plans_quand_la_petite_camera_va_et_vient() -> None:
+    jeu = [Plan(0, "camera-jeu"), Plan(8, "jeu-large"), Plan(20, "camera-jeu")]
+
+    plans = construire_plans([(4, 6), (12, 15)], jeu, 30.0)
+
+    assert [(plan.debut, plan.cadrage) for plan in plans] == [
+        (0, "camera-jeu"),
+        (4, "camera-seule"),
+        (6, "camera-jeu"),
+        (8, "jeu-large"),
+        (12, "camera-seule"),
+        (15, "jeu-large"),
+        (20, "camera-jeu"),
+    ]
+    # Une petite caméra coupée moins d'une seconde ne change rien.
+    bref = [Plan(0, "camera-jeu"), Plan(8, "jeu-large"), Plan(8.6, "camera-jeu")]
+    assert construire_plans([], bref, 30.0) == (Plan(0, "camera-jeu"),)
 
 
 @pytest.mark.parametrize(
@@ -85,10 +120,39 @@ def test_plans_sans_changement_trop_bref(passages, attendu) -> None:
         ),
         # Grande caméra à partir de 3 s.
         (
-            "color=0x101018:size=1920x1080:rate=10:duration=6,"
-            "drawbox=32:470:352:198:gray:fill,"
-            r"drawbox=0:0:1920:1080:0x961428:fill:enable='gte(t\,3)'",
+            f"{FOND}6,{PETITE},{_de(SCENE, 3, 9)}",
             [Plan(0, "camera-jeu"), Plan(3, "camera-seule")],
+        ),
+        # Aller-retour, puis la petite caméra est coupée.
+        (
+            f"{FOND}9,{_de(PETITE, 0, 7)},{_de(SCENE, 2, 5)}",
+            [
+                Plan(0, "camera-jeu"),
+                Plan(2, "camera-seule"),
+                Plan(5, "camera-jeu"),
+                Plan(7, "jeu-large"),
+            ],
+        ),
+        # Grande caméra sur un autre fond que le rouge.
+        (
+            f"{FOND}3,drawbox=0:297:1148:630:gray:fill",
+            [Plan(0, "camera-seule")],
+        ),
+        # Fond rouge, une vidéo partagée cache le bord haut de la caméra.
+        (
+            f"{FOND}3,{SCENE},drawbox=560:200:900:300:white:fill",
+            [Plan(0, "camera-seule")],
+        ),
+        # Écran rouge du jeu : aucune caméra.
+        (
+            "color=0x961428:size=1920x1080:rate=10:duration=3",
+            [Plan(0, "jeu-large")],
+        ),
+        # Webcam en panne : une image noire avec un petit dessin.
+        (
+            "color=0x406080:size=1920x1080:rate=10:duration=3,"
+            "drawbox=32:470:352:198:black:fill,drawbox=195:550:20:30:white:2",
+            [Plan(0, "jeu-large")],
         ),
     ],
 )

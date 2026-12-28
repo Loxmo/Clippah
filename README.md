@@ -278,15 +278,23 @@ Après la transcription, **Nouvelle VOD** crée pour chaque clip
 `clip_XX_vertical.mp4` (1080 × 1920, sous-titres incrustés) à côté de
 `clip_XX.mp4`, qui n'est pas modifié. `montage_auto.py` choisit le cadrage :
 
-- **caméra seule**, en carré sur fond flou, quand la scène à fond rouge avec la
-  grande caméra est affichée, y compris au milieu d'un clip ;
-- **jeu large** sur fond flou pour les jeux de foot (pelouse détectée) ;
-- **caméra + jeu** si la petite caméra est à l'écran ;
-- **jeu large** dans les autres cas.
+- **caméra seule**, en carré sur fond flou, quand la grande caméra est affichée ;
+- **caméra + jeu** quand la petite caméra est à l'écran ;
+- **jeu large** sur fond flou quand il n'y a pas de caméra ;
+- **jeu large** aussi pour les jeux de foot (pelouse détectée).
 
-Les positions des caméras se changent dans l'onglet **Paramètres**. Celle du fond
-rouge est en haut de `montage_auto.py`, à changer si la scène du stream change. Les seuils ont été réglés sur trois
-VOD seulement.
+Le cadrage est automatique et peut changer plusieurs fois dans le même clip.
+Le programme regarde dix images par seconde et reconnaît chaque caméra à ses
+bords nets et, pour la grande, au fond rouge. Un passage de moins d'une seconde
+est ignoré, pour éviter les clignotements.
+
+Les deux caméras sont cherchées à un emplacement fixe : il n'a pas bougé dans les
+VOD contrôlées. Si tu les déplaces dans OBS, change leur emplacement dans
+**Paramètres**, « Réglage avancé ». Celui du fond rouge est en haut de
+`montage_auto.py`. Contrôle fait sur 20 extraits de 40 secondes : 797 secondes
+justes sur 800. Limites : une à trois images de la transition d'OBS restent
+visibles à un changement, et une webcam en panne dans la scène « grande caméra »
+compte encore comme une caméra.
 
 ```powershell
 # Tous les clips d'un dossier
@@ -303,7 +311,8 @@ VOD seulement.
   filtre des souffles. Ces
   choix deviennent les options `--duree`, `--avant` et `--ecart-min` de
   `clips.py` quand une VOD est lancée depuis **Nouvelle VOD**.
-- **Vidéos verticales** : taille et position des sous-titres, zones des caméras.
+- **Vidéos verticales** : taille et position des sous-titres. Le choix de la
+  caméra est automatique ; l'emplacement des caméras est un réglage avancé.
 - **Écran de fin** : voir ci-dessous.
 
 Les musiques ajoutées dans **Export** sont rangées dans `parametres/musiques/`.

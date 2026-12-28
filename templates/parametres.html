@@ -88,38 +88,56 @@
             <input id="video-decalage" type="range" min="-600" max="350" step="10">
           </label>
         </div>
-        <fieldset class="zones">
-          <legend>Position des caméras</legend>
+        <div class="cadrage-auto">
+          <h3>Caméra : automatique</h3>
           <p class="aide">
-            À changer seulement si tu déplaces ta caméra dans ta scène. Choisis un
-            clip où elle est visible, puis dessine le rectangle à la souris.
+            Tu n'as rien à choisir. {{ nom_application }} regarde chaque clip et change de
+            cadrage tout seul, même plusieurs fois dans le même clip :
           </p>
-          <div class="ligne-zones">
-            <label class="option" for="zone-choix">
-              Caméra
-              <select id="zone-choix">
-                <option value="camera">Petite caméra</option>
-                <option value="grande_camera">Grande caméra</option>
-              </select>
-            </label>
+          <ul class="aide">
+            <li>grande caméra à l'écran : on te voit en grand ;</li>
+            <li>petite caméra : toi en haut, le jeu en dessous ;</li>
+            <li>pas de caméra, ou jeu de foot : le jeu en large.</li>
+          </ul>
+        </div>
+        <details class="reglage-avance">
+          <summary>Réglage avancé : emplacement des caméras (facultatif)</summary>
+          <div class="zones">
+            <p class="aide">
+              À ouvrir seulement si tu as déplacé une caméra dans OBS. Les deux
+              emplacements servent toujours. Fais glisser un rectangle pour le
+              déplacer, ou un de ses coins pour l'agrandir.
+            </p>
             <label class="option" for="zone-clip">
-              Clip
+              Clip affiché
               <select id="zone-clip"></select>
             </label>
+            <canvas id="zone-image" width="960" height="540" role="img" aria-label="Image du clip avec les emplacements de la petite et de la grande caméra"></canvas>
+            <video id="zone-video-source" preload="auto" muted playsinline hidden></video>
+            <label class="curseur" for="zone-position">
+              Moment du clip
+              <input id="zone-position" type="range" min="0" max="1" step="0.01" value="0.5">
+            </label>
+            <fieldset class="zone-camera petite">
+              <legend>Petite caméra</legend>
+              <div class="zone-nombres" data-zone="camera">
+                <label>Gauche <input type="number" data-rang="0" min="0" max="1820"></label>
+                <label>Haut <input type="number" data-rang="1" min="0" max="980"></label>
+                <label>Largeur <input type="number" data-rang="2" min="100" max="1920"></label>
+                <label>Hauteur <input type="number" data-rang="3" min="100" max="1080"></label>
+              </div>
+            </fieldset>
+            <fieldset class="zone-camera grande">
+              <legend>Grande caméra</legend>
+              <div class="zone-nombres" data-zone="grande_camera">
+                <label>Gauche <input type="number" data-rang="0" min="0" max="1820"></label>
+                <label>Haut <input type="number" data-rang="1" min="0" max="980"></label>
+                <label>Largeur <input type="number" data-rang="2" min="100" max="1920"></label>
+                <label>Hauteur <input type="number" data-rang="3" min="100" max="1080"></label>
+              </div>
+            </fieldset>
           </div>
-          <canvas id="zone-image" width="960" height="540" aria-label="Image du clip avec la zone de la caméra"></canvas>
-          <video id="zone-video-source" preload="auto" muted playsinline hidden></video>
-          <label class="curseur" for="zone-position">
-            Moment du clip
-            <input id="zone-position" type="range" min="0" max="1" step="0.01" value="0.5">
-          </label>
-          <div id="zone-nombres" class="zone-nombres">
-            <label>Gauche <input type="number" data-rang="0" min="0" max="1820"></label>
-            <label>Haut <input type="number" data-rang="1" min="0" max="980"></label>
-            <label>Largeur <input type="number" data-rang="2" min="100" max="1920"></label>
-            <label>Hauteur <input type="number" data-rang="3" min="100" max="1080"></label>
-          </div>
-        </fieldset>
+        </details>
         <div class="actions">
           <button class="bouton action" type="submit">Enregistrer</button>
           <button id="btn-video-defaut" class="bouton secondaire" type="button">Remettre les valeurs de départ</button>

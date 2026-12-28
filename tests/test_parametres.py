@@ -220,6 +220,12 @@ def test_page_parametres_locale_et_protegee(client) -> None:
         assert f'id="{attendu}"' in html
         assert attendu in js
     assert "http://" not in js and "https://" not in js
+    # La caméra est automatique : les deux emplacements vont ensemble, repliés.
+    assert "Caméra : automatique" in html
+    replie = html[html.index("<details") : html.index("</details>")]
+    assert "<details open" not in html
+    assert 'data-zone="camera"' in replie and 'data-zone="grande_camera"' in replie
+    assert "zone-choix" not in html + js
     refus = client.post(
         "/api/parametres", json=DEFAUTS, headers={"Origin": "http://evil.example"}
     )

@@ -233,16 +233,19 @@
 
   const champTaille = element("video-taille");
   const champDecalage = element("video-decalage");
-  const choixZone = element("zone-choix");
   const choixClip = element("zone-clip");
   const imageZone = element("zone-image");
   const dessin = imageZone.getContext("2d");
   const videoZone = element("zone-video-source");
   const positionZone = element("zone-position");
-  const nombresZone = [...element("zone-nombres").querySelectorAll("input")];
+  const nombresZone = [...document.querySelectorAll("[data-zone] input")];
+  const CAMERAS = [
+    { cle: "grande_camera", nom: "Grande caméra", couleur: "#addaff" },
+    { cle: "camera", nom: "Petite caméra", couleur: "#b0ec9c" },
+  ];
   const COTE_MIN = 100;
   const zones = {};
-  let departZone = null;
+  let prise = null;
 
   function majVideo() {
     element("sortie-taille").textContent = `${champTaille.value} px`;
@@ -253,9 +256,8 @@
         : `${Math.abs(decalage)} px plus ${decalage < 0 ? "haut" : "bas"}`;
   }
 
-  function dessinerZone() {
-    const zone = zones[choixZone.value];
-    if (!zone) {
+  function dessinerZones() {
+    if (!zones.camera) {
       return;
     }
     const echelle = imageZone.width / 1920;
@@ -264,16 +266,24 @@
     if (videoZone.readyState >= 2) {
       dessin.drawImage(videoZone, 0, 0, imageZone.width, imageZone.height);
     }
-    const [x, y, largeur, hauteur] = zone.map((valeur) => valeur * echelle);
-    dessin.lineWidth = 6;
-    dessin.strokeStyle = "#000000";
-    dessin.strokeRect(x, y, largeur, hauteur);
-    dessin.lineWidth = 3;
-    dessin.strokeStyle = "#b0ec9c";
-    dessin.strokeRect(x, y, largeur, hauteur);
-    nombresZone.forEach((champ, rang) => {
+    dessin.font = "600 16px Inter, sans-serif";
+    dessin.textBaseline = "middle";
+    for (const { cle, nom, couleur } of CAMERAS) {
+      const [x, y, largeur, hauteur] = zones[cle].map((valeur) => valeur * echelle);
+      dessin.lineWidth = 6;
+      dessin.strokeStyle = "#000000";
+      dessin.strokeRect(x, y, largeur, hauteur);
+      dessin.lineWidth = 3;
+      dessin.strokeStyle = couleur;
+      dessin.strokeRect(x, y, largeur, hauteur);
+      dessin.fillStyle = couleur;
+      dessin.fillRect(x, y, dessin.measureText(nom).width + 16, 26);
+      dessin.fillStyle = "#15181d";
+      dessin.fillText(nom, x + 8, y + 14);
+    }
+    nombresZone.forEach((champ) => {
       if (champ !== document.activeElement) {
-        champ.value = String(zone[rang]);
+        champ.value = String(zones[champ.closest("[data-zone]").dataset.zone][champ.dataset.rang]);
       }
     });
   }
@@ -288,7 +298,7 @@
       centre_camera: valeurs.centre_camera,
     };
     majVideo();
-    dessinerZone();
+    dessinerZones();
   }
 
   function pointZone(evenement) {
@@ -300,33 +310,75 @@
     ];
   }
 
+  const RAYON_COIN = 45;
+
+  // Un coin proche agrandit sa caméra ; ailleurs, on déplace celle sous la souris.
+  function saisirZone([x, y]) {
+    let proche = null;
+    for (const { cle } of CAMERAS) {
+      const [gauche, haut, largeur, hauteur] = zones[cle];
+      for (const coinX of [gauche, gauche + largeur]) {
+        for (const coinY of [haut, haut + hauteur]) {
+          const distance = Math.hypot(coinX - x, coinY - y);
+          if (distance <= RAYON_COIN && (!proche || distance < proche.distance)) {
+            const oppose = [2 * gauche + largeur - coinX, 2 * haut + hauteur - coinY];
+            proche = { cle, distance, oppose };
+          }
+        }
+      }
+    }
+    if (proche) {
+      return proche;
+    }
+    const dessous = CAMERAS.filter(({ cle }) => {
+      const [gauche, haut, largeur, hauteur] = zones[cle];
+      return x >= gauche && x <= gauche + largeur && y >= haut && y <= haut + hauteur;
+    }).sort((a, b) => zones[a.cle][2] * zones[a.cle][3] - zones[b.cle][2] * zones[b.cle][3]);
+    if (dessous.length === 0) {
+      return null;
+    }
+    const { cle } = dessous[0];
+    return { cle, ecart: [x - zones[cle][0], y - zones[cle][1]] };
+  }
+
   imageZone.addEventListener("pointerdown", (evenement) => {
     evenement.preventDefault();
     imageZone.setPointerCapture(evenement.pointerId);
-    departZone = pointZone(evenement);
+    prise = zones.camera ? saisirZone(pointZone(evenement)) : null;
   });
   imageZone.addEventListener("pointermove", (evenement) => {
-    if (!departZone) {
+    if (!prise) {
       return;
     }
-    const arrivee = pointZone(evenement);
-    const zone = [0, 1].map((axe) => Math.min(departZone[axe], arrivee[axe]));
-    zone.push(...[0, 1].map((axe) => Math.abs(departZone[axe] - arrivee[axe])));
-    if (zone[2] >= COTE_MIN && zone[3] >= COTE_MIN) {
-      zones[choixZone.value] = zone;
-      dessinerZone();
+    const point = pointZone(evenement);
+    const zone = zones[prise.cle];
+    if (prise.ecart) {
+      [1920, 1080].forEach((maxi, axe) => {
+        const valeur = point[axe] - prise.ecart[axe];
+        zone[axe] = Math.max(0, Math.min(maxi - zone[axe + 2], valeur));
+      });
+    } else {
+      [0, 1].forEach((axe) => {
+        const taille = Math.abs(point[axe] - prise.oppose[axe]);
+        if (taille >= COTE_MIN) {
+          zone[axe] = Math.min(point[axe], prise.oppose[axe]);
+          zone[axe + 2] = taille;
+        }
+      });
     }
+    dessinerZones();
   });
   ["pointerup", "pointercancel"].forEach((nom) => {
     imageZone.addEventListener(nom, () => {
-      departZone = null;
+      prise = null;
     });
   });
-  nombresZone.forEach((champ, rang) => {
+  nombresZone.forEach((champ) => {
     champ.addEventListener("input", () => {
       if (Number.isFinite(champ.valueAsNumber)) {
-        zones[choixZone.value][rang] = Math.round(champ.valueAsNumber);
-        dessinerZone();
+        const { zone } = champ.closest("[data-zone]").dataset;
+        zones[zone][champ.dataset.rang] = Math.round(champ.valueAsNumber);
+        dessinerZones();
       }
     });
   });
@@ -336,12 +388,11 @@
       videoZone.currentTime = positionZone.valueAsNumber * (videoZone.duration - 0.1);
     }
   }
-  choixZone.addEventListener("change", dessinerZone);
   choixClip.addEventListener("change", () => {
     videoZone.src = choixClip.value;
   });
   videoZone.addEventListener("loadedmetadata", placerVideo);
-  videoZone.addEventListener("seeked", dessinerZone);
+  videoZone.addEventListener("seeked", dessinerZones);
   positionZone.addEventListener("input", placerVideo);
   element("formulaire-video").addEventListener("input", majVideo);
   element("formulaire-video").addEventListener("submit", (evenement) => {

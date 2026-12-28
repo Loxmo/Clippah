@@ -813,26 +813,67 @@ kbd {
   border: 0;
 }
 
-.zones legend {
+.cadrage-auto {
+  padding: 1rem 1.25rem;
+  border-radius: 12px;
+  background: var(--creux);
+}
+
+.cadrage-auto h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.cadrage-auto .aide {
+  margin: 0;
+}
+
+.cadrage-auto ul {
+  padding-left: 1.25rem;
+}
+
+.reglage-avance summary {
+  width: fit-content;
+  color: var(--second);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.reglage-avance .zones {
+  margin-top: 1rem;
+}
+
+.zones .aide {
+  margin: 0;
+}
+
+.zones select {
+  max-width: 18rem;
+}
+
+.zone-camera {
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 0 0.75rem;
+  border: 0;
+  border-left: 4px solid #b0ec9c;
+}
+
+.zone-camera.grande {
+  border-left-color: #addaff;
+}
+
+.zone-camera legend {
   margin-bottom: 0.25rem;
   padding: 0;
   font-weight: 500;
 }
 
-.ligne-zones {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-}
-
-.ligne-zones select {
-  max-width: 18rem;
-}
-
 .zones canvas {
   width: 100%;
   border-radius: 12px;
-  cursor: crosshair;
+  cursor: move;
   touch-action: none;
 }
 
