@@ -31,6 +31,7 @@ clips.csv
 # Choix de tri de l'interface locale
 choix.csv
 choix.csv.tmp
+choix.csv.bak*
 
 # Modèles Whisper téléchargés (non versionnés)
 models/ggml-*.bin

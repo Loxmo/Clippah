@@ -10,9 +10,12 @@
 <body>
   <header class="entete">
     <h1>Tri des clips</h1>
-    <p class="compteur">
-      Triés : <strong id="compteur">0/0</strong>
-    </p>
+    <div class="entete-droite">
+      <a class="lien-entete" href="{{ url_for('page_nouvelle_vod') }}">Nouvelle VOD</a>
+      <p class="compteur">
+        Triés : <strong id="compteur">0/0</strong>
+      </p>
+    </div>
   </header>
 
   <main

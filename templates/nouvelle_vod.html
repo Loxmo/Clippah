@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nouvelle VOD</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='nouvelle_vod.js') }}" defer></script>
+</head>
+<body>
+  <header class="entete">
+    <h1>Nouvelle VOD</h1>
+    <div class="entete-droite">
+      <a class="lien-entete" href="{{ url_for('accueil') }}">Tri des clips</a>
+    </div>
+  </header>
+
+  <main
+    class="nouvelle-vod"
+    id="nouvelle-vod"
+    data-parcourir-url="{{ url_for('api_nouvelle_vod_parcourir') }}"
+    data-generer-url="{{ url_for('api_nouvelle_vod_generer') }}"
+    data-etat-url="{{ url_for('api_nouvelle_vod_etat') }}"
+  >
+    <section class="panneau panneau-formulaire" aria-label="Générer des clips">
+      <h2>Générer des clips</h2>
+      <form id="formulaire-vod" novalidate>
+        <div class="champ">
+          <label for="vod-chemin">Chemin de la VOD</label>
+          <div class="ligne-chemin">
+            <input
+              id="vod-chemin"
+              name="vod"
+              type="text"
+              placeholder="Colle le chemin complet de la VOD"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            >
+            <button id="btn-parcourir" class="bouton secondaire" type="button">
+              Parcourir…
+            </button>
+          </div>
+        </div>
+
+        <div class="grille-champs">
+          <div class="champ">
+            <label for="debut">Début (mm:ss)</label>
+            <input id="debut" name="debut" type="text" value="00:00" inputmode="numeric" autocomplete="off">
+          </div>
+          <div class="champ">
+            <label for="fin">Fin (mm:ss)</label>
+            <input id="fin" name="fin" type="text" value="" placeholder="fin de la VOD" inputmode="numeric" autocomplete="off">
+          </div>
+          <div class="champ">
+            <label for="nombre">Nombre de clips</label>
+            <input id="nombre" name="nombre" type="number" min="1" step="1" value="10">
+          </div>
+        </div>
+
+        <label class="option" for="repartir">
+          <input id="repartir" type="checkbox">
+          Répartir sur 5 tranches égales
+        </label>
+
+        <div class="actions">
+          <button id="btn-generer" class="bouton action" type="submit">
+            Générer
+          </button>
+        </div>
+      </form>
+
+      <p class="aide">
+        La VOD n'est ni copiée ni modifiée. Chaque lancement crée un nouveau
+        dossier sous <code>clips/</code>. Les sous-titres ne sont pas générés
+        dans cette étape.
+      </p>
+
+      <section class="etat" aria-live="polite">
+        <p class="etat-ligne">
+          État : <strong id="etat-valeur">inactif</strong>
+        </p>
+        <p id="etat-dossier" class="etat-dossier"></p>
+        <pre id="etat-message" class="etat-message"></pre>
+        <p id="lien-tri" class="lien-tri" hidden>
+          <a class="lien-entete" href="{{ url_for('accueil') }}">Aller au tri des clips</a>
+        </p>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

@@ -198,7 +198,10 @@ sous-dossier.
 Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquées
 « manuel » ne sont pas automatisées par un script du dépôt.
 
-1. **Découper les clips** avec `clips.py` dans un nouveau dossier de série :
+1. **Découper les clips** avec `clips.py` dans un nouveau dossier de série,
+   ou depuis l'écran **Nouvelle VOD** de l'interface (voir plus bas), qui crée
+   le dossier, lance `clips.py` en arrière-plan et range automatiquement les
+   clips pour le tri :
 
    ```powershell
    .\.venv\Scripts\python.exe clips.py VODtest3.mp4 --sortie clips\vod3\standard
@@ -208,7 +211,8 @@ Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquée
    les pics et écrit `clip_01.mp4`, `clip_02.mp4`, ... ainsi que `clips.csv`
    (`nom,debut,fin,pic,score`) directement dans `clips\vod3\standard`
    (fichiers à plat, sans sous-dossier par clip). La VOD d'origine n'est jamais
-   modifiée.
+   modifiée. Avec l'écran **Nouvelle VOD**, le dossier créé contient aussi un
+   `source.json` et les clips sont rangés en `clip_XX\clip_XX.mp4`.
 
 2. **Transcrire chaque clip** (manuel, un clip à la fois) : extraire l'audio en
    WAV mono 16 kHz avec FFmpeg, lancer `whisper-cli` en français avec le modèle
@@ -229,12 +233,14 @@ Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquée
    sur tous les clips** pour lancer whisper.cpp ou `sous_titres.py` : il faut
    répéter l'opération pour chaque clip.
 
-3. **Ranger chaque clip dans son dossier** (manuel) : l'interface attend
+3. **Ranger chaque clip dans son dossier** (manuel uniquement pour un
+   découpage fait avec `clips.py` à la main ; l'écran **Nouvelle VOD** le fait
+   automatiquement) : l'interface attend
    `clips\vod3\standard\clip_01\clip_01.mp4` et
    `clips\vod3\standard\clip_01\clip_01.srt` (avec éventuellement `.txt` et
-   `.json`), puis de même pour `clip_02`, etc. **Aucun script du dépôt ne fait
-   ce rangement** ni ne déplace les fichiers produits à plat par `clips.py` ;
-   sans ce dossier `clip_XX/`, l'interface ne voit pas le clip.
+   `.json`), puis de même pour `clip_02`, etc. **Aucun script du dépôt ne
+   range les clips produits à plat par `clips.py` lancé manuellement** ; sans
+   ce dossier `clip_XX/`, l'interface ne voit pas le clip.
 
 4. **Trier avec l'interface locale** : lancer `interface.py`, regarder chaque
    clip avec ses sous-titres et choisir **Garder** (`G`) ou **Jeter** (`J`).
@@ -242,10 +248,11 @@ Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquée
    redémarrage ; « Jeter » ne supprime ni ne déplace aucun fichier de clip.
    Un clic dans la liste permet de revenir sur un clip déjà trié.
 
-Ce qui n'est **pas** automatique aujourd'hui : la transcription en lot, le
-rangement en dossiers `clip_XX/`, la sélection automatique par Ollama (en
-pause, voir plus bas), le format vertical 9:16, l'incrustation des sous-titres
-et l'envoi vers YouTube ou TikTok. `interface.py` ne fait que le tri.
+Ce qui n'est **pas** automatique aujourd'hui : la transcription en lot et la
+génération des sous-titres, la sélection automatique par Ollama (en pause,
+voir plus bas), le format vertical 9:16, l'incrustation des sous-titres et
+l'envoi vers YouTube ou TikTok. L'écran **Nouvelle VOD** lance uniquement
+`clips.py` ; l'écran de tri ne fait que le tri.
 
 ## Interface web locale (tri des clips)
 
@@ -258,11 +265,16 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
 (`clips` par défaut), `--choix` (`choix.csv` par défaut).
 
 - Détecte automatiquement tout dossier sous `clips/` qui contient un
-  `clips.csv` (y compris les futurs dossiers), regroupe les clips par VOD
-  (premier dossier sous `clips/`) et n'affiche qu'une fois les extraits
-  identiques (même VOD, même début, même fin) : 25 extraits uniques ici.
-  Chaque clip doit être rangé dans `clips/<vod>/<mode>/clip_XX/clip_XX.mp4`,
-  avec son `clip_XX.srt` dans le même dossier.
+  `clips.csv` (y compris les futurs dossiers). Pour les séries générées par
+  l'écran **Nouvelle VOD**, la VOD est identifiée par son `source.json`
+  (chemin, taille, date) et non par le nom du dossier ; pour les dossiers
+  historiques sans `source.json` (`clips/vod1`, `clips/vod2/...`), la VOD reste
+  le premier dossier sous `clips/`, ce qui garde les choix existants de
+  `vod1` et `vod2` valides. N'affiche qu'une fois les extraits identiques
+  (même VOD, même début, même fin) : 25 extraits uniques ici. Chaque clip doit
+  être rangé dans `clips/<vod>/<mode>/clip_XX/clip_XX.mp4` ou
+  `clips/<dossier>/clip_XX/clip_XX.mp4`, avec son `clip_XX.srt` dans le même
+  dossier. Un dossier qui contient un `echec.json` n'apparaît pas dans le tri.
 - Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
   affichés sur la vidéo, boutons **Garder** (`G`) et **Jeter** (`J`).
 - Raccourcis clavier : `G` garder, `J` jeter, `R` relire le clip depuis le
@@ -284,8 +296,50 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   attribuer un ancien verdict à un autre moment. Le CSV est relu au démarrage,
   un choix peut être remplacé, et le fichier est ignoré par Git.
 - « Jeter » n'écrit que `choix.csv` : aucun fichier de clip n'est supprimé,
-  déplacé ou modifié. Aucune analyse, aucun appel à Ollama, aucune ressource
-  externe (pas de CDN) : tout est servi localement.
+  déplacé ou modifié. L'écran de tri n'effectue aucune analyse et n'appelle
+  pas Ollama ; aucune ressource externe (pas de CDN) : tout est servi
+  localement.
+
+## Écran « Nouvelle VOD »
+
+Depuis le lien **Nouvelle VOD** en haut de l'écran de tri (ou
+`http://127.0.0.1:5000/nouvelle-vod`), un formulaire lance la génération d'une
+nouvelle VOD :
+
+- **Parcourir** ouvre la boîte de dialogue Windows dans un processus Python
+  séparé, au premier plan (`tkinter`, bibliothèque standard, sans nouvelle
+  dépendance), et renvoie seulement le chemin choisi : **la VOD n'est ni
+  copiée ni déplacée**. Le champ texte permet aussi de coller le chemin
+  directement (ou de continuer si `tkinter` est indisponible).
+- Champs **début** et **fin** au format `mm:ss` (`00:00` par défaut, fin vide =
+  fin de la VOD), **nombre de clips** (10 par défaut) et case **Répartir**
+  (décochée par défaut).
+- **Générer** lance `clips.py` en arrière-plan, avec une liste d'arguments et
+  `shell=False` (aucun passage par un shell), et `PYTHONUTF8=1` dans son
+  environnement. Une seule analyse peut tourner à la fois : une deuxième
+  demande reçoit `409`.
+- L'état (`en cours`, `terminé`, `erreur`) et le message de `clips.py` sont
+  affichés et relus périodiquement (`GET /api/nouvelle-vod/etat`), y compris
+  après rechargement de la page. En cas d'échec, un `echec.json` est écrit
+  dans le dossier et ce dossier n'apparaît pas dans le tri.
+- Chaque lancement crée un **nouveau dossier** sous `clips/`
+  (`<nom_vod>_<horodatage>`, avec suffixe `-2`, `-3`, ... si nécessaire) via
+  une création exclusive : aucun dossier existant n'est écrasé ni réutilisé.
+  Ce dossier reçoit un `source.json` (`chemin`, `taille`, `date`, `date_ns`,
+  `identifiant`) ; la clé de choix utilise cet identifiant : relancer la même
+  VOD retrouve ses verdicts, deux VOD différentes portant le même nom de
+  fichier restent séparées.
+- Après un succès, les `clip_XX.mp4` sont rangés dans `clip_XX/clip_XX.mp4`
+  dans ce nouveau dossier pour être visibles dans le tri. **Aucun sous-titre
+  n'est généré** dans cette étape ; la transcription reste manuelle.
+
+Sécurité : l'interface reste sur `127.0.0.1` uniquement (`debug=False`, pas
+d'option `--host`). Toute requête dont l'en-tête `Host` n'est pas
+`127.0.0.1`/`localhost` est refusée (`403`), de même que les requêtes portant
+un `Origin` ou un `Referer` d'un autre site, ou `Sec-Fetch-Site: cross-site`.
+Aucun en-tête CORS n'est ajouté. Le dossier de sortie est toujours créé par le
+serveur sous `clips/`, jamais fourni par le client, et la VOD n'est ouverte
+qu'en lecture par `clips.py`.
 
 ## Notation Ollama (en pause)
 
@@ -302,7 +356,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `113 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `145 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous.
 
 ## Notes et limites

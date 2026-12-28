@@ -17,12 +17,18 @@ import argparse
 import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
+import json
 import math
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import sys
 import threading
 from typing import Any
+from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, render_template, request, send_file, url_for
 
@@ -32,11 +38,438 @@ HOST = "127.0.0.1"
 PORT_DEFAUT = 5000
 CHOIX_AUTORISES = ("garder", "jeter")
 CHAMPS_CHOIX = ("vod", "debut", "fin", "choix", "horodatage")
+SOURCE_FILENAME = "source.json"
+ECHEC_FILENAME = "echec.json"
 
 _TIMECODE_RE = re.compile(
     r"(\d+):(\d{2}):(\d{2})[,.](\d+)\s*-->\s*"
     r"(\d+):(\d{2}):(\d{2})[,.](\d+)"
 )
+_MMSS_RE = re.compile(r"^\s*(\d+):([0-5]\d)\s*$")
+_HOST_RE = re.compile(r"^(127\.0\.0\.1|localhost)(:\d{1,5})?$", re.IGNORECASE)
+_LOCAL_HOSTS = {"127.0.0.1", "localhost"}
+
+
+def _hote_local(valeur: str | None) -> bool:
+    """Vrai si l'en-tete Host designe la boucle locale."""
+    if not valeur:
+        return False
+    texte = valeur.strip()
+    if not _HOST_RE.match(texte):
+        return False
+    try:
+        _ = urlsplit("//" + texte).port
+    except ValueError:
+        return False
+    return True
+
+
+def _url_locale(valeur: str, hote_requete: str | None = None) -> bool:
+    """Vrai si une URL d'origine ou de referent pointe vers la machine locale."""
+    try:
+        morceaux = urlsplit(valeur)
+        port = morceaux.port
+    except ValueError:
+        return False
+    if morceaux.scheme not in ("http", "https"):
+        return False
+    if morceaux.username is not None or morceaux.password is not None:
+        return False
+    if hote_requete:
+        try:
+            port_hote = urlsplit("//" + hote_requete.strip()).port
+        except ValueError:
+            return False
+        if port_hote is not None:
+            port_effectif = port
+            if port_effectif is None:
+                port_effectif = 443 if morceaux.scheme == "https" else 80
+            if port_effectif != port_hote:
+                return False
+    return (morceaux.hostname or "").lower() in _LOCAL_HOSTS
+
+
+class GenerationOccupee(RuntimeError):
+    """Une analyse clips.py est deja en cours."""
+
+
+_DIALOGUE_VOD_SCRIPT = r"""
+import json
+import tkinter as tk
+from tkinter import filedialog
+
+root = tk.Tk()
+root.withdraw()
+root.attributes("-topmost", True)
+root.lift()
+root.update()
+root.focus_force()
+chemin = filedialog.askopenfilename(
+    parent=root,
+    title="Choisir une VOD",
+    filetypes=[
+        ("Videos", "*.mp4 *.mkv *.mov *.avi *.webm *.m4v"),
+        ("Tous les fichiers", "*.*"),
+    ],
+)
+root.destroy()
+print(json.dumps({"chemin": chemin or None}))
+"""
+
+
+def parse_mmss(valeur: str, nom: str = "valeur") -> float:
+    """Convertit un texte mm:ss en secondes (meme format que clips.py)."""
+    if not isinstance(valeur, str):
+        raise ValueError(f"{nom} doit etre au format mm:ss")
+    match = _MMSS_RE.match(valeur)
+    if not match:
+        raise ValueError(f"{nom} doit etre au format mm:ss (secondes 00-59)")
+    return float(int(match.group(1)) * 60 + int(match.group(2)))
+
+
+def formater_mmss(secondes: float) -> str:
+    """Convertit des secondes en mm:ss."""
+    minutes, reste = divmod(max(0, int(secondes)), 60)
+    return f"{minutes:02d}:{reste:02d}"
+
+
+def identifiant_source(source: dict[str, Any]) -> str:
+    """Identifiant stable d'une VOD a partir de son chemin, taille et date."""
+    chemin = str(source.get("chemin", ""))
+    taille = source.get("taille")
+    date_ns = source.get("date_ns")
+    date = str(date_ns) if date_ns is not None else str(source.get("date", ""))
+    brut = f"{chemin}\0{taille}\0{date}"
+    return hashlib.sha256(brut.encode("utf-8")).hexdigest()
+
+
+def info_source_vod(chemin: str | Path) -> dict[str, Any]:
+    """Chemin absolu, taille et date (mtime) d'une VOD existante."""
+    try:
+        path = Path(chemin).expanduser().resolve(strict=True)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"VOD introuvable : {chemin}") from exc
+    if not path.is_file():
+        raise ValueError(f"VOD introuvable : {chemin}")
+    stat = path.stat()
+    secondes, nanosecondes = divmod(stat.st_mtime_ns, 1_000_000_000)
+    date = datetime.fromtimestamp(secondes, tz=timezone.utc).replace(
+        microsecond=nanosecondes // 1000
+    ).isoformat(timespec="microseconds")
+    info: dict[str, Any] = {
+        "chemin": str(path),
+        "taille": int(stat.st_size),
+        "date": date,
+        "date_ns": int(stat.st_mtime_ns),
+    }
+    info["identifiant"] = identifiant_source(info)
+    return info
+
+
+def _lire_source_json(serie_dir: Path) -> str | None:
+    """Identifiant de VOD d'une serie generee, ou None si source invalide."""
+    source_path = serie_dir / SOURCE_FILENAME
+    if not source_path.is_file():
+        return None
+    try:
+        donnees = json.loads(source_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(donnees, dict):
+        return None
+    if not donnees.get("chemin") or donnees.get("taille") is None:
+        return None
+    if donnees.get("date_ns") is None and not donnees.get("date"):
+        return None
+    return identifiant_source(donnees)
+
+
+def _serie_en_echec(serie_dir: Path, racine: Path) -> bool:
+    """Vrai si la serie ou un dossier parent sous clips/ marque un echec."""
+    courant = serie_dir
+    while courant != racine and _est_sous(courant, racine):
+        if (courant / ECHEC_FILENAME).exists():
+            return True
+        if courant.parent == courant:
+            break
+        courant = courant.parent
+    return False
+
+
+def _slug_vod(chemin: str | Path) -> str:
+    nom = Path(chemin).stem or "vod"
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "_", nom).strip("._-")
+    return (slug or "vod")[:40]
+
+
+def creer_dossier_unique(
+    racine_clips: str | Path,
+    vod_chemin: str | Path,
+    *,
+    maintenant: datetime | None = None,
+) -> Path:
+    """Cree un nouveau dossier sous clips/, sans jamais ecraser l'existant."""
+    racine = Path(racine_clips)
+    racine.mkdir(parents=True, exist_ok=True)
+    horodatage = (maintenant or datetime.now()).strftime("%Y%m%d-%H%M%S")
+    base = f"{_slug_vod(vod_chemin)}_{horodatage}"
+    suffixe = 1
+    while True:
+        nom = base if suffixe == 1 else f"{base}-{suffixe}"
+        dossier = racine / nom
+        try:
+            dossier.mkdir(exist_ok=False)
+        except FileExistsError:
+            suffixe += 1
+            continue
+        if not _est_sous(dossier, racine):
+            raise ValueError("dossier de sortie hors de clips")
+        return dossier
+
+
+def _ecrire_json(path: Path, donnees: dict[str, Any]) -> None:
+    path.write_text(
+        json.dumps(donnees, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _marquer_echec(dossier: Path, message: str, code: int | None) -> None:
+    _ecrire_json(
+        dossier / ECHEC_FILENAME,
+        {"message": message, "code": code},
+    )
+
+
+def _ranger_clips(dossier: Path) -> None:
+    """Range clip_XX.mp4 dans clip_XX/ pour l'interface de tri."""
+    csv_path = dossier / "clips.csv"
+    if not csv_path.is_file():
+        raise RuntimeError("clips.csv introuvable apres l'analyse")
+    with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+        lignes = list(csv.DictReader(handle))
+    for ligne in lignes:
+        nom_brut = (ligne.get("nom") or "").strip()
+        if not nom_brut:
+            continue
+        nom = Path(nom_brut.replace("\\", "/")).name
+        if not nom:
+            continue
+        source = dossier / nom
+        if not source.is_file():
+            continue
+        clip_id = Path(nom).stem
+        if not clip_id:
+            continue
+        destination_dir = dossier / clip_id
+        destination_dir.mkdir(exist_ok=True)
+        destination = destination_dir / nom
+        if destination.exists():
+            raise RuntimeError(f"fichier deja present : {destination}")
+        shutil.move(str(source), str(destination))
+
+
+def ouvrir_dialogue_vod() -> str | None:
+    """Ouvre la boite Windows de choix de VOD dans un processus separe."""
+    commande = [sys.executable, "-c", _DIALOGUE_VOD_SCRIPT]
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    kwargs: dict[str, Any] = {
+        "capture_output": True,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "shell": False,
+        "env": env,
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    resultat = subprocess.run(commande, **kwargs)
+    if resultat.returncode != 0:
+        message = (resultat.stderr or "").strip()
+        raise RuntimeError(message or "dialogue de choix indisponible")
+    for ligne in reversed((resultat.stdout or "").splitlines()):
+        if not ligne.strip():
+            continue
+        try:
+            donnees = json.loads(ligne)
+        except ValueError:
+            continue
+        if isinstance(donnees, dict) and "chemin" in donnees:
+            chemin = donnees.get("chemin")
+            return str(chemin) if chemin else None
+    raise RuntimeError("reponse du dialogue illisible")
+
+
+class GenerationManager:
+    """Lance clips.py en arriere-plan, une seule analyse a la fois."""
+
+    def __init__(
+        self,
+        clips_dir: str | Path,
+        *,
+        script: str | Path | None = None,
+        python: str | None = None,
+        popen: Any = None,
+    ) -> None:
+        self.racine = Path(clips_dir)
+        self.script = (
+            Path(script) if script is not None else Path(__file__).with_name("clips.py")
+        )
+        self.python = python or sys.executable
+        self._popen = popen
+        self._verrou = threading.Lock()
+        self._etat: dict[str, Any] = {
+            "etat": "inactif",
+            "message": "",
+            "dossier": None,
+            "vod": None,
+        }
+
+    def etat(self) -> dict[str, Any]:
+        with self._verrou:
+            return dict(self._etat)
+
+    def _maj(self, **champs: Any) -> None:
+        with self._verrou:
+            self._etat.update(champs)
+
+    def _commande(
+        self,
+        vod_chemin: str,
+        dossier: Path,
+        debut: float,
+        fin: float | None,
+        nombre: int,
+        repartir: bool,
+    ) -> list[str]:
+        commande = [
+            self.python,
+            str(self.script),
+            vod_chemin,
+            "--sortie",
+            str(dossier),
+            "--nombre",
+            str(nombre),
+            "--debut",
+            formater_mmss(debut),
+        ]
+        if fin is not None:
+            commande.extend(["--fin", formater_mmss(fin)])
+        if repartir:
+            commande.append("--repartir")
+        return commande
+
+    def lancer(
+        self,
+        vod: str,
+        debut: float,
+        fin: float | None,
+        nombre: int,
+        repartir: bool,
+    ) -> dict[str, Any]:
+        info = info_source_vod(vod)
+        with self._verrou:
+            if self._etat["etat"] == "en_cours":
+                raise GenerationOccupee("une analyse est deja en cours")
+            dossier = creer_dossier_unique(self.racine, info["chemin"])
+            _ecrire_json(dossier / SOURCE_FILENAME, info)
+            commande = self._commande(
+                info["chemin"], dossier, debut, fin, nombre, repartir
+            )
+            env = os.environ.copy()
+            env["PYTHONUTF8"] = "1"
+            self._etat = {
+                "etat": "en_cours",
+                "message": "",
+                "dossier": str(dossier),
+                "vod": info["identifiant"],
+            }
+            try:
+                fabrique = self._popen or subprocess.Popen
+                process = fabrique(
+                    commande,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    shell=False,
+                    env=env,
+                    cwd=str(self.script.parent),
+                )
+            except Exception as exc:
+                message = f"Impossible de lancer clips.py : {exc}"
+                _marquer_echec(dossier, message, None)
+                self._etat.update(etat="erreur", message=message)
+                return dict(self._etat)
+            thread = threading.Thread(
+                target=self._surveiller,
+                args=(process, dossier),
+                daemon=True,
+            )
+            thread.start()
+            return dict(self._etat)
+
+    def _surveiller(self, process: Any, dossier: Path) -> None:
+        try:
+            sortie, _ = process.communicate()
+            code = process.returncode
+        except Exception as exc:
+            sortie = str(exc)
+            code = -1
+        sortie = (sortie or "").strip()
+        if code == 0:
+            try:
+                _ranger_clips(dossier)
+            except Exception as exc:
+                message = f"Rangement des clips impossible : {exc}"
+                _marquer_echec(dossier, message, code)
+                self._maj(etat="erreur", message=message)
+                return
+            self._maj(etat="termine", message=sortie or "Analyse terminee.")
+            return
+        if sortie:
+            message = f"clips.py a echoue (code {code}) : {sortie}"
+        else:
+            message = f"clips.py a echoue (code {code})."
+        _marquer_echec(dossier, message, code)
+        self._maj(etat="erreur", message=message)
+
+
+def _valider_generation(
+    donnees: Any,
+) -> tuple[str, float, float | None, int, bool]:
+    if not isinstance(donnees, dict):
+        raise ValueError("corps JSON attendu")
+    vod = donnees.get("vod")
+    if not isinstance(vod, str) or not vod.strip():
+        raise ValueError("chemin de VOD manquant")
+    debut_brut = donnees.get("debut", "00:00")
+    if debut_brut is None or (isinstance(debut_brut, str) and not debut_brut.strip()):
+        debut_brut = "00:00"
+    debut = parse_mmss(debut_brut, "debut")
+    fin_brut = donnees.get("fin")
+    fin: float | None = None
+    if fin_brut is not None and not (isinstance(fin_brut, str) and not fin_brut.strip()):
+        fin = parse_mmss(fin_brut, "fin")
+    if fin is not None and fin <= debut:
+        raise ValueError("la fin doit etre posterieure au debut")
+    nombre_brut = donnees.get("nombre", 10)
+    if isinstance(nombre_brut, bool):
+        raise ValueError("nombre de clips invalide")
+    if isinstance(nombre_brut, int):
+        nombre = nombre_brut
+    elif isinstance(nombre_brut, str) and nombre_brut.strip().isdigit():
+        nombre = int(nombre_brut.strip())
+    else:
+        raise ValueError("nombre de clips invalide")
+    if nombre <= 0:
+        raise ValueError("le nombre de clips doit etre strictement positif")
+    repartir = donnees.get("repartir", False)
+    if not isinstance(repartir, bool):
+        raise ValueError("repartir doit etre un booleen")
+    return vod.strip(), debut, fin, nombre, repartir
 
 
 @dataclass(frozen=True)
@@ -107,7 +540,16 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
         relatif = serie_dir.relative_to(racine)
         if not relatif.parts:
             continue
-        vod = relatif.parts[0]
+        if _serie_en_echec(serie_dir, racine):
+            continue
+        source_path = serie_dir / SOURCE_FILENAME
+        if source_path.exists():
+            vod = _lire_source_json(serie_dir)
+            if vod is None:
+                continue
+        else:
+            # Series historiques sans source.json : cle = premier dossier.
+            vod = relatif.parts[0]
         serie = relatif.as_posix()
         try:
             with csv_path.open(encoding="utf-8-sig", newline="") as handle:
@@ -300,9 +742,24 @@ def create_app(
     app = Flask(__name__)
     racine_clips = Path(clips_dir)
     store = ChoiceStore(choix_csv)
+    manager = GenerationManager(racine_clips)
     app.config["CLIPS_DIR"] = str(racine_clips)
     app.config["CHOIX_CSV"] = str(Path(choix_csv))
     app.extensions["choice_store"] = store
+    app.extensions["generation_manager"] = manager
+
+    @app.before_request
+    def verifier_origine():
+        if not _hote_local(request.host):
+            abort(403)
+        origine = request.headers.get("Origin")
+        if origine is not None and not _url_locale(origine, request.host):
+            abort(403)
+        referer = request.headers.get("Referer")
+        if referer is not None and not _url_locale(referer, request.host):
+            abort(403)
+        if request.headers.get("Sec-Fetch-Site", "").strip().lower() == "cross-site":
+            abort(403)
 
     def trouver_clip(vod: str, debut: float, fin: float) -> ClipEntry | None:
         cle = clip_key(vod, debut, fin)
@@ -330,6 +787,34 @@ def create_app(
     @app.get("/")
     def accueil() -> str:
         return render_template("interface.html")
+
+    @app.get("/nouvelle-vod")
+    def page_nouvelle_vod() -> str:
+        return render_template("nouvelle_vod.html")
+
+    @app.post("/api/nouvelle-vod/parcourir")
+    def api_nouvelle_vod_parcourir():
+        try:
+            chemin = ouvrir_dialogue_vod()
+        except Exception as exc:
+            return jsonify({"erreur": f"Dialogue indisponible : {exc}"}), 503
+        return jsonify({"chemin": chemin})
+
+    @app.post("/api/nouvelle-vod/generer")
+    def api_nouvelle_vod_generer():
+        donnees = request.get_json(silent=True)
+        try:
+            vod, debut, fin, nombre, repartir = _valider_generation(donnees)
+            etat = manager.lancer(vod, debut, fin, nombre, repartir)
+        except GenerationOccupee as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        return jsonify(etat)
+
+    @app.get("/api/nouvelle-vod/etat")
+    def api_nouvelle_vod_etat():
+        return jsonify(manager.etat())
 
     @app.get("/api/clips")
     def api_clips():
