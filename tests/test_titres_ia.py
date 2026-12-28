@@ -32,21 +32,32 @@ class FauxOllama:
     def __init__(self) -> None:
         self.appels: list[dict] = []
         self.vue: object = {"description": "Un penalty à 3-2.", "genre": "football"}
+        self.resume: object = {"resume": "Je tire un penalty à 3-2."}
         self.titres: list[object] = [
-            {"moment": "", "titres": TITRES, "description": "Penalty. Tu le mets ?"}
+            {"titres": TITRES, "description": "Penalty. Vous le mettez ?"}
         ]
+        self.choix: object = {"choix": [1, 2, 3, 4, 5]}
 
     def __call__(self, chemin, corps, delai):
         if chemin == "/api/tags":
             return {"models": [{"name": titres_ia.MODELE_DEFAUT}]}
         self.appels.append(corps)
-        if "images" in corps["messages"][1]:
-            reponse = self.vue
+        etape = next(iter(corps["format"]["properties"]))
+        if etape != "titres":
+            reponse = {"description": self.vue, "resume": self.resume}.get(etape, self.choix)
         else:
             reponse = self.titres.pop(0) if len(self.titres) > 1 else self.titres[0]
         if isinstance(reponse, Exception):
             raise reponse
         return {"message": {"content": json.dumps(reponse)}}
+
+    def demandes(self, etape: str) -> list[str]:
+        """Textes envoyés au modèle pour une étape."""
+        return [
+            corps["messages"][1]["content"]
+            for corps in self.appels
+            if etape in corps["format"]["properties"]
+        ]
 
 
 @pytest.fixture
@@ -83,11 +94,12 @@ def test_propositions_propres_et_rien_d_envoye(client, ollama, clip: Path) -> No
     # Doublons, insultes, troisième personne et titres trop courts sont écartés.
     assert donnees["titres"] == ["Je tire à la 90e minute", "Tout se joue maintenant"]
     assert donnees["description"] == (
-        "Penalty. Tu le mets ?\n\n#EAFC27 #foot #jeudefoot #gaming #twitchfr"
+        "Penalty. Vous le mettez ?\n\n#EAFC27 #foot #jeudefoot #gaming #twitchfr"
     )
-    demande = ollama.appels[1]["messages"][1]["content"]
-    assert "Jeu : EA FC 27" in demande and "Un penalty à 3-2." in demande
-    assert "streamer :" not in demande
+    assert "Un penalty à 3-2." in ollama.demandes("resume")[0]
+    assert ollama.demandes("titres")[0] == (
+        "Jeu : EA FC 27\nCe qui arrive : Je tire un penalty à 3-2."
+    )
     # Les indications sont gardées, mais ni titre ni vidéo ne sont enregistrés.
     fiche = envoi_youtube.lire(clip)
     assert fiche["jeu"] == "EA FC 27" and fiche["titre"] == ""
@@ -99,12 +111,50 @@ def test_propositions_propres_et_rien_d_envoye(client, ollama, clip: Path) -> No
 
 def test_nouvel_essai_si_tout_est_ecarte(client, ollama) -> None:
     mauvais = {"titres": ["Quelle merde ce jeu"], "description": ""}
-    ollama.titres = [mauvais, {"titres": ["Il est derrière moi"], "description": ""}]
+    ollama.titres = [mauvais, mauvais, {"titres": ["Il est derrière moi"], "description": ""}]
     assert client.post(URL, json=INDICATIONS).get_json()["titres"] == ["Il est derrière moi"]
 
     ollama.titres = [mauvais]
     reponse = client.post(URL, json=INDICATIONS)
     assert reponse.status_code == 502 and "réessaie" in reponse.get_json()["erreur"]
+
+
+def test_les_paroles_n_arrivent_jamais_jusqu_aux_titres(ollama, clip: Path) -> None:
+    texte = "Je peux pas fermer la porte / Théo je vais te niquer / Oh non"
+    ollama.resume = {"resume": "Je suis devant une porte."}
+    ollama.titres = [{"titres": ["La porte reste ouverte"], "description": ""}]
+    titres_ia.proposer(clip, 10, 30, texte, "", "")
+    # Le résumé lit les paroles sans les insultes ; les titres ne lisent que lui.
+    assert "Paroles : Je peux pas fermer la porte / Oh non" in ollama.demandes("resume")[0]
+    assert set(ollama.demandes("titres")) == {"Ce qui arrive : Je suis devant une porte."}
+
+
+def test_l_indication_remplace_le_resume(ollama, clip: Path) -> None:
+    titres_ia.proposer(clip, 10, 30, "Allez tire", "", "je rate un penalty")
+    assert ollama.demandes("resume") == []
+    assert set(ollama.demandes("titres")) == {
+        "Ce qui arrive : je rate un penalty\nDécor : Un penalty à 3-2."
+    }
+
+
+@pytest.mark.parametrize(
+    ("choix", "attendu"),
+    [
+        ({"choix": [7, 2, 2, 5, 1]}, [7, 2, 5, 1]),
+        ({"choix": [99, "2", 0]}, [1, 2, 3, 4, 5]),
+        ({}, [1, 2, 3, 4, 5]),
+        (OSError(), [1, 2, 3, 4, 5]),
+    ],
+)
+def test_le_modele_garde_les_meilleurs(ollama, clip: Path, choix, attendu) -> None:
+    titres = [f"Un titre numéro {rang}" for rang in range(1, 8)]
+    ollama.titres = [
+        {"titres": titres[:4], "description": ""},
+        {"titres": titres[4:], "description": ""},
+    ]
+    ollama.choix = choix
+    donnees = titres_ia.proposer(clip, 10, 30, "", "", "")
+    assert donnees["titres"] == [titres[rang - 1] for rang in attendu]
 
 
 def test_images_illisibles_les_paroles_suffisent(client, ollama, monkeypatch) -> None:
@@ -186,6 +236,36 @@ def test_paroles_sans_passage_coupe_ni_phrase_inventee() -> None:
 )
 def test_filtre_des_mots_vulgaires(titre: str, garde: bool) -> None:
     assert bool(titres_ia.trier_titres([titre])) is garde
+
+
+@pytest.mark.parametrize(
+    ("titre", "garde"),
+    [
+        ("Je peux pas fermer la porte", False),
+        ("Je ne peux pas fermer cette porte", False),
+        ("Il faut que j'active les pompes", False),
+        ("Bob le bricoleur", False),
+        ("La porte reste ouverte", True),
+        ("Il y a un homme aux toilettes", True),
+        ("Je cherche à rallumer la centrale", True),
+    ],
+)
+def test_aucune_phrase_des_paroles(titre: str, garde: bool) -> None:
+    dites = (
+        "Il y a un mec là / Je peux pas fermer la porte / Faut que j'active les pompes"
+        " / Vu que je suis Bob le bricoleur"
+    )
+    assert bool(titres_ia.trier_titres([titre], dites)) is garde
+
+
+def test_titres_sobres() -> None:
+    assert titres_ia.trier_titres(["Un mec couvert de sang", "Le pire cauchemar"]) == []
+    assert titres_ia.trier_titres(["« Demi-tour » en vitesse !", "La porte s'ouvre…"]) == [
+        "Demi-tour en vitesse",
+        "La porte s'ouvre",
+    ]
+    # Le mot reste permis quand il vient de l'utilisateur.
+    assert titres_ia.trier_titres(["Encore mort au même saut"], "", "je suis mort") != []
 
 
 def test_images_prises_dans_le_clip(tmp_path: Path) -> None:

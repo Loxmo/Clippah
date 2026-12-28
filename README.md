@@ -366,15 +366,19 @@ description et le bouton **Envoyer en privé**.
 
 **Proposer titres et description** demande des idées à `qwen3.5:4b`, avec Ollama,
 sur ce PC : rien ne sort de l'ordinateur et rien n'est payant. Le modèle regarde
-8 images du clip, lit les sous-titres, puis écrit jusqu'à 8 titres et une
-description. Tu choisis, tu corriges, et rien n'est envoyé sans ton clic.
+8 images du clip, puis écrit 5 titres et une description. Tu choisis, tu corriges,
+et rien n'est envoyé sans ton clic.
 
-- **Jeu** et **Ce qui se passe** sont facultatifs. Le second aide beaucoup : les
-  paroles transcrites sont souvent fausses. Le jeu est repris pour les autres
-  clips de la même VOD.
-- Le modèle reconnaît mal les jeux : leur nom vient seulement du champ **Jeu**.
+- Les titres disent simplement ce qui arrive. Le modèle résume d'abord la scène,
+  avec les images et les sous-titres, puis écrit les titres sans voir les paroles.
+  Le code écarte ensuite ceux qui reprennent une phrase du clip, les mots
+  vulgaires et les mots trop forts (sang, cauchemar, etc.).
+- **Ce qui se passe** est facultatif, mais c'est ce qui aide le plus : une phrase
+  suffit, et elle remplace le résumé. Un mot fort que tu y écris reste permis.
+- **Jeu** est facultatif et repris pour les autres clips de la même VOD. Le modèle
+  reconnaît mal les jeux : leur nom vient seulement de ce champ.
 - Les hashtags sont choisis par le code (jeu, genre vu à l'image, `#gaming`,
-  `#twitchfr`), et les titres vulgaires sont écartés.
+  `#twitchfr`).
 - L'IA se trompe parfois : relis toujours. Son effet sur les vues n'a pas été
   mesuré. Le code est dans `titres_ia.py`.
 
@@ -606,7 +610,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `357 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `371 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.

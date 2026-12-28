@@ -1,11 +1,14 @@
 """Titres et description proposés par un modèle local Ollama pour un clip.
 
-Le modèle regarde quelques images du clip, puis écrit à partir de ce qu'il voit,
-des sous-titres et des indications de l'utilisateur. Rien ne sort de l'ordinateur.
+Le modèle regarde quelques images du clip et résume la scène, puis écrit les titres
+à partir de ce résumé, ou de ce que l'utilisateur dit du clip. L'étape des titres ne
+reçoit jamais les paroles : elle ne peut donc pas les citer. Rien ne sort de
+l'ordinateur.
 
 Essais de décembre 2026 avec ``qwen3.5:4b`` : il décrit bien une scène mais se
 trompe souvent de nom de jeu. Le jeu vient donc seulement de l'utilisateur, et
-les hashtags sont choisis ici, pas par le modèle.
+les hashtags sont choisis ici, pas par le modèle. Plus on lui demande de titres
+d'un coup, plus il invente : il en écrit peu, deux fois, puis garde les meilleurs.
 """
 
 from __future__ import annotations
@@ -24,9 +27,15 @@ from media import find_ffmpeg_tools
 from notation import MODELE_DEFAUT
 from sous_titres import Caption
 
-NOMBRE_TITRES = 8
+NOMBRE_TITRES = 5
 TITRE_MAX = 80
 INDICATION_MAX = 200
+# Un titre qui reprend autant de mots de suite dans les paroles est une citation.
+MOTS_CITES = 4
+LETTRES_CITEES = 12
+# Ignorés pour comparer : « je peux pas fermer la porte » et « je ne peux pas
+# fermer cette porte » sont la même phrase.
+_PETITS_MOTS = frozenset("ne n le la les l un une des ce cet cette ces".split())
 DELAI = 180.0
 # Instants regardés, en secondes autour du moment fort.
 INSTANTS = (-12, -8, -4, -2, 0, 2, 4, 8)
@@ -49,6 +58,13 @@ _VULGAIRE = re.compile(
     re.IGNORECASE,
 )
 _A_LA_TROISIEME = re.compile(r"\ble (?:joueur|streamer|streameur|clip)\b", re.IGNORECASE)
+# Mots trop forts pour un titre qui raconte simplement le moment.
+_FORT = re.compile(
+    r"\b(?:sang(?:lant\w*)?|ensanglant\w*|mort(?:e|s|es|el\w*)?|tu(?:er|é|ée|és)|cadavres?"
+    r"|meurtr\w*|massacr\w*|monstr\w*|horr(?:eur|ible)\w*|terreur|terrifi\w*"
+    r"|cauchemar\w*|enfer|effroi|effray\w*|flipp\w*)\b",
+    re.IGNORECASE,
+)
 # Phrases que whisper.cpp invente quand personne ne parle.
 _INVENTE = re.compile(r"sous-titrage|sous-titres r|radio-canada|amara\.org|^\*", re.IGNORECASE)
 
@@ -56,8 +72,9 @@ _SYSTEME_IMAGES = (
     "Tu regardes des images prises dans l'ordre pendant 20 secondes d'un live de jeu "
     "vidéo. Dans 'description', dis en deux phrases ce qui se passe de précis à "
     "l'écran : lieu, personnages, action, score ou texte important. Ne donne jamais "
-    "le nom du jeu et ne parle pas du visage du streamer ni du chat. Dans 'genre', "
-    "donne le genre du jeu. Réponds uniquement en JSON."
+    "le nom du jeu et ne parle pas du visage du streamer ni du chat. Reste neutre : "
+    "ne parle ni de sang ni de blessures. Dans 'genre', donne le genre du jeu. "
+    "Réponds uniquement en JSON."
 )
 _SCHEMA_IMAGES = {
     "type": "object",
@@ -68,29 +85,38 @@ _SCHEMA_IMAGES = {
     "required": ["description", "genre"],
 }
 
-_SYSTEME_TITRES = """Tu écris des titres de Shorts YouTube en français parlé pour un streamer de jeux vidéo. Le titre doit donner envie de regarder, et être vrai.
-Tu reçois : ce qui se passe d'après le streamer (toujours vrai), ce qu'on voit à l'image, et les paroles transcrites automatiquement, pleines de fautes. Ignore les paroles incompréhensibles.
+_SYSTEME_RESUME = """Tu résumes un extrait de 30 secondes d'un live de jeu vidéo, en français, pour quelqu'un qui ne l'a pas vu.
+Tu reçois ce qu'on voit à l'image et les paroles transcrites automatiquement, pleines de fautes.
+"resume" : une ou deux phrases neutres et précises, à la première personne (« je »), avec des mots simples, qui disent où je suis, ce que je fais et ce qui arrive. Garde seulement ce qui est sûr. N'explique pas les paroles incompréhensibles et n'en cite aucune. N'écris aucun prénom, et ne donne ni résultat ni cause qui ne sont pas écrits."""
+_SCHEMA_RESUME = {
+    "type": "object",
+    "properties": {"resume": {"type": "string", "maxLength": 350}},
+    "required": ["resume"],
+}
 
-Exemple 1
-Ce qu'on voit : jeu d'horreur, couloir sombre, une silhouette au fond.
-Paroles : y'a quelqu'un là / non non non / il court
-{"moment":"Une silhouette au fond du couloir se met à courir vers moi","titres":["Il y a quelqu'un au fond du couloir","Pourquoi il court vers moi ?!","Je n'aurais jamais dû entrer ici","« Non non non » : il m'a vu","Le pire couloir de ma vie"],"description":"Je voulais juste traverser ce couloir tranquillement. Tu aurais fait demi-tour ?"}
-Exemple 2
-Ce qu'on voit : match de foot, score 2-2, 90e minute.
-Paroles : allez tire / mais non / il est nul
-{"moment":"Je rate une énorme occasion à la 90e minute","titres":["90e minute, 2-2, et je tire…","Comment j'ai pu rater ça ?","Tout se joue sur cette frappe","Mon attaquant me déteste","Une seule occasion pour gagner"],"description":"2-2 à la dernière minute et j'ai la balle de match. Tu la mets, toi ?"}
+_SYSTEME_TITRES = """Tu trouves des titres pour de courts extraits de live de jeu vidéo, en français.
+Un bon titre dit simplement ce qui arrive, avec des mots de tous les jours, comme si je le racontais à un ami. Il est court, détendu, parfois un peu drôle. Il n'est ni dramatique, ni poétique, ni provocateur.
+Tu reçois ce qui arrive, qui est le sujet des titres, et parfois le décor, qui aide seulement à comprendre.
+
+Exemples de scènes et de titres
+Un couloir sombre, une silhouette au fond qui s'approche -> "Je n'étais pas seul dans ce couloir", "Une rencontre au fond du couloir", "Demi-tour immédiat", "La visite s'arrête ici"
+Un tir manqué à la 90e minute, score 2-2 -> "Une occasion en or à la 90e", "J'étais à un tir de la victoire", "Encore un match nul", "Le but était pourtant vide"
+Une voiture tombe d'un pont que je viens de construire -> "Mon pont n'a pas tenu longtemps", "Premier test du pont", "Il manquait peut-être un pilier", "Je ne serai pas architecte"
+Je cherche une clé partout dans une maison -> "Toute la maison pour une clé", "J'ai encore perdu la clé", "Une clé bien cachée"
 
 Règles
-- 8 titres très différents, de 15 à 60 caractères, chacun sur un détail précis du moment.
-- Écris « je », jamais « le joueur », « le streamer » ou « le clip ».
-- Phrases simples et correctes. Aucune insulte, aucun mot vulgaire, aucun hashtag.
-- N'invente ni jeu, ni nom, ni résultat, ni détail absent.
+- 5 titres, chacun de 4 à 10 mots. Le premier dit exactement ce qui arrive. Les autres disent la même chose autrement, ou insistent sur un détail écrit.
+- Chaque titre se comprend tout seul et parle de ce moment précis, avec un détail de ce qui arrive.
+- Pas de mot fort comme horreur, terreur, sang, mort, cauchemar, enfer, fou. Pas de grossièreté.
+- Pas de « ! », pas de « … », pas de guillemets, pas d'émoji, pas de hashtag.
 - Ne recopie pas les exemples.
-- description : deux phrases courtes au plus, la dernière est une question."""
+- Écris « je » si besoin, jamais « le joueur », « le streamer » ou « le clip ».
+- N'invente rien. Si ce n'est pas écrit dans ce que tu reçois, ne le dis pas : ni suite, ni résultat, ni objet, ni nom.
+- Phrases correctes, comme on parle vraiment.
+- description : une phrase simple qui raconte la scène avec « je », puis une question courte et détendue posée aux spectateurs avec « vous »."""
 _SCHEMA_TITRES = {
     "type": "object",
     "properties": {
-        "moment": {"type": "string", "maxLength": 200},
         "titres": {
             "type": "array",
             "items": {"type": "string", "maxLength": TITRE_MAX},
@@ -99,8 +125,12 @@ _SCHEMA_TITRES = {
         },
         "description": {"type": "string", "maxLength": 250},
     },
-    "required": ["moment", "titres", "description"],
+    "required": ["titres", "description"],
 }
+
+_SYSTEME_CHOIX = """Tu relis des titres pour un court extrait de live de jeu vidéo. Donne les numéros des 5 meilleurs, du meilleur au moins bon.
+Un bon titre est vrai, dit précisément ce qui arrive, se comprend sans avoir vu l'extrait et sonne comme une phrase normale en français.
+Écarte ceux qui ajoutent un fait qui n'est pas écrit, qui sont vagues, bizarres, dramatiques ou mal écrits. Ne garde pas deux titres presque pareils."""
 
 
 class TitresErreur(RuntimeError):
@@ -171,24 +201,74 @@ def paroles(captions: Sequence[Caption], coupes: Sequence[tuple[float, float]]) 
     return " / ".join(textes)
 
 
-def _nettoyer(texte: Any) -> str:
-    """Texte sur une ligne, sans hashtag ; vide s'il ne faut pas le proposer."""
+def _mots(texte: str) -> list[str]:
+    mots = re.findall(r"\w+", texte.casefold())
+    return [mot for mot in mots if mot not in _PETITS_MOTS]
+
+
+def _cite(titre: str, texte: str) -> bool:
+    """Vrai si le titre reprend une phrase ou un bout de phrase des paroles."""
+    mots, dits = _mots(titre), f" {' '.join(_mots(texte))} "
+    taille = min(MOTS_CITES, len(mots))
+    for debut in range(len(mots) - taille + 1):
+        # « il y a un » n'est pas une citation : on allonge jusqu'à un vrai morceau.
+        fin = debut + taille
+        while fin < len(mots) and len("".join(mots[debut:fin])) < LETTRES_CITEES:
+            fin += 1
+        if len("".join(mots[debut:fin])) < LETTRES_CITEES and fin - debut < len(mots):
+            continue
+        if f" {' '.join(mots[debut:fin])} " in dits:
+            return True
+    return False
+
+
+def _nettoyer(texte: Any, contexte: str = "") -> str:
+    """Texte sur une ligne, sans hashtag ; vide s'il ne faut pas le proposer.
+
+    Un mot fort reste permis si l'utilisateur l'a lui-même écrit dans ``contexte``.
+    """
     if not isinstance(texte, str):
         return ""
-    propre = " ".join(re.sub(r"#\w+|[<>]", "", texte).split()).strip("\"“” ")
+    propre = " ".join(re.sub(r"#\w+|[<>«»“”\"]", "", texte).split())
     if _VULGAIRE.search(propre) or _A_LA_TROISIEME.search(propre):
+        return ""
+    if any(mot.casefold() not in _mots(contexte) for mot in _FORT.findall(propre)):
         return ""
     return propre[:1].upper() + propre[1:]
 
 
-def trier_titres(titres: Any) -> list[str]:
-    """Titres à proposer : propres, différents et assez courts."""
+def trier_titres(titres: Any, texte: str = "", contexte: str = "") -> list[str]:
+    """Titres à proposer : propres, sobres, différents et sans phrase du clip."""
     gardes: dict[str, str] = {}
     for titre in titres if isinstance(titres, list) else []:
-        propre = _nettoyer(titre).removesuffix(".")
-        if 8 <= len(propre) <= TITRE_MAX and propre not in _SYSTEME_TITRES:
+        propre = re.sub(r"\s*(?:!|…|\.{2,})", "", _nettoyer(titre, contexte))
+        propre = re.sub(r"(?<!\w)'([^']+)'(?!\w)", r"\1", propre).rstrip(". ")
+        if not 8 <= len(propre) <= TITRE_MAX or propre in _SYSTEME_TITRES:
+            continue
+        if not _cite(propre, texte):
             gardes.setdefault(re.sub(r"\W+", "", propre).casefold(), propre)
-    return list(gardes.values())[:NOMBRE_TITRES]
+    return list(gardes.values())
+
+
+def _choisir(titres: list[str], scene: str) -> list[str]:
+    """Les meilleurs titres selon le modèle ; les premiers s'il n'y arrive pas."""
+    if len(titres) <= NOMBRE_TITRES:
+        return titres
+    numero = {"type": "integer", "minimum": 1, "maximum": len(titres)}
+    choix = {"type": "array", "items": numero}
+    choix |= {"minItems": NOMBRE_TITRES, "maxItems": NOMBRE_TITRES}
+    schema = {"type": "object", "properties": {"choix": choix}, "required": ["choix"]}
+    liste = "\n".join(f"{rang}. {titre}" for rang, titre in enumerate(titres, 1))
+    try:
+        numeros = _demander(_SYSTEME_CHOIX, f"{scene}\n\n{liste}", schema, 0).get("choix")
+    except TitresErreur:
+        numeros = None
+    gardes = [
+        titres[rang - 1]
+        for rang in dict.fromkeys(numeros if isinstance(numeros, list) else [])
+        if isinstance(rang, int) and 1 <= rang <= len(titres)
+    ]
+    return gardes[:NOMBRE_TITRES] or titres[:NOMBRE_TITRES]
 
 
 def hashtags(jeu: str, genre: str) -> str:
@@ -231,21 +311,33 @@ def proposer(
     description_image = str(vue.get("description", "")).strip()
     if not (description_image or texte or contexte):
         raise TitresErreur("Rien à raconter dans ce clip : écris ce qui se passe.")
-    lignes = [
-        ("Jeu", jeu),
-        ("Ce qui se passe d'après le streamer", contexte),
-        ("Ce qu'on voit", description_image),
-        ("Paroles", texte or "aucune"),
-    ]
-    demande = "\n".join(f"{nom} : {valeur}" for nom, valeur in lignes if valeur)
-    for temperature in (0.7, 0.9):
-        reponse = _demander(_SYSTEME_TITRES, demande, _SCHEMA_TITRES, temperature)
-        titres = trier_titres(reponse.get("titres"))
-        if titres:
-            tags = hashtags(jeu, str(vue.get("genre", "")))
-            description = _nettoyer(reponse.get("description"))
-            return {
-                "titres": titres,
-                "description": f"{description}\n\n{tags}".strip(),
-            }
-    raise TitresErreur("L'IA n'a rien trouvé de correct. Écris ce qui se passe et réessaie.")
+    if contexte:
+        lignes = [("Ce qui arrive", contexte), ("Décor", description_image)]
+    else:
+        # Sans les insultes, que le modèle prendrait pour ce qui se passe.
+        dites = " / ".join(p for p in texte.split(" / ") if not _VULGAIRE.search(p))
+        demande = f"Ce qu'on voit : {description_image or 'rien'}\nParoles : {dites or 'aucune'}"
+        resume = _demander(_SYSTEME_RESUME, demande, _SCHEMA_RESUME, 0).get("resume")
+        lignes = [("Ce qui arrive", str(resume or description_image).strip())]
+    scene = "\n".join(
+        f"{nom} : {valeur}" for nom, valeur in [("Jeu", jeu), *lignes] if valeur
+    )
+    candidats: list[Any] = []
+    description = ""
+    for essai, temperature in enumerate((0.3, 0.6, 0.8)):
+        if essai == 2 and trier_titres(candidats, texte, contexte):
+            break  # Le troisième essai ne sert que si tout a été écarté.
+        reponse = _demander(_SYSTEME_TITRES, scene, _SCHEMA_TITRES, temperature)
+        recus = reponse.get("titres")
+        candidats += recus if isinstance(recus, list) else []
+        description = description or _nettoyer(reponse.get("description"), contexte)
+    titres = trier_titres(candidats, texte, contexte)
+    if not titres:
+        raise TitresErreur(
+            "L'IA n'a rien trouvé de correct. Écris ce qui se passe et réessaie."
+        )
+    tags = hashtags(jeu, str(vue.get("genre", "")))
+    return {
+        "titres": _choisir(titres, scene),
+        "description": f"{description}\n\n{tags}".strip(),
+    }
