@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Export · {{ nom_application }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='export.js') }}" defer></script>
+</head>
+<body class="clippah">
+  {% set page_active = "export" %}
+  {% include "_menu.html" %}
+
+  <main
+    class="contenu page-export"
+    id="export"
+    data-export-url="{{ url_for('api_export') }}"
+    data-musiques-url="{{ url_for('api_musiques') }}"
+    data-media-musique-url="{{ url_for('media_musique', nom='') }}"
+    data-manquantes-url="{{ url_for('api_export_manquantes') }}"
+  >
+    <div class="page-entete export-entete">
+      <div>
+        <h1 id="export-titre" class="page-titre">Export</h1>
+        <p id="export-sous-titre" class="page-sous-titre">Tes clips gardés, en vidéos verticales.</p>
+      </div>
+      <div class="actions">
+        <button id="btn-manquantes" class="bouton secondaire" type="button" hidden></button>
+        <button id="btn-toutes" class="bouton secondaire" type="button" hidden>Refaire toutes les vidéos</button>
+      </div>
+    </div>
+
+    <p id="export-vide" class="aide" hidden>
+      Aucun clip gardé pour le moment. Garde des clips dans
+      <a href="{{ url_for('accueil') }}">Tri</a> : ils apparaîtront ici.
+    </p>
+    <p id="export-chargement" class="aide" role="status">Chargement…</p>
+
+    <div id="editeur" class="editeur" hidden>
+      <section class="editeur-image" aria-label="Aperçu de la vidéo verticale">
+        <div class="bascule" role="group" aria-label="Image affichée">
+          <button id="btn-apercu" type="button" aria-pressed="true">Aperçu</button>
+          <button id="btn-final" type="button" aria-pressed="false">Vidéo créée</button>
+        </div>
+        <div class="ecran-vertical">
+          <canvas id="apercu" width="540" height="960" aria-label="Aperçu du montage"></canvas>
+          <video id="video-finale" controls playsinline preload="metadata" hidden></video>
+          <video id="video-source" playsinline preload="auto" hidden></video>
+        </div>
+        <div id="commandes" class="commandes">
+          <button id="btn-lecture" class="bouton secondaire" type="button">Lire</button>
+          <input id="position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position dans le clip">
+          <output id="temps" class="temps">0:00,0</output>
+        </div>
+      </section>
+
+      <div class="editeur-reglages">
+        <div class="editeur-actions">
+          <button id="btn-creer" class="bouton action" type="button">Créer la vidéo</button>
+          <a id="lien-telecharger" class="bouton secondaire" hidden>Télécharger</a>
+          <button id="btn-automatique" class="bouton secondaire" type="button">Revenir au montage automatique</button>
+        </div>
+        <p id="export-message" class="message" role="status" aria-live="polite"></p>
+
+        <section class="panneau" aria-labelledby="titre-coupes">
+          <h2 id="titre-coupes">Couper</h2>
+          <p class="aide">Place la lecture au bon endroit, puis choisis. <span id="duree-finale"></span></p>
+          <div class="actions">
+            <button id="btn-commencer" class="bouton secondaire" type="button">Commencer ici</button>
+            <button id="btn-finir" class="bouton secondaire" type="button">Finir ici</button>
+            <button id="btn-retirer" class="bouton secondaire" type="button">Retirer un passage ici</button>
+          </div>
+          <ol id="liste-coupes" class="liste-coupes"></ol>
+        </section>
+
+        <section class="panneau" aria-labelledby="titre-cadrage">
+          <h2 id="titre-cadrage">Cadrage</h2>
+          <div id="frise" class="frise" role="group" aria-label="Parties du clip"></div>
+          <ol id="liste-plans" class="liste-plans"></ol>
+          <button id="btn-couper" class="bouton secondaire" type="button">Changer de cadrage ici</button>
+          <div class="curseurs">
+            <label id="champ-centre-jeu" class="curseur" for="centre-jeu">
+              Centre du jeu
+              <input id="centre-jeu" type="range" min="0" max="1" step="0.01">
+            </label>
+            <label id="champ-centre-camera" class="curseur" for="centre-camera">
+              Centre de la grande caméra
+              <input id="centre-camera" type="range" min="0" max="1" step="0.01">
+            </label>
+          </div>
+        </section>
+
+        <section class="panneau" aria-labelledby="titre-textes">
+          <h2 id="titre-textes">Sous-titres</h2>
+          <div class="curseurs">
+            <label class="curseur" for="hauteur-texte">
+              Position, du haut vers le bas
+              <input id="hauteur-texte" type="range" step="10">
+            </label>
+          </div>
+          <ol id="liste-textes" class="liste-textes"></ol>
+          <button id="btn-ajouter-texte" class="bouton secondaire" type="button">Ajouter un sous-titre ici</button>
+        </section>
+
+        <section class="panneau" aria-labelledby="titre-titres">
+          <h2 id="titre-titres">Titres</h2>
+          <p class="aide">Un titre s'affiche en haut, en noir sur fond blanc.</p>
+          <ol id="liste-titres" class="liste-textes"></ol>
+          <button id="btn-ajouter-titre" class="bouton secondaire" type="button">Ajouter un titre ici</button>
+        </section>
+
+        <section class="panneau" aria-labelledby="titre-musique">
+          <h2 id="titre-musique">Musique de fond</h2>
+          <div class="curseurs">
+            <label class="curseur" for="musique">
+              Morceau
+              <select id="musique"></select>
+            </label>
+            <label class="curseur" for="volume-musique">
+              <span>Volume : <output id="sortie-volume"></output></span>
+              <input id="volume-musique" type="range" min="0" max="0.6" step="0.01">
+            </label>
+          </div>
+          <input id="fichier-musique" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
+          <button id="btn-ajouter-musique" class="bouton secondaire" type="button">Ajouter un fichier…</button>
+          <p class="aide aide-musique">Prends une musique libre de droits : YouTube et TikTok peuvent bloquer les autres.</p>
+          <audio id="lecteur-musique" loop preload="auto"></audio>
+        </section>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

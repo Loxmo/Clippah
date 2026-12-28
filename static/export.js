@@ -1,0 +1,1097 @@
+(() => {
+  "use strict";
+
+  const page = document.getElementById("export");
+  const element = (id) => document.getElementById(id);
+  const liste = element("liste-export");
+  const editeur = element("editeur");
+  const titre = element("export-titre");
+  const sousTitre = element("export-sous-titre");
+  const chargement = element("export-chargement");
+  const vide = element("export-vide");
+  const boutonManquantes = element("btn-manquantes");
+  const boutonToutes = element("btn-toutes");
+  const boutonApercu = element("btn-apercu");
+  const boutonFinal = element("btn-final");
+  const toile = element("apercu");
+  const dessin = toile.getContext("2d");
+  const source = element("video-source");
+  const finale = element("video-finale");
+  const commandes = element("commandes");
+  const boutonLecture = element("btn-lecture");
+  const position = element("position");
+  const temps = element("temps");
+  const boutonCreer = element("btn-creer");
+  const lienTelecharger = element("lien-telecharger");
+  const boutonAutomatique = element("btn-automatique");
+  const message = element("export-message");
+  const frise = element("frise");
+  const listePlans = element("liste-plans");
+  const boutonCouper = element("btn-couper");
+  const centreJeu = element("centre-jeu");
+  const centreCamera = element("centre-camera");
+  const hauteurTexte = element("hauteur-texte");
+  const listeTextes = element("liste-textes");
+  const boutonAjouterTexte = element("btn-ajouter-texte");
+  const listeCoupes = element("liste-coupes");
+  const dureeFinale = element("duree-finale");
+  const listeTitres = element("liste-titres");
+  const choixMusique = element("musique");
+  const volumeMusique = element("volume-musique");
+  const fichierMusique = element("fichier-musique");
+  const boutonAjouterMusique = element("btn-ajouter-musique");
+  const lecteurMusique = element("lecteur-musique");
+
+  const CADRAGES = {
+    "camera-jeu": "Caméra et jeu",
+    "jeu-large": "Jeu large",
+    "jeu-plein": "Jeu plein écran",
+    "camera-seule": "Caméra seule",
+  };
+  const BADGES = {
+    absente: ["a-trier", "à créer"],
+    prete: ["garder", "✓ prête"],
+    "a-refaire": ["a-trier", "à refaire"],
+    "en-attente": ["a-trier", "en attente"],
+    "en-cours": ["a-trier", "en cours…"],
+    erreur: ["jeter", "erreur"],
+  };
+  const A_CREER = ["absente", "a-refaire", "erreur"];
+  const DUREE_MIN_PLAN = 0.2;
+  const DELAI_ENREGISTREMENT = 700;
+  const DELAI_SUIVI = 1500;
+  // Hauteur totale d'une ligne d'Inter par rapport à la taille CSS : libass
+  // mesure la taille du texte ainsi.
+  const HAUTEUR_LIGNE_INTER = 1.21;
+
+  const etat = {
+    clips: [],
+    index: -1,
+    montage: null,
+    duree: 0,
+    geometrie: null,
+    modifie: false,
+    musiques: [],
+    minuteur: null,
+    envoi: Promise.resolve(true),
+    final: false,
+  };
+  let suivi = null;
+  const flou = document.createElement("canvas");
+  flou.width = 135;
+  flou.height = 240;
+  const dessinFlou = flou.getContext("2d");
+
+  const borner = (valeur, mini, maxi) => Math.min(maxi, Math.max(mini, valeur));
+  const arrondir = (valeur) => Math.round(valeur * 1000) / 1000;
+  const clipActuel = () => etat.clips[etat.index];
+  const nomLisible = (clip) => clip.clip.replace(/^clip_/, "Clip ");
+
+  function formaterTemps(secondes) {
+    const dixiemes = Math.max(0, Math.round(secondes * 10));
+    const minutes = Math.floor(dixiemes / 600);
+    const reste = String(Math.floor((dixiemes % 600) / 10)).padStart(2, "0");
+    return `${minutes}:${reste},${dixiemes % 10}`;
+  }
+
+  function afficherMessage(texte, estErreur = false) {
+    message.textContent = texte;
+    message.classList.toggle("erreur", estErreur);
+  }
+
+  async function demander(url, options = {}) {
+    if (options.corps !== undefined) {
+      options.headers = { "Content-Type": "application/json" };
+      options.body = JSON.stringify(options.corps);
+      delete options.corps;
+    }
+    let reponse;
+    try {
+      reponse = await fetch(url, options);
+    } catch (erreur) {
+      throw new Error("l'application ne répond pas");
+    }
+    const donnees = await reponse.json().catch(() => ({}));
+    if (!reponse.ok) {
+      throw new Error(donnees.erreur || `HTTP ${reponse.status}`);
+    }
+    return donnees;
+  }
+
+  /* Liste des clips gardés */
+
+  function afficherListe() {
+    liste.textContent = "";
+    let serie = null;
+    etat.clips.forEach((clip, index) => {
+      if (clip.serie !== serie) {
+        serie = clip.serie;
+        const entete = document.createElement("li");
+        entete.className = "serie-titre";
+        entete.title = serie;
+        const nomSerie = document.createElement("span");
+        nomSerie.className = "serie-nom";
+        nomSerie.textContent = serie;
+        entete.append(nomSerie);
+        liste.append(entete);
+      }
+      const ligne = document.createElement("li");
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.className = "clip-item";
+      const nom = document.createElement("span");
+      nom.className = "clip-nom";
+      nom.textContent = nomLisible(clip);
+      const badge = document.createElement("span");
+      bouton.append(nom, badge);
+      bouton.addEventListener("click", () => ouvrir(index));
+      ligne.append(bouton);
+      liste.append(ligne);
+    });
+    majListe();
+  }
+
+  function majListe() {
+    liste.querySelectorAll(".clip-item").forEach((bouton, index) => {
+      const [classe, texte] = BADGES[etat.clips[index].etat];
+      const badge = bouton.querySelector(".clip-nom + span");
+      badge.className = `badge ${classe}`;
+      badge.textContent = texte;
+      const choisi = index === etat.index;
+      bouton.classList.toggle("selectionne", choisi);
+      if (choisi) {
+        bouton.setAttribute("aria-current", "true");
+      } else {
+        bouton.removeAttribute("aria-current");
+      }
+    });
+    const nombre = etat.clips.filter((clip) => A_CREER.includes(clip.etat)).length;
+    boutonManquantes.hidden = nombre === 0;
+    boutonToutes.hidden = !etat.clips.some((clip) => clip.etat === "prete");
+    boutonManquantes.textContent =
+      nombre === 1 ? "Créer la vidéo restante" : `Créer les ${nombre} vidéos restantes`;
+  }
+
+  function remplacerClip(donnees) {
+    const index = etat.clips.findIndex(
+      (clip) => clip.montage_url === donnees.montage_url
+    );
+    if (index < 0) {
+      return;
+    }
+    const avant = etat.clips[index];
+    etat.clips[index] = donnees;
+    majListe();
+    if (index === etat.index) {
+      majActions();
+      if (avant.vertical_url !== donnees.vertical_url && etat.final) {
+        chargerFinale();
+      }
+      if (avant.etat !== donnees.etat) {
+        annoncer(donnees);
+      }
+    }
+  }
+
+  function annoncer(clip) {
+    if (clip.etat === "erreur") {
+      afficherMessage(`La vidéo n'a pas pu être créée : ${clip.erreur}`, true);
+    } else if (clip.etat === "prete") {
+      afficherMessage("Vidéo prête.");
+    } else if (clip.etat === "en-cours") {
+      afficherMessage("Création de la vidéo en cours…");
+    } else if (clip.etat === "en-attente") {
+      afficherMessage("La vidéo sera créée après celles qui sont déjà en attente.");
+    }
+  }
+
+  function programmerSuivi() {
+    if (
+      suivi === null &&
+      etat.clips.some((clip) => ["en-attente", "en-cours"].includes(clip.etat))
+    ) {
+      suivi = window.setTimeout(suivre, DELAI_SUIVI);
+    }
+  }
+
+  async function suivre() {
+    try {
+      const donnees = await demander(page.dataset.exportUrl);
+      donnees.clips.forEach(remplacerClip);
+    } catch (erreur) {
+      afficherMessage(`Suivi interrompu : ${erreur.message}.`, true);
+    }
+    suivi = null;
+    programmerSuivi();
+  }
+
+  /* Enregistrement automatique des corrections */
+
+  function modifier() {
+    majDuree();
+    etat.modifie = true;
+    window.clearTimeout(etat.minuteur);
+    etat.minuteur = window.setTimeout(enregistrer, DELAI_ENREGISTREMENT);
+    dessiner();
+  }
+
+  // Renvoie vrai si toutes les corrections sont sur le disque.
+  function enregistrer() {
+    window.clearTimeout(etat.minuteur);
+    const clip = clipActuel();
+    const corps = JSON.parse(JSON.stringify(etat.montage));
+    const aEnvoyer = etat.modifie;
+    etat.modifie = false;
+    // Les envois se suivent : un ancien ne peut pas écraser un plus récent.
+    etat.envoi = etat.envoi.then(async (precedent) => {
+      if (!aEnvoyer) {
+        return precedent;
+      }
+      try {
+        const donnees = await demander(clip.montage_url, { method: "PUT", corps });
+        remplacerClip(donnees);
+        if (clipActuel() === donnees && !etat.modifie) {
+          afficherMessage("Corrections enregistrées.");
+        }
+        return true;
+      } catch (erreur) {
+        if (clipActuel().montage_url === clip.montage_url) {
+          etat.modifie = true;
+        }
+        afficherMessage(`Corrections non enregistrées : ${erreur.message}.`, true);
+        return false;
+      }
+    });
+    return etat.envoi;
+  }
+
+  /* Dessin de l'aperçu : mêmes calculs que vertical.py */
+
+  function rogner([x, y, largeur, hauteur], ratio, centre) {
+    const l = Math.min(largeur, hauteur * ratio);
+    const h = Math.min(hauteur, l / ratio);
+    return [x + (largeur - l) * centre, y + (hauteur - h) / 2, l, h];
+  }
+
+  function planA(instant) {
+    const plans = etat.montage.plans;
+    let index = 0;
+    while (index + 1 < plans.length && plans[index + 1].debut <= instant) {
+      index += 1;
+    }
+    return index;
+  }
+
+  function dessinerSurFond(zone, centre, ratio, haut) {
+    const { largeur, hauteur } = etat.geometrie;
+    dessinFlou.filter = "blur(7px) brightness(0.55)";
+    dessinFlou.drawImage(
+      source, ...rogner(zone, largeur / hauteur, centre), 0, 0, flou.width, flou.height
+    );
+    dessin.drawImage(flou, 0, 0, largeur, hauteur);
+    dessin.drawImage(
+      source, ...rogner(zone, ratio, centre), 0, haut, largeur, largeur / ratio
+    );
+  }
+
+  function decouperLignes(texte, maximum) {
+    const lignes = [];
+    texte.split(/\s+/).filter(Boolean).forEach((mot) => {
+      const derniere = lignes.length - 1;
+      if (derniere >= 0 && lignes[derniere].length + 1 + mot.length <= maximum) {
+        lignes[derniere] += ` ${mot}`;
+      } else {
+        lignes.push(mot);
+      }
+    });
+    return lignes;
+  }
+
+  function ecrans(texte) {
+    const lignes = decouperLignes(texte, etat.geometrie.caracteres_par_ligne);
+    const resultat = [];
+    for (let index = 0; index < lignes.length; index += 2) {
+      resultat.push(lignes.slice(index, index + 2));
+    }
+    return resultat;
+  }
+
+  function lignesA(instant) {
+    const texte = etat.montage.sous_titres.find(
+      (element) => instant >= element.debut && instant < element.fin
+    );
+    if (!texte) {
+      return [];
+    }
+    const suite = ecrans(texte.texte);
+    const total = suite.reduce((somme, ecran) => somme + ecran.join("").length, 0);
+    const avance = ((instant - texte.debut) / (texte.fin - texte.debut)) * total;
+    let lues = 0;
+    return (
+      suite.find((ecran) => {
+        lues += ecran.join("").length;
+        return avance < lues;
+      }) || []
+    );
+  }
+
+  function dessiner() {
+    if (!etat.montage) {
+      return;
+    }
+    const instant = source.currentTime;
+    if (document.activeElement !== position || !source.paused) {
+      position.value = String(instant);
+    }
+    temps.textContent = formaterTemps(instant);
+    const actif = planA(instant);
+    frise.querySelectorAll("button").forEach((bouton, index) => {
+      bouton.classList.toggle("actif", index === actif);
+    });
+    if (source.readyState < 2) {
+      return;
+    }
+    const mesures = etat.geometrie;
+    const { largeur, hauteur } = mesures;
+    const image = [0, 0, 1920, 1080];
+    const { centre_jeu: jeu, centre_camera: camera } = etat.montage;
+    const cadrage = etat.montage.plans[actif].cadrage;
+    dessin.setTransform(toile.width / largeur, 0, 0, toile.height / hauteur, 0, 0);
+    if (cadrage === "jeu-large") {
+      dessinerSurFond(image, jeu, 4 / 3, mesures.haut_jeu_large);
+    } else if (cadrage === "camera-seule") {
+      dessinerSurFond(mesures.grande_camera, camera, 1, mesures.haut_camera_seule);
+    } else if (cadrage === "jeu-plein") {
+      dessin.drawImage(
+        source, ...rogner(image, largeur / hauteur, jeu), 0, 0, largeur, hauteur
+      );
+    } else {
+      const haut = mesures.hauteur_camera;
+      const bas = hauteur - haut;
+      dessin.drawImage(
+        source, ...rogner(mesures.camera, largeur / haut, 0.5), 0, 0, largeur, haut
+      );
+      dessin.drawImage(
+        source, ...rogner(image, largeur / bas, jeu), 0, haut, largeur, bas
+      );
+    }
+    const lignes = lignesA(instant);
+    const milieu = mesures.hauteur_texte[cadrage] + etat.montage.decalage_texte;
+    dessin.font = `800 ${mesures.taille_texte / HAUTEUR_LIGNE_INTER}px "Inter"`;
+    dessin.textAlign = "center";
+    dessin.textBaseline = "middle";
+    dessin.lineJoin = "round";
+    dessin.lineWidth = 14;
+    dessin.strokeStyle = "#000";
+    dessin.fillStyle = "#fff";
+    lignes.forEach((ligne, index) => {
+      const y = milieu + (index - (lignes.length - 1) / 2) * mesures.taille_texte;
+      dessin.strokeText(ligne, largeur / 2, y);
+      dessin.fillText(ligne, largeur / 2, y);
+    });
+    etat.montage.titres
+      .filter((titre) => instant >= titre.debut && instant < titre.fin)
+      .forEach((titre) => dessinerTitre(titre.texte, mesures.hauteur_titre[cadrage]));
+  }
+
+  function dessinerTitre(texte, milieu) {
+    const { largeur, taille_titre: taille, caracteres_par_ligne_titre: maximum } =
+      etat.geometrie;
+    const lignes = decouperLignes(texte, maximum);
+    const marge = 16;
+    dessin.font = `800 ${taille / HAUTEUR_LIGNE_INTER}px "Inter"`;
+    const hautLigne = (index) => milieu + (index - lignes.length / 2) * taille;
+    dessin.fillStyle = "#fff";
+    lignes.forEach((ligne, index) => {
+      const l = dessin.measureText(ligne).width + marge * 2;
+      dessin.fillRect((largeur - l) / 2, hautLigne(index) - marge, l, taille + marge * 2);
+    });
+    dessin.fillStyle = "#000";
+    lignes.forEach((ligne, index) => {
+      dessin.fillText(ligne, largeur / 2, hautLigne(index) + taille / 2);
+    });
+  }
+
+  /* Coupes : tous les temps restent ceux du clip d'origine */
+
+  // Passages retirés, dans l'ordre et sans chevauchement.
+  function coupesFusionnees() {
+    const resultat = [];
+    [...etat.montage.coupes]
+      .sort((a, b) => a.debut - b.debut)
+      .forEach(({ debut, fin }) => {
+        const derniere = resultat[resultat.length - 1];
+        if (derniere && debut <= derniere.fin) {
+          derniere.fin = Math.max(derniere.fin, fin);
+        } else {
+          resultat.push({ debut, fin });
+        }
+      });
+    return resultat;
+  }
+
+  function dureeRestante() {
+    return coupesFusionnees().reduce(
+      (reste, { debut, fin }) => reste - (fin - debut),
+      etat.duree
+    );
+  }
+
+  function majDuree() {
+    dureeFinale.textContent = `Durée de la vidéo : ${formaterTemps(dureeRestante())}.`;
+    const morceaux = coupesFusionnees().map(({ debut, fin }) => {
+      const a = (debut / etat.duree) * 100;
+      const b = (fin / etat.duree) * 100;
+      return `transparent ${a}%, var(--voile-coupe) ${a}%, var(--voile-coupe) ${b}%, transparent ${b}%`;
+    });
+    frise.style.setProperty(
+      "--coupes",
+      morceaux.length
+        ? `linear-gradient(to right, ${morceaux.join(", ")})`
+        : "none"
+    );
+  }
+
+  function essayerCoupe(coupe) {
+    const avant = etat.montage.coupes;
+    etat.montage.coupes = [...avant, coupe].sort((a, b) => a.debut - b.debut);
+    if (dureeRestante() < 1) {
+      etat.montage.coupes = avant;
+      afficherMessage("Il doit rester au moins une seconde de vidéo.", true);
+      return false;
+    }
+    afficherCoupes();
+    modifier();
+    return true;
+  }
+
+  function afficherCoupes() {
+    listeCoupes.textContent = "";
+    etat.montage.coupes.forEach((coupe, index) => {
+      const ligne = document.createElement("li");
+      const changer = (nom) => (valeur) => {
+        const essai = { ...coupe, [nom]: arrondir(borner(valeur, 0, etat.duree)) };
+        const autres = etat.montage.coupes.filter((autre) => autre !== coupe);
+        if (essai.fin - essai.debut < 0.05) {
+          afficherMessage("Un passage doit finir après son début.", true);
+          return;
+        }
+        etat.montage.coupes = autres;
+        if (!essayerCoupe(essai)) {
+          etat.montage.coupes = [...autres, coupe].sort((a, b) => a.debut - b.debut);
+        }
+      };
+      ligne.append(
+        "Retiré de",
+        champTemps(coupe.debut, `Début du passage retiré ${index + 1}, en secondes`, changer("debut")),
+        "à",
+        champTemps(coupe.fin, `Fin du passage retiré ${index + 1}, en secondes`, changer("fin")),
+        boutonRetirer(`Remettre le passage ${index + 1}`, () => {
+          etat.montage.coupes.splice(index, 1);
+          afficherCoupes();
+          modifier();
+        })
+      );
+      listeCoupes.append(ligne);
+    });
+    majDuree();
+  }
+
+  listeCoupes.addEventListener("relire", afficherCoupes);
+
+  element("btn-commencer").addEventListener("click", () => {
+    const instant = arrondir(source.currentTime);
+    if (instant >= 0.05) {
+      etat.montage.coupes = etat.montage.coupes.filter((coupe) => coupe.debut > 0);
+      essayerCoupe({ debut: 0, fin: instant });
+    }
+  });
+  element("btn-finir").addEventListener("click", () => {
+    const instant = arrondir(source.currentTime);
+    if (etat.duree - instant >= 0.05) {
+      etat.montage.coupes = etat.montage.coupes.filter(
+        (coupe) => coupe.fin < etat.duree
+      );
+      essayerCoupe({ debut: instant, fin: arrondir(etat.duree - 0.0005) });
+    }
+  });
+  element("btn-retirer").addEventListener("click", () => {
+    const debut = arrondir(source.currentTime);
+    const fin = arrondir(Math.min(debut + 1, etat.duree - 0.0005));
+    if (fin - debut < 0.05) {
+      afficherMessage("La lecture est à la fin du clip.", true);
+    } else if (essayerCoupe({ debut, fin })) {
+      const rang = etat.montage.coupes.findIndex((coupe) => coupe.debut === debut);
+      listeCoupes.children[rang].querySelectorAll("input")[1].select();
+    }
+  });
+
+  function animer() {
+    // La lecture saute les passages retirés, comme dans la vidéo créée.
+    const coupe = coupesFusionnees().find(
+      ({ debut, fin }) => source.currentTime >= debut && source.currentTime < fin
+    );
+    if (coupe && !source.seeking) {
+      if (etat.duree - coupe.fin < 0.05) {
+        source.pause();
+      } else {
+        source.currentTime = coupe.fin;
+      }
+    }
+    dessiner();
+    if (!source.paused && !source.ended) {
+      window.requestAnimationFrame(animer);
+    }
+  }
+
+  function allerA(instant) {
+    montrerFinale(false);
+    source.currentTime = borner(instant, 0, Math.max(0, etat.duree - 0.05));
+  }
+
+  /* Cadrages */
+
+  function finPlan(index) {
+    const suivant = etat.montage.plans[index + 1];
+    return suivant ? suivant.debut : etat.duree;
+  }
+
+  function champTemps(valeur, libelle, auChangement) {
+    const champ = document.createElement("input");
+    champ.type = "number";
+    champ.step = "0.1";
+    champ.min = "0";
+    champ.className = "champ-temps";
+    champ.value = String(Math.round(valeur * 100) / 100);
+    champ.setAttribute("aria-label", libelle);
+    champ.addEventListener("change", () => {
+      const nombre = champ.valueAsNumber;
+      if (Number.isFinite(nombre)) {
+        auChangement(nombre);
+      }
+      champ.dispatchEvent(new CustomEvent("relire", { bubbles: true }));
+    });
+    return champ;
+  }
+
+  function boutonRetirer(libelle, action) {
+    const bouton = document.createElement("button");
+    bouton.type = "button";
+    bouton.className = "bouton-retirer";
+    bouton.textContent = "✕";
+    bouton.title = libelle;
+    bouton.setAttribute("aria-label", libelle);
+    bouton.addEventListener("click", action);
+    return bouton;
+  }
+
+  function afficherPlans() {
+    const plans = etat.montage.plans;
+    frise.textContent = "";
+    listePlans.textContent = "";
+    plans.forEach((plan, index) => {
+      const duree = finPlan(index) - plan.debut;
+      const partie = document.createElement("button");
+      partie.type = "button";
+      partie.dataset.cadrage = plan.cadrage;
+      partie.style.flexGrow = String(duree);
+      partie.textContent = CADRAGES[plan.cadrage];
+      partie.title = `${CADRAGES[plan.cadrage]}, ${formaterTemps(plan.debut)} à ${formaterTemps(finPlan(index))}`;
+      partie.addEventListener("click", () => allerA(plan.debut));
+      frise.append(partie);
+
+      const ligne = document.createElement("li");
+      if (index === 0) {
+        const debut = document.createElement("span");
+        debut.className = "debut-fixe";
+        debut.textContent = "Au début";
+        ligne.append(debut);
+      } else {
+        ligne.append(
+          champTemps(plan.debut, `Début de la partie ${index + 1}, en secondes`, (valeur) => {
+            plan.debut = arrondir(
+              borner(
+                valeur,
+                plans[index - 1].debut + DUREE_MIN_PLAN,
+                finPlan(index) - DUREE_MIN_PLAN
+              )
+            );
+            modifier();
+          })
+        );
+      }
+      const choix = document.createElement("select");
+      choix.setAttribute("aria-label", `Cadrage de la partie ${index + 1}`);
+      Object.entries(CADRAGES).forEach(([valeur, nom]) => {
+        choix.add(new Option(nom, valeur, false, valeur === plan.cadrage));
+      });
+      choix.addEventListener("change", () => {
+        plan.cadrage = choix.value;
+        if (planA(source.currentTime) !== index) {
+          allerA(plan.debut);
+        }
+        afficherPlans();
+        listePlans.querySelectorAll("select")[index].focus();
+        modifier();
+      });
+      ligne.append(choix);
+      if (index > 0) {
+        ligne.append(
+          boutonRetirer(`Retirer la partie ${index + 1}`, () => {
+            plans.splice(index, 1);
+            afficherPlans();
+            modifier();
+          })
+        );
+      }
+      listePlans.append(ligne);
+    });
+    const utilise = (...noms) => plans.some((plan) => noms.includes(plan.cadrage));
+    element("champ-centre-jeu").hidden = !utilise("camera-jeu", "jeu-large", "jeu-plein");
+    element("champ-centre-camera").hidden = !utilise("camera-seule");
+  }
+
+  boutonCouper.addEventListener("click", () => {
+    const instant = arrondir(source.currentTime);
+    const index = planA(instant);
+    const plan = etat.montage.plans[index];
+    if (
+      instant - plan.debut < DUREE_MIN_PLAN ||
+      finPlan(index) - instant < DUREE_MIN_PLAN
+    ) {
+      afficherMessage(
+        "Place d'abord la lecture à l'endroit où le cadrage doit changer.",
+        true
+      );
+      return;
+    }
+    etat.montage.plans.splice(index + 1, 0, {
+      debut: instant,
+      cadrage: plan.cadrage === "jeu-large" ? "camera-jeu" : "jeu-large",
+    });
+    afficherPlans();
+    listePlans.querySelectorAll("select")[index + 1].focus();
+    modifier();
+  });
+
+  listePlans.addEventListener("relire", afficherPlans);
+
+  /* Sous-titres */
+
+  function afficherTextes() {
+    remplirTextes(listeTextes, etat.montage.sous_titres, "sous-titre");
+    remplirTextes(listeTitres, etat.montage.titres, "titre");
+  }
+
+  function remplirTextes(conteneur, textes, nom) {
+    conteneur.textContent = "";
+    textes.forEach((texte, index) => {
+      const ligne = document.createElement("li");
+      const numero = index + 1;
+      const champ = document.createElement("textarea");
+      champ.rows = 2;
+      champ.maxLength = 500;
+      champ.value = texte.texte;
+      champ.setAttribute("aria-label", `Texte du ${nom} ${numero}`);
+      champ.addEventListener("focus", () => {
+        if (source.currentTime < texte.debut || source.currentTime >= texte.fin) {
+          source.pause();
+          allerA(texte.debut + 0.01);
+        }
+      });
+      champ.addEventListener("input", () => {
+        texte.texte = champ.value;
+        modifier();
+      });
+      const temps = document.createElement("div");
+      temps.className = "temps-texte";
+      temps.append(
+        champTemps(texte.debut, `Début du ${nom} ${numero}, en secondes`, (valeur) => {
+          texte.debut = arrondir(borner(valeur, 0, texte.fin - 0.1));
+          modifier();
+        }),
+        "à",
+        champTemps(texte.fin, `Fin du ${nom} ${numero}, en secondes`, (valeur) => {
+          texte.fin = arrondir(borner(valeur, texte.debut + 0.1, etat.duree));
+          modifier();
+        })
+      );
+      ligne.append(
+        temps,
+        champ,
+        boutonRetirer(`Retirer le ${nom} ${numero}`, () => {
+          textes.splice(index, 1);
+          afficherTextes();
+          modifier();
+        })
+      );
+      conteneur.append(ligne);
+    });
+  }
+
+  [listeTextes, listeTitres].forEach((conteneur) => {
+    conteneur.addEventListener("relire", () => {
+      etat.montage.sous_titres.sort((a, b) => a.debut - b.debut);
+      etat.montage.titres.sort((a, b) => a.debut - b.debut);
+      afficherTextes();
+    });
+  });
+
+  function ajouterTexte(conteneur, textes, duree, nom) {
+    source.pause();
+    const debut = arrondir(source.currentTime);
+    const suivant = textes.find((texte) => texte.debut > debut);
+    const fin = arrondir(Math.min(debut + duree, suivant ? suivant.debut : etat.duree));
+    if (
+      fin - debut < 0.3 ||
+      textes.some(
+        (texte) => debut >= texte.debut && debut < texte.fin
+      )
+    ) {
+      afficherMessage(`Il y a déjà un ${nom} à cet endroit.`, true);
+      return;
+    }
+    const nouveau = { debut, fin, texte: "Nouveau texte" };
+    textes.push(nouveau);
+    textes.sort((a, b) => a.debut - b.debut);
+    afficherTextes();
+    const champ = conteneur.querySelectorAll("textarea")[textes.indexOf(nouveau)];
+    champ.focus();
+    champ.select();
+    modifier();
+  }
+
+  boutonAjouterTexte.addEventListener("click", () => {
+    ajouterTexte(listeTextes, etat.montage.sous_titres, 2, "sous-titre");
+  });
+  element("btn-ajouter-titre").addEventListener("click", () => {
+    ajouterTexte(listeTitres, etat.montage.titres, 4, "titre");
+  });
+
+  /* Musique de fond */
+
+  function afficherMusique() {
+    const { musique, volume_musique: volume } = etat.montage;
+    choixMusique.textContent = "";
+    choixMusique.add(new Option("Aucune", ""));
+    const noms = etat.musiques.includes(musique) || !musique
+      ? etat.musiques
+      : [...etat.musiques, musique];
+    noms.forEach((nom) => choixMusique.add(new Option(nom, nom)));
+    choixMusique.value = musique || "";
+    volumeMusique.value = String(volume);
+    volumeMusique.disabled = !musique;
+    element("sortie-volume").textContent = `${Math.round(volume * 100)} %`;
+    lecteurMusique.volume = volume;
+    const url = musique
+      ? page.dataset.mediaMusiqueUrl + encodeURIComponent(musique)
+      : null;
+    if (lecteurMusique.getAttribute("src") !== url) {
+      lecteurMusique.pause();
+      if (url) {
+        lecteurMusique.src = url;
+      } else {
+        lecteurMusique.removeAttribute("src");
+      }
+      synchroniserMusique();
+    }
+  }
+
+  // Instant dans la vidéo montée : la musique commence avec elle.
+  function tempsMonte(instant) {
+    return coupesFusionnees().reduce(
+      (total, { debut, fin }) => total - Math.max(0, Math.min(fin, instant) - debut),
+      instant
+    );
+  }
+
+  function synchroniserMusique() {
+    if (!lecteurMusique.hasAttribute("src") || source.paused) {
+      lecteurMusique.pause();
+      return;
+    }
+    const instant = tempsMonte(source.currentTime);
+    const duree = lecteurMusique.duration;
+    lecteurMusique.currentTime = Number.isFinite(duree) ? instant % duree : instant;
+    lecteurMusique.play().catch(() => {});
+  }
+
+  choixMusique.addEventListener("change", () => {
+    etat.montage.musique = choixMusique.value || null;
+    afficherMusique();
+    modifier();
+  });
+  volumeMusique.addEventListener("input", () => {
+    etat.montage.volume_musique = volumeMusique.valueAsNumber;
+    afficherMusique();
+    modifier();
+  });
+  boutonAjouterMusique.addEventListener("click", () => fichierMusique.click());
+  fichierMusique.addEventListener("change", async () => {
+    const fichier = fichierMusique.files[0];
+    fichierMusique.value = "";
+    if (!fichier) {
+      return;
+    }
+    const clip = clipActuel();
+    boutonAjouterMusique.disabled = true;
+    try {
+      const donnees = await demander(
+        `${page.dataset.musiquesUrl}/${encodeURIComponent(fichier.name)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: fichier,
+        }
+      );
+      etat.musiques = donnees.musiques;
+      if (etat.montage && clipActuel().montage_url === clip.montage_url) {
+        etat.montage.musique = donnees.ajoutee;
+        afficherMusique();
+        modifier();
+      }
+    } catch (erreur) {
+      afficherMessage(`Musique non ajoutée : ${erreur.message}.`, true);
+    }
+    boutonAjouterMusique.disabled = false;
+  });
+
+  /* Vidéo créée et actions */
+
+  function chargerFinale() {
+    const url = clipActuel().vertical_url;
+    if (url) {
+      finale.src = url;
+    } else {
+      finale.removeAttribute("src");
+      finale.load();
+    }
+  }
+
+  function montrerFinale(final) {
+    if (etat.final === final) {
+      return;
+    }
+    etat.final = final;
+    toile.hidden = final;
+    commandes.classList.toggle("inactif", final);
+    finale.hidden = !final;
+    boutonApercu.setAttribute("aria-pressed", String(!final));
+    boutonFinal.setAttribute("aria-pressed", String(final));
+    if (final) {
+      source.pause();
+      chargerFinale();
+    } else {
+      finale.pause();
+    }
+  }
+
+  function majActions() {
+    const clip = clipActuel();
+    const occupe = ["en-attente", "en-cours"].includes(clip.etat);
+    boutonCreer.disabled = occupe;
+    boutonCreer.textContent = occupe
+      ? "Création en cours…"
+      : clip.vertical_url
+        ? "Refaire la vidéo"
+        : "Créer la vidéo";
+    boutonFinal.disabled = !clip.vertical_url;
+    lienTelecharger.hidden = !clip.vertical_url;
+    if (clip.vertical_url) {
+      lienTelecharger.href = `${clip.vertical_url}&telecharger=1`;
+    }
+    if (!clip.vertical_url) {
+      montrerFinale(false);
+    }
+  }
+
+  function afficherMontage(donnees) {
+    etat.duree = donnees.duree;
+    etat.geometrie = donnees.geometrie;
+    etat.montage = {
+      plans: donnees.plans,
+      centre_jeu: donnees.centre_jeu,
+      centre_camera: donnees.centre_camera,
+      decalage_texte: donnees.decalage_texte,
+      sous_titres: donnees.sous_titres,
+      coupes: donnees.coupes,
+      titres: donnees.titres,
+      musique: donnees.musique,
+      volume_musique: donnees.volume_musique,
+    };
+    position.max = String(etat.duree);
+    centreJeu.value = String(donnees.centre_jeu);
+    centreCamera.value = String(donnees.centre_camera);
+    hauteurTexte.min = String(donnees.geometrie.decalage_min);
+    hauteurTexte.max = String(donnees.geometrie.decalage_max);
+    hauteurTexte.value = String(donnees.decalage_texte);
+    afficherPlans();
+    afficherTextes();
+    afficherCoupes();
+    afficherMusique();
+    dessiner();
+  }
+
+  async function ouvrir(index) {
+    if (etat.modifie && !(await enregistrer())) {
+      return;
+    }
+    etat.index = index;
+    etat.montage = null;
+    const clip = clipActuel();
+    montrerFinale(false);
+    source.pause();
+    editeur.hidden = true;
+    chargement.hidden = false;
+    chargement.textContent = "Préparation du montage…";
+    chargement.classList.remove("erreur");
+    titre.textContent = nomLisible(clip);
+    sousTitre.textContent = clip.serie;
+    majListe();
+    afficherMessage("");
+    annoncer(clip.etat === "prete" ? {} : clip);
+    try {
+      const donnees = await demander(clip.montage_url);
+      if (etat.index !== index) {
+        return;
+      }
+      chargement.hidden = true;
+      editeur.hidden = false;
+      source.src = clip.source_url;
+      afficherMontage(donnees);
+      majActions();
+    } catch (erreur) {
+      if (etat.index === index) {
+        chargement.textContent = `${erreur.message}.`;
+        chargement.classList.add("erreur");
+      }
+    }
+  }
+
+  boutonCreer.addEventListener("click", async () => {
+    boutonCreer.disabled = true;
+    const clip = clipActuel();
+    try {
+      if (await enregistrer()) {
+        montrerFinale(false);
+        remplacerClip(await demander(clip.creer_url, { method: "POST" }));
+        programmerSuivi();
+      }
+    } catch (erreur) {
+      afficherMessage(`${erreur.message}`, true);
+    }
+    majActions();
+  });
+
+  async function creerPlusieurs(bouton, suffixe) {
+    bouton.disabled = true;
+    try {
+      if (!etat.modifie || (await enregistrer())) {
+        await demander(page.dataset.manquantesUrl + suffixe, { method: "POST" });
+        const donnees = await demander(page.dataset.exportUrl);
+        donnees.clips.forEach(remplacerClip);
+        programmerSuivi();
+      }
+    } catch (erreur) {
+      afficherMessage(`${erreur.message}`, true);
+    }
+    bouton.disabled = false;
+  }
+
+  boutonManquantes.addEventListener("click", () => {
+    creerPlusieurs(boutonManquantes, "");
+  });
+  boutonToutes.addEventListener("click", () => {
+    const texte =
+      "Refaire les vidéos de tous les clips gardés, par exemple après un changement dans Paramètres ? Tes corrections sont conservées.";
+    if (window.confirm(texte)) {
+      creerPlusieurs(boutonToutes, "?toutes=1");
+    }
+  });
+
+  boutonAutomatique.addEventListener("click", async () => {
+    const clip = clipActuel();
+    if (!window.confirm("Remplacer tes corrections de ce clip par le montage automatique ?")) {
+      return;
+    }
+    boutonAutomatique.disabled = true;
+    afficherMessage("Recherche du meilleur cadrage…");
+    try {
+      const donnees = await demander(`${clip.montage_url}?automatique=1`);
+      if (clipActuel().montage_url === clip.montage_url) {
+        afficherMontage(donnees);
+        modifier();
+      }
+    } catch (erreur) {
+      afficherMessage(`${erreur.message}`, true);
+    }
+    boutonAutomatique.disabled = false;
+  });
+
+  boutonApercu.addEventListener("click", () => montrerFinale(false));
+  boutonFinal.addEventListener("click", () => montrerFinale(true));
+
+  boutonLecture.addEventListener("click", () => {
+    if (source.paused) {
+      source.play().catch(() => afficherMessage("Lecture impossible.", true));
+    } else {
+      source.pause();
+    }
+  });
+  source.addEventListener("play", () => {
+    boutonLecture.textContent = "Pause";
+    synchroniserMusique();
+    animer();
+  });
+  source.addEventListener("pause", () => {
+    boutonLecture.textContent = "Lire";
+    lecteurMusique.pause();
+  });
+  source.addEventListener("seeked", synchroniserMusique);
+  ["loadeddata", "seeked", "timeupdate"].forEach((nom) => {
+    source.addEventListener(nom, dessiner);
+  });
+  position.addEventListener("input", () => allerA(position.valueAsNumber));
+
+  [
+    [centreJeu, "centre_jeu"],
+    [centreCamera, "centre_camera"],
+    [hauteurTexte, "decalage_texte"],
+  ].forEach(([champ, nom]) => {
+    champ.addEventListener("input", () => {
+      etat.montage[nom] = champ.valueAsNumber;
+      modifier();
+    });
+  });
+
+  window.addEventListener("beforeunload", (evenement) => {
+    if (etat.modifie) {
+      enregistrer();
+      evenement.preventDefault();
+    }
+  });
+
+  document.fonts.load('800 40px "Inter"').then(dessiner, () => {});
+
+  (async () => {
+    try {
+      const [donnees, { musiques }] = await Promise.all([
+        demander(page.dataset.exportUrl),
+        demander(page.dataset.musiquesUrl),
+      ]);
+      etat.clips = donnees.clips;
+      etat.musiques = musiques;
+      afficherListe();
+      programmerSuivi();
+      if (etat.clips.length > 0) {
+        await ouvrir(0);
+      } else {
+        chargement.hidden = true;
+        vide.hidden = false;
+      }
+    } catch (erreur) {
+      chargement.textContent = `Chargement impossible : ${erreur.message}.`;
+      chargement.classList.add("erreur");
+    }
+  })();
+})();

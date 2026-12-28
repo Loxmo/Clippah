@@ -28,7 +28,7 @@ def _stub_transcription(monkeypatch: pytest.MonkeyPatch):
         return 0
 
     monkeypatch.setattr(interface, "transcrire_clips", reussite)
-    monkeypatch.setattr(interface, "creer_verticales", lambda dossier, suivi: 0)
+    monkeypatch.setattr(interface, "creer_verticales", lambda dossier, suivi, parametres: 0)
 
 
 def _ecrire_serie(
@@ -837,8 +837,9 @@ def test_generation_enchaine_les_videos_verticales(
         ordre.append("transcription")
         return 2
 
-    def verticales(dossier, progression):
+    def verticales(dossier, progression, parametres):
         ordre.append("verticales")
+        assert parametres.outro().texte == "En live"
         progression(1, 2)
         assert "Vidéo verticale 1 sur 2" in client.get(
             "/api/nouvelle-vod/etat"
@@ -850,6 +851,8 @@ def test_generation_enchaine_les_videos_verticales(
     monkeypatch.setattr(interface, "transcrire_clips", transcrire)
     monkeypatch.setattr(interface, "creer_verticales", verticales)
 
+    reglages = {"active": True, "texte": "En live", "duree": 2}
+    assert client.post("/api/parametres", json=reglages).status_code == 200
     client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
     etat = _attendre(client)
 

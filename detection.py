@@ -36,8 +36,7 @@ MAX_UNHOT_GAP_FRAMES = 1
 
 # --- Constantes de placement ---
 BEFORE_RATIO = 2.0 / 3.0
-AFTER_RATIO = 1.0 / 3.0
-"""Proportions avant/après le pic : 20 s avant et 10 s après pour 30 s."""
+"""Part du clip avant le pic : 20 s avant et 10 s après pour 30 s."""
 
 _EPSILON = 1e-9
 
@@ -284,10 +283,11 @@ def compute_clip_bounds(
     peak_time: float,
     video_duration: float,
     clip_duration: float,
+    before_ratio: float = BEFORE_RATIO,
 ) -> tuple[float, float]:
     """Place un clip autour du pic sans dépasser les bornes de la vidéo.
 
-    Le pic est placé à ``BEFORE_RATIO`` de la durée du clip. Si le clip
+    Le pic est placé à ``before_ratio`` de la durée du clip. Si le clip
     dépasserait le début ou la fin de la vidéo, il est décalé vers
     l'intérieur. Si la vidéo est plus courte que le clip demandé, le clip
     couvre toute la vidéo.
@@ -296,9 +296,11 @@ def compute_clip_bounds(
         raise ValueError("la durée de la vidéo doit être strictement positive")
     if clip_duration <= 0:
         raise ValueError("la durée du clip doit être strictement positive")
+    if not 0 <= before_ratio <= 1:
+        raise ValueError("before_ratio doit être entre 0 et 1")
 
-    before = clip_duration * BEFORE_RATIO
-    after = clip_duration * AFTER_RATIO
+    before = clip_duration * before_ratio
+    after = clip_duration - before
     length = before + after
 
     if length >= video_duration - _EPSILON:
@@ -319,6 +321,8 @@ def select_clips(
     video_duration: float,
     clip_duration: float,
     max_clips: int,
+    *,
+    before_ratio: float = BEFORE_RATIO,
 ) -> list[Clip]:
     """Sélectionne au plus ``max_clips`` clips sans chevauchement.
 
@@ -333,7 +337,7 @@ def select_clips(
     candidates: list[Clip] = []
     for peak in peaks:
         start, end = compute_clip_bounds(
-            peak.time, video_duration, clip_duration
+            peak.time, video_duration, clip_duration, before_ratio
         )
         candidates.append(
             Clip(
@@ -368,6 +372,7 @@ def select_clips_per_slice(
     max_clips: int,
     *,
     slice_count: int = 5,
+    before_ratio: float = BEFORE_RATIO,
 ) -> list[Clip]:
     """Sélectionne les meilleurs pics de chaque tranche égale de la VOD.
 
@@ -404,7 +409,7 @@ def select_clips_per_slice(
         slice_index = bisect_right(inner_boundaries, peak.time)
         slice_index = min(max(slice_index, 0), slice_count - 1)
         start, end = compute_clip_bounds(
-            peak.time, video_duration, clip_duration
+            peak.time, video_duration, clip_duration, before_ratio
         )
         candidates.append(
             (
@@ -445,11 +450,16 @@ def plan_clips(
     max_clips: int = 10,
     *,
     repartir: bool = False,
+    before_ratio: float = BEFORE_RATIO,
+    min_excess_db: float = MIN_EXCESS_ABOVE_MEDIAN_DB,
 ) -> list[Clip]:
     """Enchaîne détection des pics et sélection des clips."""
-    peaks = find_peaks(times, levels)
-    if repartir:
-        return select_clips_per_slice(
-            peaks, video_duration, clip_duration, max_clips
-        )
-    return select_clips(peaks, video_duration, clip_duration, max_clips)
+    peaks = find_peaks(times, levels, min_excess_db=min_excess_db)
+    selection = select_clips_per_slice if repartir else select_clips
+    return selection(
+        peaks,
+        video_duration,
+        clip_duration,
+        max_clips,
+        before_ratio=before_ratio,
+    )

@@ -8,6 +8,8 @@ cadrage peut changer pendant le clip :
 - ``jeu-plein`` : le jeu recadré sur toute la hauteur ;
 - ``camera-seule`` : la grande caméra en carré, sur un fond flou.
 
+Un écran de fin (logo et texte sur la dernière image floutée) peut être ajouté.
+
 Le clip d'origine et la VOD ne sont jamais modifiés.
 """
 
@@ -15,7 +17,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
 import re
@@ -41,6 +43,24 @@ POLICE = Path(__file__).with_name("static") / "polices" / "Inter-ExtraBold.otf"
 POLICE_NOM = "Inter ExtraBold"
 TAILLE_TEXTE = 84
 CARACTERES_PAR_LIGNE = 18
+
+HAUTEUR_CAMERA = 608  # partie haute du cadrage « caméra + jeu »
+HAUT_JEU_LARGE, HAUT_CAMERA_SEULE = 470, 300
+# Écran de fin : taille maximale du logo, bas du logo et haut du texte.
+OUTRO_LOGO_COTE = 640
+OUTRO_LOGO_BAS = 1060
+OUTRO_TEXTE_HAUT = 1130
+
+# Titre sur fond blanc : milieu du texte, hors du visage et des boutons.
+TAILLE_TITRE = 68
+HAUTEUR_TITRE = {
+    "camera-jeu": 730,
+    "jeu-large": 330,
+    "jeu-plein": 330,
+    "camera-seule": 190,
+}
+
+DUREE_MIN = 0.05  # plus court, un passage ou un texte est ignoré
 
 # Milieu du texte, au-dessus des boutons et de la légende des applications.
 HAUTEUR_TEXTE = {
@@ -86,14 +106,23 @@ class Reglages:
     grande_camera: Zone | None = None
     centre_jeu: float = 0.5
     centre_camera: float = 0.5
+    taille_texte: int = TAILLE_TEXTE
 
 
 @dataclass(frozen=True)
 class Montage:
-    """Suite de cadrages d'une vidéo verticale."""
+    """Suite de cadrages d'une vidéo verticale, et ajouts du montage.
+
+    Tous les temps sont ceux du clip d'origine, même après une coupe.
+    """
 
     plans: tuple[Plan, ...]
     reglages: Reglages = field(default_factory=Reglages)
+    decalage_texte: int = 0  # en pixels, vers le bas si positif
+    coupes: tuple[tuple[float, float], ...] = ()  # passages retirés
+    titres: tuple[Caption, ...] = ()
+    musique: Path | None = None
+    volume_musique: float = 0.15
 
     def __post_init__(self) -> None:
         if not self.plans or self.plans[0].debut != 0:
@@ -101,6 +130,8 @@ class Montage:
         for precedent, suivant in zip(self.plans, self.plans[1:]):
             if suivant.debut <= precedent.debut:
                 raise ValueError("les changements de cadrage doivent se suivre")
+        if any(fin <= debut or debut < 0 for debut, fin in self.coupes):
+            raise ValueError("un passage retiré doit finir après son début")
         for plan in self.plans:
             if plan.cadrage not in CADRAGES:
                 raise ValueError(f"cadrage inconnu : {plan.cadrage}")
@@ -108,6 +139,49 @@ class Montage:
                 raise ValueError("position de la caméra manquante")
             if plan.cadrage == "camera-seule" and self.reglages.grande_camera is None:
                 raise ValueError("position de la grande caméra manquante")
+
+
+@dataclass(frozen=True)
+class Outro:
+    """Écran de fin ajouté après le clip : un logo, un texte ou les deux."""
+
+    logo: Path | None = None
+    texte: str = ""
+    duree: float = 2.0
+
+    def __post_init__(self) -> None:
+        if self.logo is None and not self.texte.strip():
+            raise ValueError("écran de fin sans logo ni texte")
+        if self.duree <= 0:
+            raise ValueError("durée de l'écran de fin invalide")
+
+
+def passages_gardes(
+    coupes: Sequence[tuple[float, float]], duree: float
+) -> list[tuple[float, float]]:
+    """Ce qui reste du clip, dans l'ordre, une fois les passages retirés."""
+    gardes: list[tuple[float, float]] = []
+    debut = 0.0
+    for coupe_debut, coupe_fin in sorted(coupes):
+        if coupe_debut - debut >= DUREE_MIN:
+            gardes.append((debut, min(coupe_debut, duree)))
+        debut = max(debut, coupe_fin)
+        if debut >= duree:
+            break
+    if duree - debut >= DUREE_MIN:
+        gardes.append((debut, duree))
+    return gardes
+
+
+def temps_monte(instant: float, coupes: Sequence[tuple[float, float]]) -> float:
+    """Instant de la vidéo montée qui correspond à un instant du clip."""
+    retire, vu = 0.0, 0.0
+    for debut, fin in sorted(coupes):
+        debut, fin = max(debut, vu), min(fin, instant)
+        if fin > debut:
+            retire += fin - debut
+            vu = fin
+    return instant - retire
 
 
 def _pair(valeur: float) -> int:
@@ -142,17 +216,17 @@ def _filtre_plan(nom: str, cadrage: str, reglages: Reglages) -> list[str]:
     """Filtres qui transforment ``[nom]`` en ``[noms]`` au format vertical."""
     ecran = Zone(0, 0, SOURCE_LARGEUR, SOURCE_HAUTEUR)
     if cadrage == "jeu-large":
-        return _sur_fond_flou(nom, ecran, reglages.centre_jeu, 4 / 3, 470)
+        return _sur_fond_flou(nom, ecran, reglages.centre_jeu, 4 / 3, HAUT_JEU_LARGE)
     if cadrage == "camera-seule":
         assert reglages.grande_camera is not None
         return _sur_fond_flou(
-            nom, reglages.grande_camera, reglages.centre_camera, 1.0, 300
+            nom, reglages.grande_camera, reglages.centre_camera, 1.0, HAUT_CAMERA_SEULE
         )
     if cadrage == "jeu-plein":
         image = _decouper(ecran, LARGEUR / HAUTEUR, reglages.centre_jeu)
         return [f"[{nom}]{image},scale={LARGEUR}:{HAUTEUR}:flags=lanczos[{nom}s]"]
     assert reglages.camera is not None
-    haut = 608
+    haut = HAUTEUR_CAMERA
     camera = _decouper(reglages.camera, LARGEUR / haut, 0.5)
     jeu = _decouper(ecran, LARGEUR / (HAUTEUR - haut), reglages.centre_jeu)
     return [
@@ -163,46 +237,172 @@ def _filtre_plan(nom: str, cadrage: str, reglages: Reglages) -> list[str]:
     ]
 
 
-def construire_filtre(montage: Montage, sous_titres: str | None = None) -> str:
-    """Graphe FFmpeg complet, de ``[0:v]`` à ``[sortie]``."""
+def _filtre_outro(outro: Outro, instant: float, texte: str) -> list[str]:
+    """Ajoute l'écran de fin après ``[clip]``, à partir de ``instant``."""
+    fin = instant + outro.duree
+    fond = "[finf]" if outro.logo else "[fins]"
+    filtres = [
+        # La dernière image est prolongée, puis floutée et assombrie.
+        f"[clip]tpad=stop_mode=clone:stop_duration={outro.duree + 1:.3f},"
+        "split[debute][fine]",
+        f"[debute]trim=end={instant:.3f},setpts=PTS-STARTPTS[debut]",
+        f"[fine]trim=start={instant:.3f}:end={fin:.3f},setpts=PTS-STARTPTS,"
+        f"scale=270:480,gblur=sigma=14,scale={LARGEUR}:{HAUTEUR},"
+        f"lutyuv=y=val*0.6,setsar=1{fond}",
+    ]
+    if outro.logo:
+        cote = OUTRO_LOGO_COTE
+        # Avec un texte, le bas du logo reste juste au-dessus de lui.
+        y = f"{OUTRO_LOGO_BAS}-h" if outro.texte else "(H-h)/2"
+        filtres += [
+            f"[1:v]format=rgba,scale={cote}:{cote}"
+            ":force_original_aspect_ratio=decrease:flags=lanczos,"
+            "fade=in:st=0:d=0.25:alpha=1[logo]",
+            f"[finf][logo]overlay=(W-w)/2:{y},setsar=1[fins]",
+        ]
+    filtres.append(
+        f"[debut][fins]concat=n=2:v=1:a=0,{texte},format=yuv420p[sortie]"
+    )
+    return filtres
+
+
+def _plans_gardes(
+    montage: Montage, duree: float
+) -> list[tuple[float, float | None, str]]:
+    """Morceaux (début, fin, cadrage) à garder ; fin ``None`` : jusqu'au bout."""
     plans = montage.plans
+    fins = [plan.debut for plan in plans[1:]]
+    if not montage.coupes:
+        return [
+            (plan.debut, fin, plan.cadrage) for plan, fin in zip(plans, [*fins, None])
+        ]
+    morceaux: list[tuple[float, float | None, str]] = []
+    for plan, fin_plan in zip(plans, [*fins, duree]):
+        for debut, fin in passages_gardes(montage.coupes, duree):
+            debut, fin = max(debut, plan.debut), min(fin, fin_plan)
+            if fin - debut >= DUREE_MIN:
+                morceaux.append((debut, fin, plan.cadrage))
+    if not morceaux:
+        raise ValueError("tout le clip est retiré")
+    return morceaux
+
+
+def construire_son(
+    montage: Montage, outro: Outro | None, duree: float, *, avec_son: bool
+) -> list[str]:
+    """Filtres du son jusqu'à ``[son]`` ; liste vide s'il ne change pas.
+
+    La musique, s'il y en a une, est la dernière entrée de la commande.
+    """
+    if not (montage.musique or (avec_son and (montage.coupes or outro))):
+        return []
+    fin_clip = temps_monte(duree, montage.coupes)
+    fin = fin_clip + (outro.duree if outro else 0)
+    format_son = "aformat=sample_rates=48000:channel_layouts=stereo"
+    filtres: list[str] = []
+    if avec_son:
+        gardes = passages_gardes(montage.coupes, duree)
+        nombre = len(gardes)
+        filtres.append(
+            f"[0:a:0]{format_son},asplit={nombre}"
+            + "".join(f"[a{index}e]" for index in range(nombre))
+        )
+        filtres += [
+            f"[a{index}e]atrim=start={debut:.3f}:end={fin_garde:.3f},"
+            f"asetpts=PTS-STARTPTS[a{index}]"
+            for index, (debut, fin_garde) in enumerate(gardes)
+        ]
+        voix = "".join(f"[a{index}]" for index in range(nombre))
+        voix += f"concat=n={nombre}:v=0:a=1"
+        if outro:
+            # Le son s'éteint à la fin du clip, puis l'écran de fin est muet.
+            fondu = min(0.3, fin_clip)
+            voix += f",afade=t=out:st={fin_clip - fondu:.3f}:d={fondu:.3f}"
+        voix += f",apad,atrim=end={fin:.3f}"
+        filtres.append(f"{voix}[{'voix' if montage.musique else 'son'}]")
+    if montage.musique:
+        entree = 2 if outro and outro.logo else 1
+        fondu = min(0.8, fin)
+        filtres.append(
+            f"[{entree}:a:0]{format_son},atrim=end={fin:.3f},"
+            f"volume={montage.volume_musique:.3f},"
+            f"afade=t=out:st={fin - fondu:.3f}:d={fondu:.3f}"
+            f"[{'fondsonore' if avec_son else 'son'}]"
+        )
+        if avec_son:
+            filtres.append(
+                "[voix][fondsonore]amix=inputs=2:duration=first:normalize=0,"
+                "alimiter=limit=0.97:level=0[son]"
+            )
+    return filtres
+
+
+def construire_filtre(
+    montage: Montage,
+    sous_titres: str | None = None,
+    outro: Outro | None = None,
+    duree: float = 0.0,
+) -> str:
+    """Graphe FFmpeg des images, de ``[0:v]`` à ``[sortie]``.
+
+    ``duree`` est celle du clip ; elle sert aux coupes et à l'écran de fin.
+    """
+    plans = _plans_gardes(montage, duree)
     noms = [f"p{index}" for index in range(len(plans))]
     filtres = [
         f"[0:v]setsar=1,split={len(plans)}" + "".join(f"[{nom}e]" for nom in noms)
     ]
-    for index, (nom, plan) in enumerate(zip(noms, plans)):
-        bornes = f"start={plan.debut:.3f}"
-        if index + 1 < len(plans):
-            bornes += f":end={plans[index + 1].debut:.3f}"
+    for nom, (debut, fin, cadrage) in zip(noms, plans):
+        bornes = f"start={debut:.3f}"
+        if fin is not None:
+            bornes += f":end={fin:.3f}"
         filtres.append(f"[{nom}e]trim={bornes},setpts=PTS-STARTPTS[{nom}]")
-        filtres.extend(_filtre_plan(nom, plan.cadrage, montage.reglages))
+        filtres.extend(_filtre_plan(nom, cadrage, montage.reglages))
         # Les recadrages arrondis changent la forme des pixels ; concat la veut égale.
         filtres.append(f"[{nom}s]setsar=1[{nom}v]")
     entrees = "".join(f"[{nom}v]" for nom in noms)
     texte = f"ass={sous_titres}:fontsdir=." if sous_titres else "null"
-    filtres.append(
-        f"{entrees}concat=n={len(plans)}:v=1:a=0,{texte},"
-        "format=yuv420p[sortie]"
-    )
+    assemblage = f"{entrees}concat=n={len(plans)}:v=1:a=0"
+    if outro:
+        filtres.append(f"{assemblage}[clip]")
+        filtres.extend(
+            _filtre_outro(outro, temps_monte(duree, montage.coupes), texte)
+        )
+    else:
+        filtres.append(f"{assemblage},{texte},format=yuv420p[sortie]")
     return ";".join(filtres)
 
 
-def lignes_courtes(texte: str) -> list[list[str]]:
-    """Découpe un texte en écrans de deux lignes courtes au plus."""
+def caracteres_par_ligne(taille: int) -> int:
+    """Longueur de ligne qui garde la même largeur à l'écran."""
+    return CARACTERES_PAR_LIGNE * TAILLE_TEXTE // taille
+
+
+def _lignes(texte: str, maximum: int = CARACTERES_PAR_LIGNE) -> list[str]:
     lignes: list[str] = []
     for mot in texte.split():
-        if lignes and len(lignes[-1]) + 1 + len(mot) <= CARACTERES_PAR_LIGNE:
+        if lignes and len(lignes[-1]) + 1 + len(mot) <= maximum:
             lignes[-1] += f" {mot}"
         else:
             lignes.append(mot)
+    return lignes
+
+
+def lignes_courtes(
+    texte: str, maximum: int = CARACTERES_PAR_LIGNE
+) -> list[list[str]]:
+    """Découpe un texte en écrans de deux lignes courtes au plus."""
+    lignes = _lignes(texte, maximum)
     return [lignes[index : index + 2] for index in range(0, len(lignes), 2)]
 
 
-def decouper_captions(captions: Sequence[Caption]) -> list[Caption]:
+def decouper_captions(
+    captions: Sequence[Caption], maximum: int = CARACTERES_PAR_LIGNE
+) -> list[Caption]:
     """Répartit chaque sous-titre en écrans courts, selon leur longueur."""
     resultat: list[Caption] = []
     for caption in captions:
-        ecrans = lignes_courtes(caption.text)
+        ecrans = lignes_courtes(caption.text, maximum)
         total = sum(len("".join(ecran)) for ecran in ecrans)
         debut, lues = caption.start, 0
         for ecran in ecrans:
@@ -226,8 +426,33 @@ def _texte_ass(texte: str) -> str:
     return propre.replace("\n", r"\N")
 
 
-def construire_ass(captions: Sequence[Caption], plans: Sequence[Plan]) -> str:
-    """Sous-titres ASS placés selon le cadrage affiché au même moment."""
+def _evenement_outro(outro: Outro, instant: float) -> str:
+    lignes = _lignes(outro.texte)
+    # Un mot très long (pseudo, adresse) est écrit plus petit pour tenir.
+    longueur = max(CARACTERES_PAR_LIGNE, *(len(ligne) for ligne in lignes))
+    taille = TAILLE_TEXTE * CARACTERES_PAR_LIGNE // longueur
+    ancrage, y = (8, OUTRO_TEXTE_HAUT) if outro.logo else (5, HAUTEUR // 2)
+    style = rf"{{\an{ancrage}\pos({LARGEUR // 2},{y})\fs{taille}\fad(250,0)}}"
+    return (
+        f"Dialogue: 0,{_temps_ass(instant)},{_temps_ass(instant + outro.duree)},"
+        f"Fin,{style}" + _texte_ass("\n".join(lignes))
+    )
+
+
+def construire_ass(
+    captions: Sequence[Caption],
+    plans: Sequence[Plan],
+    outro: Outro | None = None,
+    duree: float = 0.0,
+    *,
+    montage: Montage | None = None,
+) -> str:
+    """Textes ASS placés selon le cadrage affiché au même moment.
+
+    ``montage`` ajoute les titres et règle la taille, la position et les coupes.
+    """
+    montage = montage or Montage((Plan(0, "jeu-large"),))
+    taille = montage.reglages.taille_texte
     entete = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {LARGEUR}
@@ -238,24 +463,41 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, \
 Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Texte,{POLICE_NOM},{TAILLE_TEXTE},&H00FFFFFF,&H00000000,&H00000000,\
+Style: Texte,{POLICE_NOM},{taille},&H00FFFFFF,&H00000000,&H00000000,\
+0,0,1,7,0,5,120,120,0,1
+Style: Titre,{POLICE_NOM},{TAILLE_TITRE},&H00000000,&H00FFFFFF,&H00FFFFFF,\
+0,0,3,16,0,5,120,120,0,1
+Style: Fin,{POLICE_NOM},{TAILLE_TEXTE},&H00FFFFFF,&H00000000,&H00000000,\
 0,0,1,7,0,5,120,120,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Text
 """
+    textes = [
+        ("Texte", HAUTEUR_TEXTE, montage.decalage_texte, caption)
+        for caption in decouper_captions(captions, caracteres_par_ligne(taille))
+    ] + [
+        ("Titre", HAUTEUR_TITRE, 0, replace(titre, text="\n".join(_lignes(titre.text))))
+        for titre in montage.titres
+    ]
     lignes: list[str] = []
-    for caption in decouper_captions(captions):
+    for style, hauteurs, decalage, caption in textes:
+        # Aucun texte ne déborde sur l'écran de fin.
+        limite = min(caption.end, duree) if outro else caption.end
         for index, plan in enumerate(plans):
-            suite = plans[index + 1].debut if index + 1 < len(plans) else caption.end
-            debut, fin = max(caption.start, plan.debut), min(caption.end, suite)
-            if fin - debut < 0.05:
+            suite = plans[index + 1].debut if index + 1 < len(plans) else limite
+            debut = temps_monte(max(caption.start, plan.debut), montage.coupes)
+            fin = temps_monte(min(limite, suite), montage.coupes)
+            if fin - debut < DUREE_MIN:
                 continue
-            position = rf"{{\pos({LARGEUR // 2},{HAUTEUR_TEXTE[plan.cadrage]})}}"
+            hauteur = hauteurs[plan.cadrage] + decalage
+            position = rf"{{\pos({LARGEUR // 2},{hauteur})}}"
             lignes.append(
-                f"Dialogue: 0,{_temps_ass(debut)},{_temps_ass(fin)},Texte,"
+                f"Dialogue: 0,{_temps_ass(debut)},{_temps_ass(fin)},{style},"
                 f"{position}{_texte_ass(caption.text)}"
             )
+    if outro and outro.texte:
+        lignes.append(_evenement_outro(outro, temps_monte(duree, montage.coupes)))
     return entete + "\n".join(lignes) + "\n"
 
 
@@ -287,6 +529,7 @@ def creer_vertical(
     montage: Montage,
     captions: Sequence[Caption] = (),
     *,
+    outro: Outro | None = None,
     encodeur: str | None = None,
     tools: FFmpegTools | None = None,
 ) -> Path:
@@ -299,32 +542,53 @@ def creer_vertical(
     if montage.plans[-1].debut >= media.duration:
         raise MediaError("Un changement de cadrage est placé après la fin du clip.")
     encodeur = encodeur or choose_video_encoder(tools).name
-    if captions and not POLICE.is_file():
+    if montage.musique and not montage.musique.is_file():
+        raise MediaError(f"Musique introuvable : {montage.musique.name}")
+    if outro and outro.logo and not outro.logo.is_file():
+        raise MediaError(f"Logo de l'écran de fin introuvable : {outro.logo}")
+    avec_texte = bool(captions or montage.titres or (outro and outro.texte))
+    if avec_texte and not POLICE.is_file():
         raise MediaError(f"Police des sous-titres introuvable : {POLICE}")
 
     provisoire = sortie.with_name(f"{sortie.stem}.en-cours{sortie.suffix}")
     with tempfile.TemporaryDirectory(prefix="clips_vertical_") as dossier:
         # FFmpeg tourne dans ce dossier : aucun chemin Windows à échapper.
         fichier_ass = None
-        if captions:
+        if avec_texte:
             fichier_ass = "texte.ass"
             Path(dossier, fichier_ass).write_text(
-                construire_ass(captions, montage.plans), encoding="utf-8"
+                construire_ass(
+                    captions, montage.plans, outro, media.duration, montage=montage
+                ),
+                encoding="utf-8",
             )
             shutil.copyfile(POLICE, Path(dossier, POLICE.name))
         commande = [
             tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
             "-i", str(source),
-            "-filter_complex", construire_filtre(montage, fichier_ass),
-            "-map", "[sortie]", "-map", "0:a:0?",
-            "-c:v", encodeur,
         ]  # fmt: skip
+        if outro and outro.logo:
+            commande += ["-loop", "1", "-framerate", "30", "-t", f"{outro.duree:.3f}"]
+            commande += ["-i", str(outro.logo.resolve())]
+        if montage.musique:
+            commande += ["-stream_loop", "-1", "-i", str(montage.musique.resolve())]
+        filtre = construire_filtre(montage, fichier_ass, outro, media.duration)
+        son = construire_son(
+            montage, outro, media.duration, avec_son=bool(media.audio_streams)
+        )
+        commande += ["-filter_complex", ";".join([filtre, *son])]
+        commande += ["-map", "[sortie]", "-map", "[son]" if son else "0:a:0?"]
+        commande += ["-c:v", encodeur]
         if encodeur == "h264_amf":
             commande += ["-b:v", "10M", "-maxrate", "14M", "-bufsize", "20M"]
             commande += ["-quality", "quality"]
         else:
             commande += ["-preset", "medium", "-crf", "20"]
-        commande += ["-c:a", "copy", "-movflags", "+faststart", str(provisoire)]
+        if son:
+            commande += ["-c:a", "aac", "-b:a", "192k"]
+        else:
+            commande += ["-c:a", "copy"]
+        commande += ["-movflags", "+faststart", str(provisoire)]
         try:
             resultat = subprocess.run(
                 commande,

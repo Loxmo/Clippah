@@ -225,11 +225,17 @@ def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None
     assert ".sous-titres" in css_text
 
 
-def test_menu_commun_sur_les_trois_pages(arbre: dict[str, Path]) -> None:
+def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
     client = _client(arbre)
     dossier_templates = Path(interface.__file__).with_name("templates")
 
-    for nom in ("interface.html", "nouvelle_vod.html", "stockage.html"):
+    for nom in (
+        "interface.html",
+        "nouvelle_vod.html",
+        "stockage.html",
+        "parametres.html",
+        "export.html",
+    ):
         source = (dossier_templates / nom).read_text(encoding="utf-8")
         assert '{% include "_menu.html" %}' in source
         assert 'class="entete"' not in source
@@ -239,6 +245,8 @@ def test_menu_commun_sur_les_trois_pages(arbre: dict[str, Path]) -> None:
         ("/", "tri"),
         ("/nouvelle-vod", "nouvelle_vod"),
         ("/stockage", "stockage"),
+        ("/parametres", "parametres"),
+        ("/export", "export"),
     ):
         html = client.get(url).get_data(as_text=True)
         assert html.count('<nav class="menu-principal"') == 1
@@ -246,6 +254,8 @@ def test_menu_commun_sur_les_trois_pages(arbre: dict[str, Path]) -> None:
             ("Tri", 'href="/"'),
             ("Nouvelle VOD", 'href="/nouvelle-vod"'),
             ("Stockage", 'href="/stockage"'),
+            ("Paramètres", 'href="/parametres"'),
+            ("Export", 'href="/export"'),
         ):
             assert libelle in html
             assert lien in html
@@ -293,6 +303,8 @@ def test_nom_defini_a_un_seul_endroit(
         ("/", "Tri"),
         ("/nouvelle-vod", "Nouvelle VOD"),
         ("/stockage", "Stockage"),
+        ("/parametres", "Paramètres"),
+        ("/export", "Export"),
     ):
         html = client.get(url).get_data(as_text=True)
         assert f"<title>{page} · Autre nom</title>" in html
@@ -313,11 +325,15 @@ def test_mode_sombre_et_polices_locales(arbre: dict[str, Path]) -> None:
     css = client.get("/static/interface.css").get_data(as_text=True)
     assert '[data-theme="sombre"] .clippah' in css
     polices = re.findall(r'url\("([^"]+)"\)', css)
-    assert polices == ["polices/inter.woff2", "polices/sora.woff2"]
+    assert polices == [
+        "polices/inter.woff2",
+        "polices/sora.woff2",
+        "polices/Inter-ExtraBold.otf",
+    ]
     for police in polices:
         reponse = client.get(f"/static/{police}")
         assert reponse.status_code == 200
-        assert reponse.data[:4] == b"wOF2"
+        assert reponse.data[:4] in (b"wOF2", b"OTTO")
 
 
 def test_tri_progression_et_etats_visibles_sans_couleur(

@@ -17,6 +17,8 @@ import re
 import sys
 
 from detection import (
+    BEFORE_RATIO,
+    MIN_EXCESS_ABOVE_MEDIAN_DB,
     Clip,
     find_peaks,
     plan_clips,
@@ -47,6 +49,16 @@ def _positive_float(text: str) -> float:
         ) from exc
     if not value > 0:
         raise argparse.ArgumentTypeError("la valeur doit etre strictement positive")
+    return value
+
+
+def _ratio(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1.0
+    if not 0 <= value <= 1:
+        raise argparse.ArgumentTypeError(f"nombre entre 0 et 1 attendu : {text!r}")
     return value
 
 
@@ -192,6 +204,26 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--avant",
+        type=_ratio,
+        default=BEFORE_RATIO,
+        metavar="0-1",
+        help=(
+            "part du clip placee avant le moment fort (2/3 par defaut : "
+            "20 s avant et 10 s apres pour un clip de 30 s)"
+        ),
+    )
+    parser.add_argument(
+        "--ecart-min",
+        type=_positive_float,
+        default=MIN_EXCESS_ABOVE_MEDIAN_DB,
+        metavar="DB",
+        help=(
+            "ecart minimal entre un moment fort et le volume habituel autour, "
+            "en dB (6 par defaut ; plus petit = plus de moments retenus)"
+        ),
+    )
+    parser.add_argument(
         "--debut",
         type=_mmss,
         default=0.0,
@@ -261,6 +293,8 @@ def run(
     filtrer_souffle: bool = True,
     debut: float = 0.0,
     fin: float | None = None,
+    avant: float = BEFORE_RATIO,
+    ecart_min: float = MIN_EXCESS_ABOVE_MEDIAN_DB,
 ) -> list[Path]:
     """Execute le pipeline complet et renvoie les clips crees."""
     tools = find_ffmpeg_tools()
@@ -302,7 +336,9 @@ def run(
     print(f"Fenetres analysees : {len(curve)} ({curve.window_seconds:.1f} s)")
 
     if filtrer_souffle:
-        peaks = find_peaks(curve.times, curve.levels)
+        peaks = find_peaks(
+            curve.times, curve.levels, min_excess_db=ecart_min
+        )
         audio = decode_analysis_audio(
             media.path,
             piste_audio,
@@ -321,6 +357,7 @@ def run(
                 video_duration=window_duration,
                 clip_duration=duree,
                 max_clips=nombre,
+                before_ratio=avant,
             )
         else:
             clips = select_clips(
@@ -328,6 +365,7 @@ def run(
                 video_duration=window_duration,
                 clip_duration=duree,
                 max_clips=nombre,
+                before_ratio=avant,
             )
     else:
         clips = plan_clips(
@@ -337,6 +375,8 @@ def run(
             clip_duration=duree,
             max_clips=nombre,
             repartir=repartir,
+            before_ratio=avant,
+            min_excess_db=ecart_min,
         )
     clips = decaler_clips(clips, window_start)
     output_dir = Path(sortie)
@@ -392,6 +432,8 @@ def main(argv: list[str] | None = None) -> int:
             filtrer_souffle=args.filtrer_souffle,
             debut=args.debut,
             fin=args.fin,
+            avant=args.avant,
+            ecart_min=args.ecart_min,
         )
     except MediaError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)

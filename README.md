@@ -284,8 +284,8 @@ Après la transcription, **Nouvelle VOD** crée pour chaque clip
 - **caméra + jeu** si la petite caméra est à l'écran ;
 - **jeu large** dans les autres cas.
 
-Les positions des caméras et du fond rouge sont en haut de `montage_auto.py`, à
-changer si les scènes du stream changent. Les seuils ont été réglés sur trois
+Les positions des caméras se changent dans l'onglet **Paramètres**. Celle du fond
+rouge est en haut de `montage_auto.py`, à changer si la scène du stream change. Les seuils ont été réglés sur trois
 VOD seulement.
 
 ```powershell
@@ -295,6 +295,29 @@ VOD seulement.
 # Un seul clip, avec un cadrage choisi à la main
 .\.venv\Scripts\python.exe vertical.py clips\vod1\clip_01\clip_01.mp4 --cadrage jeu-large
 ```
+
+### Onglet Paramètres
+
+- **Découpe des VOD** : durée des clips, place du moment fort dans le clip,
+  sensibilité, nombre de clips proposé, répartition et filtre des souffles. Ces
+  choix deviennent les options `--duree`, `--avant` et `--ecart-min` de
+  `clips.py` quand une VOD est lancée depuis **Nouvelle VOD**.
+- **Vidéos verticales** : taille et position des sous-titres, zones des caméras.
+- **Écran de fin** : voir ci-dessous.
+
+Les musiques ajoutées dans **Export** sont rangées dans `parametres/musiques/`.
+
+### Écran de fin (logo et texte)
+
+L'onglet **Paramètres** permet d'ajouter un écran de fin aux vidéos verticales :
+un logo (PNG, JPG ou WebP), un texte de 60 caractères au plus, ou les deux,
+pendant 1 à 3 secondes. Le fond est la dernière image du clip, floutée, et le
+son s'éteint à la fin du clip. L'écran de fin est désactivé au départ.
+
+Les réglages s'appliquent aux prochaines vidéos, aussi avec `montage_auto.py`.
+Ils sont enregistrés dans `parametres/`, à côté de `choix.csv`, et ignorés par
+Git. Pour les appliquer à des clips existants, relance `montage_auto.py` sur
+leur dossier : il remplace leurs vidéos verticales.
 
 ## Interface web locale (tri des clips)
 
@@ -317,8 +340,15 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   être rangé dans `clips/<vod>/<mode>/clip_XX/clip_XX.mp4` ou
   `clips/<dossier>/clip_XX/clip_XX.mp4`, avec son `clip_XX.srt` dans le même
   dossier. Un dossier qui contient un `echec.json` n'apparaît pas dans le tri.
-- Une barre latérale commune aux trois pages (**Tri**, **Nouvelle VOD**,
-  **Stockage**) met en évidence la page actuelle et signale une analyse en
+- La page **Export** montre les vidéos verticales des clips gardés. On peut y
+  changer les cadrages et leur moment, recentrer l'image, corriger, déplacer,
+  ajouter ou retirer un sous-titre, raccourcir le clip, retirer un passage,
+  ajouter un titre ou une musique de fond, puis refaire la vidéo. L'aperçu est dessiné
+  dans le navigateur avec les mêmes mesures que FFmpeg. Les corrections sont
+  enregistrées toutes seules dans `clip_XX.montage.json` ; le clip et son SRT
+  ne sont pas modifiés. Une seule vidéo est créée à la fois.
+- Une barre latérale commune aux pages (**Tri**, **Export**, **Nouvelle VOD**,
+  **Stockage**, **Paramètres**) met en évidence la page actuelle et signale une analyse en
   cours. Le nom affiché vient de `NOM_APPLICATION` dans `interface.py`.
 - **Mode sombre / Mode clair** : suit le réglage de Windows au
   départ, puis le choix fait avec le bouton est mémorisé dans le navigateur.

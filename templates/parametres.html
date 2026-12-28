@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paramètres · {{ nom_application }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='parametres.js') }}" defer></script>
+</head>
+<body class="clippah">
+  {% set page_active = "parametres" %}
+  {% include "_menu.html" %}
+
+  <main
+    class="contenu parametres"
+    id="parametres"
+    data-parametres-url="{{ url_for('api_parametres') }}"
+    data-logo-url="{{ url_for('api_parametres_logo') }}"
+    data-clips-url="{{ url_for('api_clips') }}"
+    data-retirer-url="{{ url_for('api_parametres_logo_retirer') }}"
+    data-defauts='{{ defauts|tojson }}'
+  >
+    <div class="page-entete">
+      <div>
+        <h1 class="page-titre">Paramètres</h1>
+        <p class="page-sous-titre">Ces choix servent à chaque VOD que tu lances ensuite.</p>
+      </div>
+    </div>
+
+    <section class="panneau" aria-label="Découpe des VOD">
+      <h2>Découpe des VOD</h2>
+      <form id="formulaire-decoupe" class="formulaire-reglages" novalidate>
+        <div class="curseurs">
+          <label class="curseur" for="decoupe-duree">
+            <span>Durée d'un clip : <output id="sortie-duree"></output></span>
+            <input id="decoupe-duree" type="range" min="10" max="90" step="5">
+          </label>
+          <label class="curseur" for="decoupe-avant">
+            <span>Moment fort : <output id="sortie-avant"></output></span>
+            <input id="decoupe-avant" type="range" min="20" max="90" step="1">
+          </label>
+          <label class="curseur" for="decoupe-sensibilite">
+            <span>Sensibilité : <output id="sortie-sensibilite"></output></span>
+            <input id="decoupe-sensibilite" type="range" min="3" max="12" step="1">
+          </label>
+          <div class="champ">
+            <label for="decoupe-nombre">Nombre de clips proposé</label>
+            <input id="decoupe-nombre" type="number" min="1" max="50" step="1">
+          </div>
+        </div>
+        <label class="option" for="decoupe-repartir">
+          <input id="decoupe-repartir" type="checkbox">
+          Répartir les clips sur toute la VOD
+        </label>
+        <label class="option" for="decoupe-souffle">
+          <input id="decoupe-souffle" type="checkbox">
+          Écarter les souffles dans le micro
+        </label>
+        <p class="aide">
+          Un moment fort est un pic de volume par rapport au son des minutes
+          autour. Plus la sensibilité est haute, plus de moments sont retenus,
+          mais certains seront moins forts.
+        </p>
+        <div class="actions">
+          <button class="bouton action" type="submit">Enregistrer</button>
+          <button id="btn-decoupe-defaut" class="bouton secondaire" type="button">Remettre les valeurs de départ</button>
+        </div>
+        <p id="message-decoupe" class="message" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="panneau" aria-label="Vidéos verticales">
+      <h2>Vidéos verticales</h2>
+      <form id="formulaire-video" class="formulaire-reglages" novalidate>
+        <div class="curseurs">
+          <label class="curseur" for="video-taille">
+            <span>Taille des sous-titres : <output id="sortie-taille"></output></span>
+            <input id="video-taille" type="range" min="60" max="110" step="2">
+          </label>
+          <label class="curseur" for="video-decalage">
+            <span>Position des sous-titres : <output id="sortie-decalage"></output></span>
+            <input id="video-decalage" type="range" min="-600" max="350" step="10">
+          </label>
+        </div>
+        <fieldset class="zones">
+          <legend>Position des caméras</legend>
+          <p class="aide">
+            À changer seulement si tu déplaces ta caméra dans ta scène. Choisis un
+            clip où elle est visible, puis dessine le rectangle à la souris.
+          </p>
+          <div class="ligne-zones">
+            <label class="option" for="zone-choix">
+              Caméra
+              <select id="zone-choix">
+                <option value="camera">Petite caméra</option>
+                <option value="grande_camera">Grande caméra</option>
+              </select>
+            </label>
+            <label class="option" for="zone-clip">
+              Clip
+              <select id="zone-clip"></select>
+            </label>
+          </div>
+          <canvas id="zone-image" width="960" height="540" aria-label="Image du clip avec la zone de la caméra"></canvas>
+          <video id="zone-video-source" preload="auto" muted playsinline hidden></video>
+          <label class="curseur" for="zone-position">
+            Moment du clip
+            <input id="zone-position" type="range" min="0" max="1" step="0.01" value="0.5">
+          </label>
+          <div id="zone-nombres" class="zone-nombres">
+            <label>Gauche <input type="number" data-rang="0" min="0" max="1820"></label>
+            <label>Haut <input type="number" data-rang="1" min="0" max="980"></label>
+            <label>Largeur <input type="number" data-rang="2" min="100" max="1920"></label>
+            <label>Hauteur <input type="number" data-rang="3" min="100" max="1080"></label>
+          </div>
+        </fieldset>
+        <div class="actions">
+          <button class="bouton action" type="submit">Enregistrer</button>
+          <button id="btn-video-defaut" class="bouton secondaire" type="button">Remettre les valeurs de départ</button>
+        </div>
+        <p id="message-video" class="message" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="panneau" aria-label="Écran de fin">
+      <h2>Écran de fin</h2>
+      <div class="reglages-outro">
+        <form id="formulaire-outro" novalidate>
+          <label class="option" for="outro-active">
+            <input id="outro-active" type="checkbox">
+            Ajouter un écran de fin aux vidéos verticales
+          </label>
+
+          <div class="champ">
+            <label for="outro-logo">Logo (PNG, JPG ou WebP, 10 Mo au plus)</label>
+            <input id="outro-logo" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            <div class="actions">
+              <button id="btn-logo" class="bouton secondaire" type="button">Choisir un logo…</button>
+              <button id="btn-retirer-logo" class="bouton secondaire" type="button" hidden>Retirer le logo</button>
+            </div>
+            <p class="aide">Un PNG à fond transparent donne le meilleur résultat.</p>
+          </div>
+
+          <div class="champ">
+            <label for="outro-texte">Texte</label>
+            <input id="outro-texte" type="text" maxlength="60" autocomplete="off" placeholder="En live sur Twitch">
+          </div>
+
+          <div class="champ">
+            <label for="outro-duree">Durée</label>
+            <select id="outro-duree">
+              <option value="1">1 seconde</option>
+              <option value="1.5">1,5 seconde</option>
+              <option value="2" selected>2 secondes</option>
+              <option value="2.5">2,5 secondes</option>
+              <option value="3">3 secondes</option>
+            </select>
+          </div>
+
+          <div class="actions">
+            <button id="btn-enregistrer" class="bouton action" type="submit">Enregistrer</button>
+          </div>
+          <p id="message-parametres" class="message" role="status" aria-live="polite"></p>
+        </form>
+
+        <figure class="apercu-outro">
+          <div id="apercu-ecran" class="apercu-ecran">
+            <img id="apercu-logo" alt="Logo choisi" hidden>
+            <p id="apercu-texte"></p>
+          </div>
+          <figcaption>Aperçu. Dans la vidéo, le fond est la dernière image du clip, floutée.</figcaption>
+        </figure>
+      </div>
+      <p class="aide">
+        Les réglages s'appliquent aux prochaines vidéos verticales. Celles déjà
+        créées ne changent pas : pour les mettre à jour, utilise « Refaire
+        toutes les vidéos » dans <a href="{{ url_for('page_export') }}">Export</a>.
+      </p>
+    </section>
+  </main>
+</body>
+</html>

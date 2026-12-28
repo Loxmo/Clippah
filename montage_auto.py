@@ -7,8 +7,8 @@ Pour chaque clip rangé, dans l'ordre :
 3. sinon, si la petite caméra est à l'écran, elle est placée au-dessus du jeu ;
 4. dans les autres cas, le cadrage large est utilisé.
 
-Les positions ci-dessous correspondent aux scènes du stream en 1920 × 1080.
-Elles sont à changer si les scènes changent.
+Les positions des caméras viennent de l'onglet Paramètres. Celle du fond rouge
+est ci-dessous, à changer si la scène du stream change.
 """
 
 from __future__ import annotations
@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable
 import csv
+from dataclasses import replace
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -29,14 +31,20 @@ from media import (
     find_ffmpeg_tools,
     probe_media,
 )
-from vertical import Montage, Plan, Reglages, Zone, creer_vertical, lire_srt
-
-REGLAGES = Reglages(
-    camera=Zone(32, 470, 352, 198),
-    grande_camera=Zone(0, 297, 1148, 630),
-    centre_jeu=0.5,
-    centre_camera=0.25,
+import montage_fichier
+from parametres import DEFAUTS, Parametres, reglages_video
+from vertical import (
+    SOURCE_HAUTEUR,
+    SOURCE_LARGEUR,
+    Montage,
+    Plan,
+    Reglages,
+    Zone,
+    creer_vertical,
+    lire_srt,
 )
+
+REGLAGES = reglages_video(DEFAUTS["video"])
 # Partie du fond rouge visible seulement dans la scène « grande caméra ».
 FOND_ROUGE = Zone(152, 152, 268, 116)
 
@@ -179,7 +187,8 @@ def choisir_montage(
     if jeu.any() and part_herbe(apercus[jeu]) < SEUIL_HERBE and reglages.camera:
         zone = reglages.camera
         gauche, haut = max(0, zone.x - 32), max(0, zone.y - 40)
-        largeur, hauteur = zone.largeur + 72, zone.hauteur + 60
+        largeur = min(zone.largeur + 72, SOURCE_LARGEUR - gauche)
+        hauteur = min(zone.hauteur + 60, SOURCE_HAUTEUR - haut)
         gris = _lire_images(
             video,
             f"fps=1,crop={largeur}:{hauteur}:{gauche}:{haut}",
@@ -205,15 +214,64 @@ def _clips_ranges(dossier: Path) -> list[Path]:
     return [dossier / Path(nom).stem / nom for nom in noms]
 
 
+def creer_verticale(
+    clip: Path,
+    parametres: Parametres,
+    *,
+    encodeur: str | None = None,
+    tools: FFmpegTools | None = None,
+) -> Path:
+    """Crée la vidéo verticale d'un clip, avec ses corrections s'il y en a."""
+    tools = tools or find_ffmpeg_tools()
+    enregistre = montage_fichier.lire(clip, parametres)
+    if enregistre is None or not enregistre.corrige:
+        proposition = proposer(clip, parametres, tools=tools)
+        # L'analyse prend quelques secondes : une correction a pu arriver.
+        enregistre = montage_fichier.lire(clip, parametres)
+        if enregistre is None or not enregistre.corrige:
+            montage_fichier.ecrire(clip, proposition)
+            enregistre = montage_fichier.lire(clip, parametres)
+        assert enregistre is not None
+    sortie = creer_vertical(
+        clip,
+        montage_fichier.chemin_vertical(clip),
+        enregistre.montage,
+        enregistre.captions,
+        outro=parametres.outro(),
+        encodeur=encodeur,
+        tools=tools,
+    )
+    # La vidéo porte la date du montage utilisé : une correction faite pendant
+    # l'encodage reste ainsi visible comme « à refaire ».
+    os.utime(sortie, ns=(enregistre.date_ns, enregistre.date_ns))
+    return sortie
+
+
+def proposer(
+    clip: Path, parametres: Parametres, *, tools: FFmpegTools | None = None
+) -> montage_fichier.MontageClip:
+    """Montage automatique d'un clip : cadrages trouvés et sous-titres du SRT."""
+    srt = clip.with_suffix(".srt")
+    montage = choisir_montage(clip, reglages=parametres.reglages(), tools=tools)
+    decalage = parametres.lire()["video"]["decalage_texte"]
+    return montage_fichier.MontageClip(
+        replace(montage, decalage_texte=decalage),
+        tuple(lire_srt(srt)) if srt.is_file() else (),
+    )
+
+
 def creer_verticales(
     dossier: str | Path,
     progression: Callable[[int, int], None] | None = None,
+    parametres: Parametres | None = None,
 ) -> int:
     """Crée ``clip_XX_vertical.mp4`` pour chaque clip ; renvoie leur nombre.
 
     Un clip en échec n'empêche pas les suivants : les erreurs sont réunies et
-    signalées à la fin. Une vidéo verticale existante est remplacée.
+    signalées à la fin. Une vidéo verticale existante est remplacée ; les
+    corrections faites dans la page Export sont conservées.
     """
+    parametres = parametres or Parametres()
     clips = _clips_ranges(Path(dossier))
     if not clips:
         return 0
@@ -224,15 +282,7 @@ def creer_verticales(
         if progression:
             progression(index, len(clips))
         try:
-            srt = clip.with_suffix(".srt")
-            creer_vertical(
-                clip,
-                clip.with_name(f"{clip.stem}_vertical.mp4"),
-                choisir_montage(clip, tools=tools),
-                lire_srt(srt) if srt.is_file() else [],
-                encodeur=encodeur,
-                tools=tools,
-            )
+            creer_verticale(clip, parametres, encodeur=encodeur, tools=tools)
         except (MediaError, OSError, ValueError) as exc:
             echecs.append(f"{clip.stem} : {exc}")
     if echecs:
@@ -250,7 +300,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         nombre = creer_verticales(
-            args.dossier, lambda index, total: print(f"Clip {index}/{total}...")
+            args.dossier,
+            lambda index, total: print(f"Clip {index}/{total}..."),
         )
     except MediaError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)

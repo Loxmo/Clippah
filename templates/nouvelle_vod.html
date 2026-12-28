@@ -59,12 +59,12 @@
           </div>
           <div class="champ">
             <label for="nombre">Nombre de clips</label>
-            <input id="nombre" name="nombre" type="number" min="1" step="1" value="10">
+            <input id="nombre" name="nombre" type="number" min="1" step="1" value="{{ decoupe.nombre }}">
           </div>
         </div>
 
         <label class="option" for="repartir">
-          <input id="repartir" type="checkbox">
+          <input id="repartir" type="checkbox"{% if decoupe.repartir %} checked{% endif %}>
           Répartir sur 5 tranches égales
         </label>
 
@@ -75,6 +75,11 @@
         </div>
       </form>
 
+      <p class="aide">
+        Chaque clip dure {{ "%g"|format(decoupe.duree) }} secondes. Tu peux changer
+        la durée et la sensibilité dans
+        <a href="{{ url_for('page_parametres') }}">Paramètres</a>.
+      </p>
       <p class="aide">
         La VOD n'est ni copiée ni modifiée. Chaque lancement crée un nouveau
         dossier sous <code>clips/</code>, puis transcrit chaque clip en

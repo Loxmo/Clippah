@@ -18,6 +18,7 @@ import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import math
 import os
@@ -35,6 +36,9 @@ from urllib.parse import urlsplit
 from flask import Flask, abort, jsonify, render_template, request, send_file, url_for
 
 from detection import BEFORE_RATIO
+import export
+from media import MediaError
+from parametres import DEFAUTS, TAILLE_LOGO_MAX, TAILLE_MUSIQUE_MAX, Parametres
 import transcription
 
 # Nom affiché dans les titres, le menu et le README (seul endroit à modifier
@@ -47,6 +51,9 @@ CHOIX_AUTORISES = ("garder", "jeter")
 CHAMPS_CHOIX = ("vod", "debut", "fin", "choix", "horodatage")
 SOURCE_FILENAME = "source.json"
 ECHEC_FILENAME = "echec.json"
+MESSAGE_ANALYSE_EN_COURS = (
+    "Une analyse de VOD est en cours. Réessaie quand elle est terminée."
+)
 
 _TIMECODE_RE = re.compile(
     r"(\d+):(\d{2}):(\d{2})[,.](\d+)\s*-->\s*"
@@ -334,8 +341,10 @@ class GenerationManager:
         script: str | Path | None = None,
         python: str | None = None,
         popen: Any = None,
+        parametres: Parametres | None = None,
     ) -> None:
         self.racine = Path(clips_dir)
+        self.parametres = parametres or Parametres()
         self.script = (
             Path(script) if script is not None else Path(__file__).with_name("clips.py")
         )
@@ -393,6 +402,16 @@ class GenerationManager:
             commande.extend(["--fin", formater_mmss(fin)])
         if repartir:
             commande.append("--repartir")
+        decoupe = self.parametres.lire()["decoupe"]
+        for option, cle in (
+            ("--duree", "duree"),
+            ("--avant", "avant"),
+            ("--ecart-min", "ecart_min"),
+        ):
+            if decoupe[cle] != DEFAUTS["decoupe"][cle]:
+                commande.extend([option, f"{decoupe[cle]:g}"])
+        if not decoupe["filtrer_souffle"]:
+            commande.append("--no-filtrer-souffle")
         return commande
 
     def lancer(
@@ -490,7 +509,9 @@ class GenerationManager:
                 )
 
             try:
-                verticales = creer_verticales(dossier, progression)
+                verticales = creer_verticales(
+                    dossier, progression, self.parametres
+                )
             except Exception as exc:
                 # Les clips et leurs sous-titres restent utilisables.
                 message = f"{message}\nVidéos verticales : {exc}"
@@ -512,12 +533,16 @@ def transcrire_clips(dossier: str | Path) -> int:
     return transcription.transcrire_clips(dossier)
 
 
-def creer_verticales(dossier: str | Path, progression: Any = None) -> int:
+def creer_verticales(
+    dossier: str | Path,
+    progression: Any = None,
+    parametres: Parametres | None = None,
+) -> int:
     """Cree les videos verticales sous-titrees des clips d'un dossier."""
     # Import tardif : numpy ne sert qu'a cette etape.
     import montage_auto
 
-    return montage_auto.creer_verticales(dossier, progression)
+    return montage_auto.creer_verticales(dossier, progression, parametres)
 
 
 def _valider_generation(
@@ -1455,11 +1480,15 @@ def create_app(
     app = Flask(__name__)
     racine_clips = Path(clips_dir)
     store = ChoiceStore(choix_csv)
-    manager = GenerationManager(racine_clips)
+    # A cote de choix.csv : une instance de test garde ses propres reglages.
+    parametres = Parametres(Path(choix_csv).resolve().parent / "parametres")
+    manager = GenerationManager(racine_clips, parametres=parametres)
+    file_export = export.FileExport(parametres)
     app.config["CLIPS_DIR"] = str(racine_clips)
     app.config["CHOIX_CSV"] = str(Path(choix_csv))
     app.extensions["choice_store"] = store
     app.extensions["generation_manager"] = manager
+    app.extensions["file_export"] = file_export
 
     @app.context_processor
     def injecter_nom() -> dict[str, str]:
@@ -1507,11 +1536,91 @@ def create_app(
 
     @app.get("/nouvelle-vod")
     def page_nouvelle_vod() -> str:
-        return render_template("nouvelle_vod.html")
+        return render_template(
+            "nouvelle_vod.html", decoupe=parametres.lire()["decoupe"]
+        )
+
+    @app.get("/export")
+    def page_export() -> str:
+        return render_template("export.html")
 
     @app.get("/stockage")
     def page_stockage() -> str:
         return render_template("stockage.html")
+
+    @app.get("/parametres")
+    def page_parametres() -> str:
+        return render_template("parametres.html", defauts=DEFAUTS)
+
+    def _reponse_parametres(reglages: dict[str, Any]):
+        logo = None
+        if parametres.logo.is_file():
+            # La version change avec le fichier : l'apercu n'est jamais perime.
+            version = parametres.logo.stat().st_mtime_ns
+            logo = url_for("api_parametres_logo", v=version)
+        return jsonify({**reglages, "logo": logo})
+
+    @app.get("/api/parametres")
+    def api_parametres():
+        return _reponse_parametres(parametres.lire())
+
+    @app.post("/api/parametres")
+    def api_parametres_enregistrer():
+        try:
+            reglages = parametres.enregistrer(request.get_json(silent=True))
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except OSError as exc:
+            return jsonify({"erreur": f"Enregistrement impossible : {exc}"}), 500
+        return _reponse_parametres(reglages)
+
+    @app.get("/api/parametres/logo")
+    def api_parametres_logo():
+        if not parametres.logo.is_file():
+            abort(404)
+        return send_file(parametres.logo.resolve(), mimetype="image/png")
+
+    @app.post("/api/parametres/logo")
+    def api_parametres_logo_enregistrer():
+        if (request.content_length or 0) > TAILLE_LOGO_MAX:
+            return jsonify({"erreur": "image trop lourde (10 Mo au plus)"}), 413
+        try:
+            parametres.enregistrer_logo(request.get_data())
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": f"Logo non enregistré : {exc}"}), 500
+        return _reponse_parametres(parametres.lire())
+
+    @app.post("/api/parametres/logo/retirer")
+    def api_parametres_logo_retirer():
+        try:
+            reglages = parametres.retirer_logo()
+        except OSError as exc:
+            return jsonify({"erreur": f"Logo non retiré : {exc}"}), 500
+        return _reponse_parametres(reglages)
+
+    @app.get("/api/musiques")
+    def api_musiques():
+        return jsonify({"musiques": parametres.liste_musiques()})
+
+    @app.post("/api/musiques/<nom>")
+    def api_musiques_ajouter(nom: str):
+        if (request.content_length or 0) > TAILLE_MUSIQUE_MAX:
+            return jsonify({"erreur": "musique trop lourde (50 Mo au plus)"}), 413
+        try:
+            ajoutee = parametres.ajouter_musique(nom, request.get_data())
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": f"Musique non enregistrée : {exc}"}), 500
+        return jsonify({"musiques": parametres.liste_musiques(), "ajoutee": ajoutee})
+
+    @app.get("/media-musique/<nom>")
+    def media_musique(nom: str):
+        if nom not in parametres.liste_musiques():
+            abort(404)
+        return send_file((parametres.musiques / nom).resolve(), conditional=True)
 
     def _corps_json_stockage() -> dict[str, Any]:
         donnees = request.get_json(silent=True)
@@ -1537,11 +1646,13 @@ def create_app(
             if not isinstance(action, str) or not isinstance(jeton, str):
                 raise StockageErreur("action et jeton requis", 400)
             plan = manager.executer_si_inactive(
-                lambda: _construire_plan_suppression(
-                    action, jeton, racine_clips, store
+                lambda: file_export.executer_si_inactive(
+                    lambda: _construire_plan_suppression(
+                        action, jeton, racine_clips, store
+                    )
                 )
             )
-        except GenerationOccupee as exc:
+        except (GenerationOccupee, export.ExportOccupe) as exc:
             return jsonify({"erreur": str(exc)}), 409
         except StockageErreur as exc:
             return jsonify({"erreur": str(exc)}), exc.status
@@ -1576,8 +1687,10 @@ def create_app(
                     )
                 return _executer_suppression(plan)
 
-            resultat = manager.executer_si_inactive(executer)
-        except GenerationOccupee as exc:
+            resultat = manager.executer_si_inactive(
+                lambda: file_export.executer_si_inactive(executer)
+            )
+        except (GenerationOccupee, export.ExportOccupe) as exc:
             return jsonify({"erreur": str(exc)}), 409
         except StockageErreur as exc:
             return jsonify({"erreur": str(exc)}), exc.status
@@ -1667,6 +1780,116 @@ def create_app(
             except OSError:
                 cues = []
         return jsonify({"cues": cues})
+
+    def clip_demande(vod: str, debut: str, fin: str) -> ClipEntry:
+        debut_val, fin_val = _parse_nombre(debut), _parse_nombre(fin)
+        if debut_val is None or fin_val is None:
+            abort(404)
+        clip = trouver_clip(vod, debut_val, fin_val)
+        if clip is None:
+            abort(404)
+        return clip
+
+    def etat_export(clip: ClipEntry) -> dict[str, Any]:
+        def url(route: str, **valeurs: Any) -> str:
+            return url_for(
+                route,
+                vod=clip.vod,
+                debut=f"{clip.debut:.3f}",
+                fin=f"{clip.fin:.3f}",
+                **valeurs,
+            )
+
+        etat = file_export.etat(clip.cle, clip.video)
+        version = etat.pop("version")
+        return {
+            "vod": clip.vod,
+            "serie": clip.serie,
+            "clip": clip.clip,
+            "debut": clip.debut,
+            "fin": clip.fin,
+            **etat,
+            "source_url": url_video(clip),
+            "montage_url": url("api_export_montage"),
+            "creer_url": url("api_export_creer"),
+            "vertical_url": (
+                url("media_vertical", v=version) if version is not None else None
+            ),
+        }
+
+    def clips_gardes() -> list[ClipEntry]:
+        return [
+            clip
+            for clip in discover_clips(racine_clips)
+            if store.choix_pour(clip.vod, clip.debut, clip.fin) == "garder"
+        ]
+
+    @app.get("/api/export")
+    def api_export():
+        return jsonify({"clips": [etat_export(clip) for clip in clips_gardes()]})
+
+    @app.post("/api/export/manquantes")
+    def api_export_manquantes():
+        if manager.est_en_cours():
+            return jsonify({"erreur": MESSAGE_ANALYSE_EN_COURS}), 409
+        toutes = request.args.get("toutes") == "1"
+        nombre = 0
+        for clip in clips_gardes():
+            etat = file_export.etat(clip.cle, clip.video)["etat"]
+            if etat in export.A_CREER or (toutes and etat == "prete"):
+                nombre += file_export.ajouter(clip.cle, clip.video)
+        return jsonify({"ajoutees": nombre})
+
+    @app.get("/api/export/<vod>/<debut>/<fin>")
+    def api_export_montage(vod: str, debut: str, fin: str):
+        clip = clip_demande(vod, debut, fin)
+        try:
+            donnees = export.montage_pour(
+                clip.video, parametres, automatique=request.args.get("automatique") == "1"
+            )
+        except (MediaError, OSError, ValueError) as exc:
+            return jsonify({"erreur": f"Montage impossible : {exc}"}), 500
+        return jsonify(donnees)
+
+    @app.put("/api/export/<vod>/<debut>/<fin>")
+    def api_export_enregistrer(vod: str, debut: str, fin: str):
+        clip = clip_demande(vod, debut, fin)
+        try:
+            export.enregistrer(clip.video, parametres, request.get_json(silent=True))
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": f"Enregistrement impossible : {exc}"}), 500
+        return jsonify(etat_export(clip))
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/creer")
+    def api_export_creer(vod: str, debut: str, fin: str):
+        clip = clip_demande(vod, debut, fin)
+        if manager.est_en_cours():
+            return jsonify({"erreur": MESSAGE_ANALYSE_EN_COURS}), 409
+        file_export.ajouter(clip.cle, clip.video)
+        return jsonify(etat_export(clip))
+
+    @app.get("/media-vertical/<vod>/<debut>/<fin>")
+    def media_vertical(vod: str, debut: str, fin: str):
+        clip = clip_demande(vod, debut, fin)
+        video = export.chemin_vertical(clip.video)
+        try:
+            # Lue d'un coup : un fichier resté ouvert empêcherait Windows de le
+            # remplacer quand la vidéo est refaite.
+            contenu = video.read_bytes()
+            date = video.stat().st_mtime
+        except OSError:
+            abort(404)
+        return send_file(
+            io.BytesIO(contenu),
+            mimetype="video/mp4",
+            conditional=True,
+            last_modified=date,
+            etag=hashlib.sha256(f"{date}-{len(contenu)}".encode()).hexdigest()[:16],
+            as_attachment=request.args.get("telecharger") == "1",
+            download_name=f"{clip.serie.replace('/', '_')}_{clip.clip}.mp4",
+        )
 
     @app.post("/api/choix")
     def api_choix():
