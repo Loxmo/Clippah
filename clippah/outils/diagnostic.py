@@ -18,6 +18,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from commun import format_mmss  # noqa: E402
 from detection import (  # noqa: E402
     LOCAL_HALF_WINDOW_SECONDS,
     Clip,
@@ -51,13 +52,6 @@ DISPLAY_QUANTILES = (
     ("P90", 0.90),
     ("P99", 0.99),
 )
-
-
-def format_mmss(seconds: float) -> str:
-    """Convertit des secondes en mm:ss (partie entiere)."""
-    total = max(0, int(seconds))
-    minutes, remaining = divmod(total, 60)
-    return f"{minutes:02d}:{remaining:02d}"
 
 
 def percentile_linear(sorted_values: list[float], fraction: float) -> float:

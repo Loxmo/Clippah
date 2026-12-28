@@ -21,6 +21,7 @@ import sys
 import tempfile
 
 from calage import CalageError, caler_fichiers
+from commun import noms_des_clips
 
 MODELE_FILENAME = "ggml-large-v3-turbo.bin"
 
@@ -199,20 +200,11 @@ def _lister_clips(dossier: Path) -> list[tuple[str, Path]]:
     if not csv_path.is_file():
         raise TranscriptionError("clips.csv introuvable dans le dossier généré")
     try:
-        with csv_path.open(encoding="utf-8-sig", newline="") as handle:
-            lignes = list(csv.DictReader(handle))
+        noms = noms_des_clips(csv_path)
     except (OSError, csv.Error) as exc:
         raise TranscriptionError(f"clips.csv illisible : {exc}") from exc
     clips: list[tuple[str, Path]] = []
-    for ligne in lignes:
-        if not ligne:
-            continue
-        nom_brut = (ligne.get("nom") or "").strip()
-        if not nom_brut:
-            continue
-        nom = Path(nom_brut.replace("\\", "/")).name
-        if not nom:
-            continue
+    for nom in noms:
         clip_id = Path(nom).stem
         if not clip_id:
             continue

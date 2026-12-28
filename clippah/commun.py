@@ -1,0 +1,27 @@
+"""Petites fonctions partagées : durées affichées et lecture de clips.csv."""
+
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+
+def format_mmss(secondes: float) -> str:
+    """Convertit des secondes en mm:ss (partie entière)."""
+    minutes, reste = divmod(max(0, int(secondes)), 60)
+    return f"{minutes:02d}:{reste:02d}"
+
+
+def lire_clips_csv(csv_path: Path) -> tuple[list[str], list[dict[str, str]]]:
+    """Colonnes et lignes d'un ``clips.csv``."""
+    with csv_path.open(encoding="utf-8-sig", newline="") as fichier:
+        lecteur = csv.DictReader(fichier)
+        colonnes = list(lecteur.fieldnames or [])
+        return colonnes, list(lecteur)
+
+
+def noms_des_clips(csv_path: Path) -> list[str]:
+    """Noms de fichier des clips d'un ``clips.csv``, sans aucun dossier."""
+    bruts = ((ligne.get("nom") or "").strip() for ligne in lire_clips_csv(csv_path)[1])
+    noms = (Path(nom.replace("\\", "/")).name for nom in bruts if nom)
+    return [nom for nom in noms if nom]

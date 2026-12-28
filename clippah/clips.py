@@ -18,6 +18,7 @@ import sys
 
 import accroche as choix_texte
 from avancement import signaler, suiveur
+from commun import format_mmss
 from detection import (
     BEFORE_RATIO,
     MIN_EXCESS_ABOVE_MEDIAN_DB,
@@ -284,13 +285,6 @@ def write_clips_csv(csv_path: Path, clips: list[Clip]) -> None:
 def clip_filename(index: int) -> str:
     """Nom du fichier du clip numero ``index`` (a partir de 1)."""
     return f"clip_{index:02d}.mp4"
-
-
-def format_mmss(seconds: float) -> str:
-    """Convertit des secondes en mm:ss."""
-    total = max(0, int(seconds))
-    minutes, remaining = divmod(total, 60)
-    return f"{minutes:02d}:{remaining:02d}"
 
 
 def run(

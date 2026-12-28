@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 from datetime import datetime
 import json
 import os
@@ -21,6 +20,7 @@ from bibliotheque import (
     _est_sous,
     info_source_vod,
 )
+from commun import format_mmss, noms_des_clips
 from parametres import DEFAUTS, Parametres
 import transcription
 
@@ -61,12 +61,6 @@ def parse_mmss(valeur: str, nom: str = "valeur") -> float:
     if not match:
         raise ValueError(f"{nom} doit etre au format mm:ss (secondes 00-59)")
     return float(int(match.group(1)) * 60 + int(match.group(2)))
-
-
-def formater_mmss(secondes: float) -> str:
-    """Convertit des secondes en mm:ss."""
-    minutes, reste = divmod(max(0, int(secondes)), 60)
-    return f"{minutes:02d}:{reste:02d}"
 
 
 def _slug_vod(chemin: str | Path) -> str:
@@ -119,15 +113,7 @@ def _ranger_clips(dossier: Path) -> None:
     csv_path = dossier / "clips.csv"
     if not csv_path.is_file():
         raise RuntimeError("clips.csv introuvable apres l'analyse")
-    with csv_path.open(encoding="utf-8-sig", newline="") as handle:
-        lignes = list(csv.DictReader(handle))
-    for ligne in lignes:
-        nom_brut = (ligne.get("nom") or "").strip()
-        if not nom_brut:
-            continue
-        nom = Path(nom_brut.replace("\\", "/")).name
-        if not nom:
-            continue
+    for nom in noms_des_clips(csv_path):
         source = dossier / nom
         if not source.is_file():
             continue
@@ -280,10 +266,10 @@ class GenerationManager:
             "--nombre",
             str(nombre),
             "--debut",
-            formater_mmss(debut),
+            format_mmss(debut),
         ]
         if fin is not None:
-            commande.extend(["--fin", formater_mmss(fin)])
+            commande.extend(["--fin", format_mmss(fin)])
         if repartir:
             commande.append("--repartir")
         if accroche:

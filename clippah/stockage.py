@@ -20,6 +20,7 @@ from bibliotheque import (
     ChoiceStore,
     clip_key,
 )
+from commun import lire_clips_csv
 
 
 class StockageErreur(RuntimeError):
@@ -142,10 +143,7 @@ def _lire_lignes_clips(
     if not csv_path.is_file() or _est_lien(csv_path):
         return None
     try:
-        with csv_path.open(encoding="utf-8-sig", newline="") as handle:
-            lecteur = csv.DictReader(handle)
-            fieldnames = list(lecteur.fieldnames or [])
-            lignes = [dict(ligne) for ligne in lecteur]
+        fieldnames, lignes = lire_clips_csv(csv_path)
     except (OSError, csv.Error):
         return None
     if not fieldnames:

@@ -21,6 +21,7 @@ import time
 import numpy as np
 import onnxruntime as ort
 
+from commun import format_mmss
 from detection import plan_clips
 from media import (
     MediaError,
@@ -233,12 +234,6 @@ def dbfs(value: float) -> str:
     if value <= 0.0:
         return "-inf"
     return f"{20.0 * math.log10(value):.2f}"
-
-
-def format_mmss(seconds: float) -> str:
-    total = max(0, int(seconds))
-    minutes, remaining = divmod(total, 60)
-    return f"{minutes:02d}:{remaining:02d}"
 
 
 def print_hardware(vad: SileroVad, model_path: Path) -> None:

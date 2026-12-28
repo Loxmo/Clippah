@@ -167,6 +167,7 @@ clippah/            tout le code
   interface.py      pages et adresses de l'interface
   generation.py     analyse d'une nouvelle VOD
   bibliotheque.py   liste des clips et choix garder / jeter
+  commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
   static/ templates/
   outils/           diagnostic.py et notation.py, pas utilisés au quotidien

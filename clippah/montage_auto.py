@@ -37,6 +37,7 @@ import sys
 
 import numpy as np
 
+from commun import noms_des_clips
 from media import (
     FFmpegTools,
     MediaError,
@@ -549,11 +550,9 @@ def _plans_jeu(etats: Sequence[Passage], foot: bool) -> list[Plan]:
 def _clips_ranges(dossier: Path) -> list[Path]:
     csv_path = dossier / "clips.csv"
     try:
-        with csv_path.open(encoding="utf-8-sig", newline="") as fichier:
-            noms = [(ligne.get("nom") or "").strip() for ligne in csv.DictReader(fichier)]
+        noms = noms_des_clips(csv_path)
     except (OSError, csv.Error) as exc:
         raise MediaError(f"clips.csv illisible : {exc}") from exc
-    noms = [Path(nom.replace("\\", "/")).name for nom in noms if nom]
     return [dossier / Path(nom).stem / nom for nom in noms]
 
 

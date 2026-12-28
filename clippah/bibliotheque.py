@@ -19,6 +19,7 @@ import stat
 import threading
 from typing import Any
 
+from commun import lire_clips_csv
 from detection import BEFORE_RATIO
 
 CHOIX_AUTORISES = ("garder", "jeter")
@@ -182,8 +183,7 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
             vod = relatif.parts[0]
         serie = relatif.as_posix()
         try:
-            with csv_path.open(encoding="utf-8-sig", newline="") as handle:
-                lignes = list(csv.DictReader(handle))
+            lignes = lire_clips_csv(csv_path)[1]
         except (OSError, csv.Error):
             continue
         for ligne in lignes:
