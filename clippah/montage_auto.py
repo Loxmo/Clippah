@@ -26,7 +26,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Iterator, Sequence
 import csv
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import lru_cache
 import json
@@ -565,6 +565,12 @@ def creer_verticale(
 ) -> Path:
     """Crée la vidéo verticale d'un clip, avec ses corrections s'il y en a."""
     tools = tools or find_ffmpeg_tools()
+    preparer(clip, parametres, tools=tools)
+    return _encoder(clip, parametres, encodeur=encodeur, tools=tools)
+
+
+def preparer(clip: Path, parametres: Parametres, *, tools: FFmpegTools) -> None:
+    """Analyse un clip et enregistre son montage, sauf s'il est déjà corrigé."""
     enregistre = montage_fichier.lire(clip, parametres)
     if enregistre is None or not enregistre.corrige:
         proposition = proposer(clip, parametres, tools=tools)
@@ -572,8 +578,15 @@ def creer_verticale(
         enregistre = montage_fichier.lire(clip, parametres)
         if enregistre is None or not enregistre.corrige:
             montage_fichier.ecrire(clip, proposition)
-            enregistre = montage_fichier.lire(clip, parametres)
-        assert enregistre is not None
+
+
+def _encoder(
+    clip: Path, parametres: Parametres, *, encodeur: str | None, tools: FFmpegTools
+) -> Path:
+    """Crée la vidéo d'un clip avec le montage enregistré à cet instant."""
+    enregistre = montage_fichier.lire(clip, parametres)
+    if enregistre is None:
+        raise MediaError(f"Montage illisible pour {clip.stem}")
     sortie = creer_vertical(
         clip,
         montage_fichier.chemin_vertical(clip),
@@ -620,13 +633,27 @@ def creer_verticales(
     tools = find_ffmpeg_tools()
     encodeur = encodeur_verifie(tools).name
     echecs: list[str] = []
-    for index, clip in enumerate(clips, start=1):
-        if progression:
-            progression(index, len(clips))
-        try:
-            creer_verticale(clip, parametres, encodeur=encodeur, tools=tools)
-        except (MediaError, OSError, ValueError) as exc:
-            echecs.append(f"{clip.stem} : {exc}")
+    # Le clip suivant est analysé (processeur) pendant que celui-ci est encodé
+    # (carte graphique). Une seule analyse et un seul encodage à la fois.
+    with ThreadPoolExecutor(1) as analyses:
+
+        def analyser(clip: Path) -> Future[None]:
+            return analyses.submit(preparer, clip, parametres, tools=tools)
+
+        suivante = analyser(clips[0])
+        for index, clip in enumerate(clips, start=1):
+            if progression:
+                progression(index, len(clips))
+            analyse = suivante
+            try:
+                try:
+                    analyse.result()
+                finally:
+                    if index < len(clips):
+                        suivante = analyser(clips[index])
+                _encoder(clip, parametres, encodeur=encodeur, tools=tools)
+            except (MediaError, OSError, ValueError) as exc:
+                echecs.append(f"{clip.stem} : {exc}")
     if echecs:
         raise MediaError(
             f"{len(echecs)} vidéo(s) sur {len(clips)} en échec. " + " ; ".join(echecs)
