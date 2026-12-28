@@ -187,11 +187,51 @@ body {
   opacity: 1;
 }
 
+.options-lecture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem 1.2rem;
+  margin: 0.9rem 0 0.2rem;
+  color: var(--second);
+  font-size: 0.92rem;
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.option select {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--bord);
+  border-radius: 6px;
+  background: #10161d;
+  color: var(--texte);
+  font: inherit;
+  cursor: pointer;
+}
+
+.option input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.raccourci {
+  color: var(--second);
+  font-size: 0.85rem;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.8rem;
-  margin: 1rem 0 0.4rem;
+  margin: 0.8rem 0 0.4rem;
 }
 
 .bouton {

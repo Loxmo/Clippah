@@ -130,6 +130,9 @@ def test_api_clips_liste_les_extraits_uniques(arbre: dict[str, Path]) -> None:
         assert clip["choix"] is None
         assert clip["video_url"].startswith("/media/")
         assert clip["sous_titres_url"].endswith("/sous-titres")
+        assert clip["pic"] == pytest.approx(
+            clip["debut"] + (clip["fin"] - clip["debut"]) * 2 / 3
+        )
 
 
 def test_nouveau_dossier_detecte_sans_redemarrer(arbre: dict[str, Path]) -> None:
@@ -168,8 +171,16 @@ def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None
         "data-choix-url",
         "static/interface.js",
         "static/interface.css",
+        'id="vitesse"',
+        '<option value="1">1×</option>',
+        '<option value="1.5">1,5×</option>',
+        '<option value="2">2×</option>',
+        'id="pres-pic"',
+        "Démarrer près du pic (5 s avant)",
+        "relire depuis le début",
     ):
         assert attendu in html
+    assert 'id="pres-pic" type="checkbox" checked' in html
     assert "http://" not in html
     assert "https://" not in html
 
@@ -187,6 +198,14 @@ def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None
     assert "prochainNonTrie" in js_text
     assert "etat.clips[index].choix === null" in js_text
     assert "prochainNonTrie()" in js_text
+    assert "AVANT_PIC = 5" in js_text
+    assert "localStorage" in js_text
+    assert "VITESSES = [1, 1.5, 2]" in js_text
+    assert "lecteur.playbackRate = " in js_text
+    assert "touche === \"r\"" in js_text
+    assert "lecteur.currentTime = 0" in js_text
+    assert "positionDepart(clip)" in js_text
+    assert "evenement.repeat" in js_text
 
 
 def test_choix_enregistre_a_la_racine_par_vod_debut_fin(
@@ -417,6 +436,18 @@ def test_parse_srt_cues_multilignes_et_ordre() -> None:
     ]
 
 
+def test_consulter_les_clips_ne_modifie_aucun_fichier(arbre: dict[str, Path]) -> None:
+    avant = _snapshot(arbre["clips"])
+    client = _client(arbre)
+
+    assert client.get("/").status_code == 200
+    clips = client.get("/api/clips").get_json()["clips"]
+    for clip in clips:
+        assert client.get(clip["video_url"]).status_code == 200
+        assert client.get(clip["sous_titres_url"]).status_code == 200
+    assert _snapshot(arbre["clips"]) == avant
+
+
 def test_lecture_automatique_du_suivant_dans_le_js(arbre: dict[str, Path]) -> None:
     client = _client(arbre)
     js = client.get("/static/interface.js").get_data(as_text=True)
@@ -426,3 +457,73 @@ def test_lecture_automatique_du_suivant_dans_le_js(arbre: dict[str, Path]) -> No
     assert "clip.choix = donnees.choix" in js
     assert "evenement.repeat" in js
     assert "compteur.textContent" in js
+
+
+def test_pic_lu_dans_clips_csv_y_compris_aux_bornes_de_vod(
+    tmp_path: Path,
+) -> None:
+    racine = tmp_path / "clips"
+    serie = racine / "vod9" / "standard"
+    serie.mkdir(parents=True)
+    lignes = [
+        # Extrait au tout début de la VOD : pic à 7 s, pas à 2/3 de 30 s.
+        ("clip_01", 0.0, 30.0, 7.0, 12.0),
+        # Extrait à la toute fin de la VOD : pic à 4997 s, pas à 2/3.
+        ("clip_02", 4970.0, 5000.0, 4997.0, 14.0),
+        # Ancien CSV sans colonne pic : repli sur 2/3 de la durée du clip.
+        ("clip_03", 100.0, 130.0, None, 9.0),
+    ]
+    with (serie / "clips.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(["nom", "debut", "fin", "pic", "score"])
+        for clip, debut, fin, pic, score in lignes:
+            clip_dir = serie / clip
+            clip_dir.mkdir()
+            (clip_dir / f"{clip}.mp4").write_bytes(b"FAKE")
+            pic_txt = "" if pic is None else f"{pic:.3f}"
+            writer.writerow(
+                [
+                    f"{clip}.mp4",
+                    f"{debut:.3f}",
+                    f"{fin:.3f}",
+                    pic_txt,
+                    f"{score:.2f}",
+                ]
+            )
+
+    client = create_app(racine, tmp_path / "choix.csv").test_client()
+    clips = {
+        clip["clip"]: clip for clip in client.get("/api/clips").get_json()["clips"]
+    }
+
+    assert clips["clip_01"]["pic"] == pytest.approx(7.0)
+    assert clips["clip_02"]["pic"] == pytest.approx(4997.0)
+    assert clips["clip_03"]["pic"] == pytest.approx(120.0)
+    # 5 s avant le pic, dans les bornes du clip (calcul côté JS).
+    assert clips["clip_01"]["pic"] - clips["clip_01"]["debut"] - 5 == pytest.approx(2.0)
+    assert clips["clip_02"]["pic"] - clips["clip_02"]["debut"] - 5 == pytest.approx(22.0)
+
+
+def test_pic_invalide_ou_hors_bornes_retombe_sur_les_deux_tiers(tmp_path: Path) -> None:
+    racine = tmp_path / "clips"
+    serie = racine / "vod8"
+    serie.mkdir(parents=True)
+    clip_dir = serie / "clip_01"
+    clip_dir.mkdir()
+    (clip_dir / "clip_01.mp4").write_bytes(b"FAKE")
+    (serie / "clips.csv").write_text(
+        "nom,debut,fin,pic,score\n"
+        "clip_01.mp4,100.000,130.000,abc,9.00\n",
+        encoding="utf-8",
+    )
+    client = create_app(racine, tmp_path / "choix.csv").test_client()
+    clip = client.get("/api/clips").get_json()["clips"][0]
+    assert clip["pic"] == pytest.approx(120.0)
+
+    (serie / "clips.csv").write_text(
+        "nom,debut,fin,pic,score\n"
+        "clip_01.mp4,100.000,130.000,999.000,9.00\n",
+        encoding="utf-8",
+    )
+    clip = client.get("/api/clips").get_json()["clips"][0]
+    assert clip["pic"] == pytest.approx(120.0)

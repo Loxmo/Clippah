@@ -26,6 +26,8 @@ from typing import Any
 
 from flask import Flask, abort, jsonify, render_template, request, send_file, url_for
 
+from detection import BEFORE_RATIO
+
 HOST = "127.0.0.1"
 PORT_DEFAUT = 5000
 CHOIX_AUTORISES = ("garder", "jeter")
@@ -46,6 +48,7 @@ class ClipEntry:
     clip: str
     debut: float
     fin: float
+    pic: float
     score: float | None
     video: Path
     srt: Path
@@ -137,6 +140,10 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
             if cle in vus:
                 continue
             vus.add(cle)
+            pic = _parse_nombre(ligne.get("pic"))
+            if pic is None or not (debut <= pic <= fin):
+                pic = debut + (fin - debut) * BEFORE_RATIO
+            pic = round(min(max(pic, debut), fin), 3)
             score = _parse_nombre(ligne.get("score"))
             clips.append(
                 ClipEntry(
@@ -145,6 +152,7 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
                     clip=clip_id,
                     debut=debut,
                     fin=fin,
+                    pic=pic,
                     score=score,
                     video=video,
                     srt=dossier / f"{clip_id}.srt",
@@ -339,6 +347,7 @@ def create_app(
                     "clip": clip.clip,
                     "debut": clip.debut,
                     "fin": clip.fin,
+                    "pic": clip.pic,
                     "score": clip.score,
                     "choix": choix,
                     "video_url": url_video(clip),

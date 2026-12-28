@@ -10,13 +10,53 @@
   const message = document.getElementById("message");
   const boutonGarder = document.getElementById("btn-garder");
   const boutonJeter = document.getElementById("btn-jeter");
+  const selectVitesse = document.getElementById("vitesse");
+  const casePresPic = document.getElementById("pres-pic");
+
+  const CLE_VITESSE = "tri-clips.vitesse";
+  const CLE_PRES_PIC = "tri-clips.pres-pic";
+  const VITESSES = [1, 1.5, 2];
+  const AVANT_PIC = 5;
+  const RATIO_PIC = 2 / 3;
 
   const etat = {
     clips: [],
     index: -1,
     cues: [],
     envoiEnCours: false,
+    vitesse: 1,
+    presPic: true,
   };
+
+  function lireMemoire(cle) {
+    try {
+      return window.localStorage.getItem(cle);
+    } catch (erreur) {
+      return null;
+    }
+  }
+
+  function ecrireMemoire(cle, valeur) {
+    try {
+      window.localStorage.setItem(cle, valeur);
+    } catch (erreur) {
+      // Le stockage local indisponible ne bloque pas la lecture.
+    }
+  }
+
+  function chargerPreferences() {
+    const vitesse = Number(lireMemoire(CLE_VITESSE));
+    if (VITESSES.includes(vitesse)) {
+      etat.vitesse = vitesse;
+    }
+    const presPic = lireMemoire(CLE_PRES_PIC);
+    if (presPic === "0" || presPic === "false") {
+      etat.presPic = false;
+    }
+    selectVitesse.value = String(etat.vitesse);
+    casePresPic.checked = etat.presPic;
+    lecteur.playbackRate = etat.vitesse;
+  }
 
   function afficherMessage(texte, estErreur = false) {
     message.textContent = texte;
@@ -28,6 +68,18 @@
     const minutes = Math.floor(total / 60);
     const reste = String(total % 60).padStart(2, "0");
     return `${minutes}:${reste}`;
+  }
+
+  function positionDepart(clip) {
+    const duree = Math.max(0, clip.fin - clip.debut);
+    if (!etat.presPic) {
+      return 0;
+    }
+    const pic = Number.isFinite(clip.pic)
+      ? clip.pic
+      : clip.debut + duree * RATIO_PIC;
+    const cible = pic - clip.debut - AVANT_PIC;
+    return Math.min(Math.max(0, cible), Math.max(0, duree - 0.05));
   }
 
   function nombreTries() {
@@ -113,6 +165,48 @@
     sousTitres.classList.toggle("visible", Boolean(cue));
   }
 
+  function appliquerPositionInitiale() {
+    const clip = etat.clips[etat.index];
+    if (!clip) {
+      return;
+    }
+    lecteur.playbackRate = etat.vitesse;
+    const dureeMedia =
+      Number.isFinite(lecteur.duration) && lecteur.duration > 0
+        ? lecteur.duration
+        : Math.max(0, clip.fin - clip.debut);
+    const cible = Math.min(
+      positionDepart(clip),
+      Math.max(0, dureeMedia - 0.05)
+    );
+    if (cible > 0) {
+      lecteur.currentTime = cible;
+    }
+    majSousTitres();
+  }
+
+  function lireClip() {
+    const lecture = lecteur.play();
+    if (lecture && typeof lecture.catch === "function") {
+      lecture.catch(() => {
+        afficherMessage(
+          "Lecture automatique bloquée : appuie sur Play pour lancer le clip."
+        );
+      });
+    }
+  }
+
+  function relireDepuisDebut() {
+    if (etat.index < 0) {
+      return;
+    }
+    if (lecteur.readyState >= 1) {
+      lecteur.currentTime = 0;
+    }
+    majSousTitres();
+    lireClip();
+  }
+
   async function selectionner(index, lireAutomatiquement) {
     if (index < 0 || index >= etat.clips.length) {
       return;
@@ -126,19 +220,13 @@
     sousTitres.textContent = "";
     sousTitres.classList.remove("visible");
     lecteur.src = clip.video_url;
+    lecteur.playbackRate = etat.vitesse;
     lecteur.load();
     majSelectionEtBadges();
     majBoutons();
 
     if (lireAutomatiquement) {
-      const lecture = lecteur.play();
-      if (lecture && typeof lecture.catch === "function") {
-        lecture.catch(() => {
-          afficherMessage(
-            "Lecture automatique bloquée : appuie sur Play pour lancer le clip."
-          );
-        });
-      }
+      lireClip();
     }
 
     try {
@@ -231,11 +319,30 @@
     }
   }
 
+  chargerPreferences();
+
+  lecteur.addEventListener("loadedmetadata", appliquerPositionInitiale);
   lecteur.addEventListener("timeupdate", majSousTitres);
   lecteur.addEventListener("seeked", majSousTitres);
-  lecteur.addEventListener("loadedmetadata", majSousTitres);
   boutonGarder.addEventListener("click", () => choisir("garder"));
   boutonJeter.addEventListener("click", () => choisir("jeter"));
+
+  selectVitesse.addEventListener("change", () => {
+    const valeur = Number(selectVitesse.value);
+    if (!VITESSES.includes(valeur)) {
+      return;
+    }
+    etat.vitesse = valeur;
+    lecteur.playbackRate = valeur;
+    ecrireMemoire(CLE_VITESSE, String(valeur));
+    selectVitesse.blur();
+  });
+
+  casePresPic.addEventListener("change", () => {
+    etat.presPic = casePresPic.checked;
+    ecrireMemoire(CLE_PRES_PIC, etat.presPic ? "1" : "0");
+    casePresPic.blur();
+  });
 
   document.addEventListener("keydown", (evenement) => {
     if (
@@ -263,6 +370,9 @@
     } else if (touche === "j") {
       evenement.preventDefault();
       choisir("jeter");
+    } else if (touche === "r") {
+      evenement.preventDefault();
+      relireDepuisDebut();
     }
   });
 

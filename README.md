@@ -97,8 +97,9 @@ Dans le dossier de sortie :
 
 - `clip_01.mp4`, `clip_02.mp4`, ... : clips H.264 + AAC 192 kbit/s, image et
   son réencodés ensemble pour des bornes précises et un démarrage commun.
-- `clips.csv` : colonnes `nom,debut,fin,score` (`debut` et `fin` en secondes
-  depuis le début de la VOD).
+- `clips.csv` : colonnes `nom,debut,fin,pic,score` (`debut`, `fin` et `pic`
+  en secondes depuis le début de la VOD ; `pic` est l'instant réel du pic,
+  y compris près du début ou de la fin de la VOD).
 
 L'encodeur vidéo est choisi à chaque exécution par un test réel :
 `h264_amf` (AMD, 6 Mbit/s) s'il fonctionne, sinon `libx264` (`-preset medium
@@ -127,7 +128,7 @@ clips/
   README.md
 ```
 
-Chaque `clips.csv` donne `nom,debut,fin,score` pour sa série. Les `.srt` sont
+Chaque `clips.csv` donne `nom,debut,fin,pic,score` pour sa série. Les `.srt` sont
 ajustés par `sous_titres.py` à partir de la sortie JSON complète de
 whisper.cpp (`-ojf`), transcrite avec le modèle `large-v3-turbo` en Vulkan
 (2 lignes de 42 caractères maximum, durée 0,8 à 6 s). Le dossier `clips/` est
@@ -153,6 +154,15 @@ exposer sur le réseau). Options : `--port` (5000 par défaut), `--clips`
   identiques (même VOD, même début, même fin) : 25 extraits uniques ici.
 - Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
   affichés sur la vidéo, boutons **Garder** (`G`) et **Jeter** (`J`).
+- Vitesse de lecture réglable (1×, 1,5×, 2×), conservée d'un clip à l'autre.
+- Option **Démarrer près du pic**, activée par défaut et mémorisée : la lecture
+  commence 5 s avant l'instant réel du pic (`pic` de `clips.csv`), en tenant
+  compte des bornes réelles du clip (y compris au début et à la fin de la VOD).
+  Pour un ancien `clips.csv` sans colonne `pic`, l'interface retombe sur
+  2/3 de la durée du clip.
+- La touche `R` relit le clip depuis le début. Vitesse et option près du pic
+  sont mémorisées dans le navigateur (`localStorage`) et ne modifient aucun
+  fichier.
 - Après un choix, passage et lecture automatiques au clip suivant non trié ;
   compteur `x/25`. Un clic dans la liste permet de revenir sur un clip pour
   changer son choix.
@@ -169,7 +179,7 @@ exposer sur le réseau). Options : `--port` (5000 par défaut), `--clips`
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `110 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `113 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous.
 
 ## Notes et limites

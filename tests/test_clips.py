@@ -200,8 +200,8 @@ def test_run_n_analyse_que_la_partie_demandee(
     assert len(created) == 1
     assert cuts == [(sortie / "clip_01.mp4", 40.0, 30.0)]
     lignes = (sortie / "clips.csv").read_text(encoding="utf-8").splitlines()
-    assert lignes[0] == "nom,debut,fin,score"
-    assert lignes[1].startswith("clip_01.mp4,40.000,70.000,")
+    assert lignes[0] == "nom,debut,fin,pic,score"
+    assert lignes[1].startswith("clip_01.mp4,40.000,70.000,55.000,")
 
 
 def test_run_refuse_une_fenetre_invalide(

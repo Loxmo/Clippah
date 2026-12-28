@@ -35,7 +35,7 @@ from media import (
 from souffle import decode_analysis_audio, split_souffle_peaks
 
 CSV_FILENAME = "clips.csv"
-CSV_HEADER = ("nom", "debut", "fin", "score")
+CSV_HEADER = ("nom", "debut", "fin", "pic", "score")
 
 
 def _positive_float(text: str) -> float:
@@ -221,7 +221,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def write_clips_csv(csv_path: Path, clips: list[Clip]) -> None:
-    """Ecrit clips.csv avec les colonnes nom, debut, fin, score."""
+    """Ecrit clips.csv avec les colonnes nom, debut, fin, pic, score."""
     with csv_path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle, lineterminator="\n")
         writer.writerow(CSV_HEADER)
@@ -231,6 +231,7 @@ def write_clips_csv(csv_path: Path, clips: list[Clip]) -> None:
                     clip_filename(index),
                     f"{clip.start:.3f}",
                     f"{clip.end:.3f}",
+                    f"{clip.peak_time:.3f}",
                     f"{clip.score:.2f}",
                 ]
             )

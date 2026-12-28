@@ -32,6 +32,21 @@
         <video id="lecteur" controls playsinline preload="metadata"></video>
         <div id="sous-titres" class="sous-titres" aria-live="off"></div>
       </div>
+      <div class="options-lecture">
+        <label class="option" for="vitesse">
+          Vitesse
+          <select id="vitesse">
+            <option value="1">1×</option>
+            <option value="1.5">1,5×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
+        <label class="option" for="pres-pic">
+          <input id="pres-pic" type="checkbox" checked>
+          Démarrer près du pic (5 s avant)
+        </label>
+        <span class="raccourci">R : relire depuis le début</span>
+      </div>
       <div class="actions">
         <button id="btn-garder" class="bouton garder" type="button" disabled>
           Garder <kbd>G</kbd>
