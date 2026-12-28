@@ -494,23 +494,28 @@ chronologique. La colonne `score` de `clips.csv` reste le volume.
 Mesures du 28/12/2026, d'après les choix manuels, sur les 10 clips retenus par
 VOD :
 
-| VOD | Volume seul | Volume + accroche |
-|---|---|---|
-| vod1 | 7 | 8 |
-| vod2 | 8 | 9 |
-| vod3 | 8 | 8 |
-| Satisfactory | 8 | 9 |
-| **Total** | **31 sur 40** | **34 sur 40** |
+| VOD | Volume seul | Essai | Version de `clips.py` |
+|---|---|---|---|
+| vod1 | 7 | 8 | 9 |
+| vod2 | 8 | 9 | 9 |
+| vod3 | 8 | 8 | 8 |
+| Satisfactory | 8 | 9 | 7 ou 8 (un clip pas encore trié) |
+| **Total** | **31 sur 40** | **34 sur 40** | **33 ou 34 sur 40** |
+
+L'essai transcrivait les clips déjà découpés ; `clips.py` transcrit le son de la
+VOD. Whisper écrit alors un texte un peu différent, et 26 notes d'accroche sur 80
+changent : un écart d'un clip par VOD n'est donc pas significatif.
 
 Seule Satisfactory est un vrai test : la méthode a été retenue après avoir vu les
-résultats des trois autres. L'écart reste petit et doit être confirmé sur de
-nouvelles VOD. Noter aussi des images du clip n'a rien apporté : 23 clips gardés
+résultats des trois autres. Le gain de l'essai sur cette VOD (9 contre 8) n'est
+pas retrouvé par `clips.py`. À confirmer sur de nouvelles VOD. Noter aussi des images du clip n'a rien apporté : 23 clips gardés
 sur 30, comme le volume seul.
 
 ## Grille de notation Ollama (en pause)
 
 La grille complète de `notation.py` est **en pause**. Son code et ses tests sont
-conservés, et `accroche.py` réutilise seulement son invite et son modèle. Testée avec le modèle
+conservés, et `accroche.py` réutilise seulement son invite et son modèle.
+Testée avec le modèle
 `qwen3.5:4b` (deux passes), elle n'a pas fait mieux que le hasard contre les
 choix manuels de l'utilisateur, qui dépendent d'actions visibles à l'écran et
 pas seulement du texte transcrit.
