@@ -54,6 +54,45 @@ l'environnement. Pour les tests, installer aussi `requirements-dev.txt` :
 python -m pip install -r requirements-dev.txt
 ```
 
+## Installation de whisper.cpp et du modèle
+
+La transcription est faite par `whisper-cli` de whisper.cpp compilé avec Vulkan
+(aucune dépendance CUDA). Sur ce PC, le dépôt est dans
+`C:\Users\Bastien\tools\whisper.cpp`, la compilation dans `build-vulkan` et
+l'exécutable est :
+
+```text
+C:\Users\Bastien\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe
+```
+
+Version essayée : whisper.cpp `1.9.6-dev` (commit `96ec4d9`), build `Release`,
+générateur Ninja, `GGML_VULKAN=ON`, avec MSVC et le Vulkan SDK `1.4.370.0`.
+
+Pour refaire l'installation (PowerShell, avec CMake, Ninja, Visual Studio C++
+et le Vulkan SDK dans le `PATH`) :
+
+```powershell
+git clone https://github.com/ggml-org/whisper.cpp.git C:\Users\Bastien\tools\whisper.cpp
+Set-Location C:\Users\Bastien\tools\whisper.cpp
+cmake -B build-vulkan -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON
+cmake --build build-vulkan --config Release
+```
+
+Télécharger le modèle `large-v3-turbo` (environ 1,6 Go) dans
+`models\ggml-large-v3-turbo.bin` depuis le dépôt Hugging Face de whisper.cpp :
+
+```powershell
+New-Item -ItemType Directory -Force models | Out-Null
+Invoke-WebRequest `
+  -Uri "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin" `
+  -OutFile models\ggml-large-v3-turbo.bin
+```
+
+Taille observée : `1 624 555 275` octets, SHA-256
+`1FC70F774D38EB169993AC391EEA357EF47C88757EF72EE5943879B7E8E2BC69`. Le modèle
+n'est pas versionné (ignoré par `.gitignore` via `models/ggml-*.bin`). Le petit
+modèle `small` a été abandonné au profit de `large-v3-turbo`.
+
 ## Utilisation
 
 ```powershell
@@ -90,6 +129,20 @@ Exemples :
 # N'analyser que le passage de 10:00 à 25:30
 .\.venv\Scripts\python.exe clips.py VODtest2.mp4 --debut 10:00 --fin 25:30 --sortie clips\vod2\extrait
 ```
+
+Attention : ces exemples peuvent **écraser des clips existants**. FFmpeg est
+appelé avec `-y` et `clips.csv` est réécrit : relancer une commande dans un
+dossier `--sortie` qui contient déjà des `clip_01.mp4`, `clip_02.mp4`, ...
+remplace les fichiers de même nom. Utiliser un nouveau dossier de sortie ou
+sauvegarder l'ancien avant de relancer.
+
+Précisions sur `--debut` et `--fin` : le format est `mm:ss` (secondes
+`00` à `59`). La zone analysée doit vérifier `fin > debut`, `debut` strictement
+avant la fin de la VOD et `fin` au plus égale à la durée de la VOD ; sinon
+`clips.py` s'arrête avec une erreur. Avec `--repartir`, les 5 tranches égales
+sont calculées sur la zone analysée. Les clips produits restent dans cette zone
+et `clips.csv` garde les temps absolus depuis le début de la VOD. `--debut` et
+`--fin` ne modifient jamais la VOD source.
 
 ## Sorties
 
@@ -136,7 +189,63 @@ ignoré par Git, comme les vidéos.
 
 Attention : avec `clips.py`, passer `--sortie clips\vodX\<mode>` (par exemple
 `--sortie clips\vod2\standard`) ; le dossier de sortie par défaut reste
-`clips` si l'option n'est pas donnée.
+`clips` si l'option n'est pas donnée. L'interface ignore un `clips.csv` placé
+directement à la racine de `clips/` : chaque série doit être dans un
+sous-dossier.
+
+## Parcours complet pour une nouvelle VOD
+
+Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquées
+« manuel » ne sont pas automatisées par un script du dépôt.
+
+1. **Découper les clips** avec `clips.py` dans un nouveau dossier de série :
+
+   ```powershell
+   .\.venv\Scripts\python.exe clips.py VODtest3.mp4 --sortie clips\vod3\standard
+   ```
+
+   Cela analyse le volume, applique le filtre souffle par défaut, sélectionne
+   les pics et écrit `clip_01.mp4`, `clip_02.mp4`, ... ainsi que `clips.csv`
+   (`nom,debut,fin,pic,score`) directement dans `clips\vod3\standard`
+   (fichiers à plat, sans sous-dossier par clip). La VOD d'origine n'est jamais
+   modifiée.
+
+2. **Transcrire chaque clip** (manuel, un clip à la fois) : extraire l'audio en
+   WAV mono 16 kHz avec FFmpeg, lancer `whisper-cli` en français avec le modèle
+   `large-v3-turbo` et `-ojf` (JSON complet) et `-otxt` (texte), puis convertir
+   le JSON en SRT ajusté avec `sous_titres.py`. Exemple pour `clip_01` :
+
+   ```powershell
+   ffmpeg -y -i clips\vod3\standard\clip_01.mp4 -vn -ac 1 -ar 16000 "$env:TEMP\clip_01.wav"
+   & "C:\Users\Bastien\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe" `
+     -m models\ggml-large-v3-turbo.bin -f "$env:TEMP\clip_01.wav" `
+     -l fr -ojf -otxt -of clips\vod3\standard\clip_01
+   .\.venv\Scripts\python.exe sous_titres.py `
+     clips\vod3\standard\clip_01.json clips\vod3\standard\clip_01.srt
+   ```
+
+   Cela produit `clip_01.json`, `clip_01.txt` et `clip_01.srt` (2 lignes de
+   42 caractères maximum, durée 0,8 à 6 s). **Aucun script du dépôt ne boucle
+   sur tous les clips** pour lancer whisper.cpp ou `sous_titres.py` : il faut
+   répéter l'opération pour chaque clip.
+
+3. **Ranger chaque clip dans son dossier** (manuel) : l'interface attend
+   `clips\vod3\standard\clip_01\clip_01.mp4` et
+   `clips\vod3\standard\clip_01\clip_01.srt` (avec éventuellement `.txt` et
+   `.json`), puis de même pour `clip_02`, etc. **Aucun script du dépôt ne fait
+   ce rangement** ni ne déplace les fichiers produits à plat par `clips.py` ;
+   sans ce dossier `clip_XX/`, l'interface ne voit pas le clip.
+
+4. **Trier avec l'interface locale** : lancer `interface.py`, regarder chaque
+   clip avec ses sous-titres et choisir **Garder** (`G`) ou **Jeter** (`J`).
+   Les choix sont écrits dans `choix.csv` à la racine du projet et relus au
+   redémarrage ; « Jeter » ne supprime ni ne déplace aucun fichier de clip.
+   Un clic dans la liste permet de revenir sur un clip déjà trié.
+
+Ce qui n'est **pas** automatique aujourd'hui : la transcription en lot, le
+rangement en dossiers `clip_XX/`, la sélection automatique par Ollama (en
+pause, voir plus bas), le format vertical 9:16, l'incrustation des sous-titres
+et l'envoi vers YouTube ou TikTok. `interface.py` ne fait que le tri.
 
 ## Interface web locale (tri des clips)
 
@@ -144,34 +253,48 @@ Attention : avec `clips.py`, passer `--sortie clips\vodX\<mode>` (par exemple
 .\.venv\Scripts\python.exe interface.py
 ```
 
-Ouvre `http://127.0.0.1:5000` (écoute uniquement en local, pas d'option pour
-exposer sur le réseau). Options : `--port` (5000 par défaut), `--clips`
+Écoute uniquement sur `127.0.0.1` (pas d'option pour exposer sur le réseau),
+sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
 (`clips` par défaut), `--choix` (`choix.csv` par défaut).
 
 - Détecte automatiquement tout dossier sous `clips/` qui contient un
   `clips.csv` (y compris les futurs dossiers), regroupe les clips par VOD
   (premier dossier sous `clips/`) et n'affiche qu'une fois les extraits
   identiques (même VOD, même début, même fin) : 25 extraits uniques ici.
+  Chaque clip doit être rangé dans `clips/<vod>/<mode>/clip_XX/clip_XX.mp4`,
+  avec son `clip_XX.srt` dans le même dossier.
 - Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
   affichés sur la vidéo, boutons **Garder** (`G`) et **Jeter** (`J`).
+- Raccourcis clavier : `G` garder, `J` jeter, `R` relire le clip depuis le
+  début. Après `G` ou `J`, passage et lecture automatiques au clip suivant non
+  trié (recherche circulaire) ; compteur `x/25`. Un clic dans la liste permet
+  de revenir sur un clip pour changer son choix.
 - Vitesse de lecture réglable (1×, 1,5×, 2×), conservée d'un clip à l'autre.
 - Option **Démarrer près du pic**, activée par défaut et mémorisée : la lecture
   commence 5 s avant l'instant réel du pic (`pic` de `clips.csv`), en tenant
   compte des bornes réelles du clip (y compris au début et à la fin de la VOD).
   Pour un ancien `clips.csv` sans colonne `pic`, l'interface retombe sur
   2/3 de la durée du clip.
-- La touche `R` relit le clip depuis le début. Vitesse et option près du pic
-  sont mémorisées dans le navigateur (`localStorage`) et ne modifient aucun
-  fichier.
-- Après un choix, passage et lecture automatiques au clip suivant non trié ;
-  compteur `x/25`. Un clic dans la liste permet de revenir sur un clip pour
-  changer son choix.
-- Les choix sont enregistrés dans `choix.csv` à la racine du projet, avec une
+- La touche `R` relit le clip depuis le début, même si l'option près du pic est
+  active. Vitesse et option près du pic sont mémorisées dans le navigateur
+  (`localStorage`) et ne modifient aucun fichier.
+- Les choix sont enregistrés dans `choix.csv` à la racine du projet, colonnes
+  `vod,debut,fin,choix,horodatage` (`choix` vaut `garder` ou `jeter`), avec une
   clé `(vod, debut, fin)` en secondes : régénérer les clips ne peut pas
-  attribuer un ancien verdict à un autre moment. Le fichier est ignoré par Git.
+  attribuer un ancien verdict à un autre moment. Le CSV est relu au démarrage,
+  un choix peut être remplacé, et le fichier est ignoré par Git.
 - « Jeter » n'écrit que `choix.csv` : aucun fichier de clip n'est supprimé,
   déplacé ou modifié. Aucune analyse, aucun appel à Ollama, aucune ressource
   externe (pas de CDN) : tout est servi localement.
+
+## Notation Ollama (en pause)
+
+La notation automatique des clips par Ollama est **en pause**. Le code
+`notation.py` et ses tests sont conservés, mais `interface.py` ne l'appelle
+pas et le parcours ci-dessus ne l'utilise pas. Testée avec le modèle
+`qwen3.5:4b` (deux passes), elle n'a pas fait mieux que le hasard contre les
+choix manuels de l'utilisateur, qui dépendent d'actions visibles à l'écran et
+pas seulement du texte transcrit.
 
 ## Tests
 
@@ -208,9 +331,9 @@ ce que vérifie `test_meilleur_score_est_la_reaction_dans_le_passage_calme`.
 Le filtre `--filtrer-souffle` écarte le pic dont la fenêtre de 0,5 s qui suit
 l'instant du pic a un centroïde spectral inférieur à 80 Hz et moins de 6 %
 d'énergie au-dessus de 250 Hz (après retrait de la moyenne). Il est actif par
-défaut ; `--no-filtrer-souffle` le désactive. Les seuils ont été validés sur
-`VODtest` et `VODtest2`. Il ne modifie pas la règle de détection des pics : il
-retire seulement des pics candidats avant la sélection des clips.
+défaut ; `--no-filtrer-souffle` le désactive. Les seuils ont été essayés sur
+`VODtest` et `VODtest2` seulement. Il ne modifie pas la règle de détection des
+pics : il retire seulement des pics candidats avant la sélection des clips.
 
 ### Diagnostic Silero
 
