@@ -1431,6 +1431,18 @@ kbd {
   margin-top: 1.25rem;
 }
 
+.envoi-youtube .champ {
+  margin-bottom: 1rem;
+}
+
+.envoi-youtube .barre-progression {
+  margin-top: 1rem;
+}
+
+.envoi-youtube .message {
+  margin-top: 0.75rem;
+}
+
 .debut-fixe {
   color: var(--second);
 }

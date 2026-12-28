@@ -31,7 +31,8 @@ suffit pas).
 6. Format vertical 9:16, puis sous-titres.
 7. Petite interface : regarder, garder ou jeter. (fait)
 8. Envoi YouTube (privé d'abord), puis TikTok (brouillon en sandbox).
-   Connexion à la chaîne écrite (youtube.py) ; à essayer avec un vrai compte.
+   Connexion à la chaîne (youtube.py). (fait)
+   Envoi en privé depuis Export (envoi_youtube.py) ; à essayer avec un vrai clip.
 
 # Règles
 Une étape à la fois, avec test et commit. Aucune dépendance CUDA.

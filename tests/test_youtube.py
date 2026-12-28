@@ -148,7 +148,7 @@ def test_compte_sans_chaine(client, google) -> None:
 
 
 def test_api_pas_activee_garde_l_autorisation(client, google) -> None:
-    google.reponses[URL_CHAINE] = youtube._erreur_google(403, b"accessNotConfigured")
+    google.reponses[URL_CHAINE] = youtube.erreur_google(403, b"accessNotConfigured")
     _connecter(client)
     etat = client.get("/api/youtube").get_json()
     assert etat["connecte"] is True and etat["chaine"] is None
@@ -175,7 +175,7 @@ def test_jeton_renouvele_puis_autorisation_retiree(client, google, dossier) -> N
     enregistre = json.loads(fichier.read_text(encoding="utf-8"))
     assert enregistre["renouvellement"] == "renouvellement-1"
 
-    google.reponses[URL_CHAINE] = youtube._erreur_google(401, b"{}")
+    google.reponses[URL_CHAINE] = youtube.erreur_google(401, b"{}")
     etat = client.post("/api/youtube/verifier").get_json()
     assert etat["connecte"] is False
     assert "Reconnecte-toi" in etat["erreur"]

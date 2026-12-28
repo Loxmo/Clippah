@@ -82,7 +82,7 @@ def _appeler(
             contenu = reponse.read()
     except urllib.error.HTTPError as exc:
         with exc:
-            raise _erreur_google(exc.code, exc.read()) from None
+            raise erreur_google(exc.code, exc.read()) from None
     except OSError:
         raise YouTubeErreur(
             "Google ne répond pas. Vérifie ta connexion Internet."
@@ -96,8 +96,11 @@ def _appeler(
     return donnees
 
 
-def _erreur_google(code: int, contenu: bytes) -> YouTubeErreur:
+def erreur_google(code: int, contenu: bytes) -> YouTubeErreur:
+    """Erreur en français ; ``contenu`` est la réponse de Google."""
     texte = contenu.decode("utf-8", errors="replace")
+    if "youtubeSignupRequired" in texte:
+        return YouTubeErreur("Ce compte Google n'a pas de chaîne YouTube.")
     if "invalid_grant" in texte or code == 401 and "invalid_client" not in texte:
         return ConnexionExpiree("L'autorisation YouTube n'est plus valable. Reconnecte-toi.")
     if "invalid_client" in texte or "deleted_client" in texte:
@@ -108,7 +111,14 @@ def _erreur_google(code: int, contenu: bytes) -> YouTubeErreur:
         return YouTubeErreur(API_INACTIVE)
     if "quotaExceeded" in texte:
         return YouTubeErreur("La limite YouTube du jour est atteinte. Réessaie demain.")
-    return YouTubeErreur(f"Google a refusé la demande (erreur {code}).")
+    if "uploadLimitExceeded" in texte:
+        return YouTubeErreur(
+            "Ta chaîne a atteint sa limite d'envois. Réessaie dans 24 heures."
+        )
+    # Le motif de Google est un simple mot, utile pour comprendre le problème.
+    motif = re.search(r'"reason":\s*"(\w+)"', texte)
+    detail = f", {motif[1]}" if motif else ""
+    return YouTubeErreur(f"Google a refusé la demande (erreur {code}{detail}).")
 
 
 def lire_identifiants(contenu: bytes) -> dict[str, str]:
@@ -165,7 +175,7 @@ class _Attente:
 
             def _page(self, erreur: str | None) -> None:
                 titre = "Connexion impossible" if erreur else "YouTube est connecté"
-                suite = "Retourne dans Clippah" + (
+                suite = "Retourne dans l'application" + (
                     " pour voir pourquoi." if erreur else " : tu peux fermer cet onglet."
                 )
                 corps = (

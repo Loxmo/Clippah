@@ -37,6 +37,7 @@ from flask import Flask, abort, jsonify, render_template, request, send_file, ur
 
 import avancement
 from detection import BEFORE_RATIO
+import envoi_youtube
 import export
 from media import MediaError
 from parametres import DEFAUTS, TAILLE_LOGO_MAX, TAILLE_MUSIQUE_MAX, Parametres
@@ -1550,11 +1551,13 @@ def create_app(
     manager = GenerationManager(racine_clips, parametres=parametres)
     file_export = export.FileExport(parametres)
     connexion_youtube = youtube.Connexion(dossier_youtube)
+    envois = envoi_youtube.Envois(connexion_youtube)
     app.config["CLIPS_DIR"] = str(racine_clips)
     app.config["CHOIX_CSV"] = str(Path(choix_csv))
     app.extensions["choice_store"] = store
     app.extensions["generation_manager"] = manager
     app.extensions["file_export"] = file_export
+    app.extensions["envois"] = envois
 
     @app.context_processor
     def injecter_nom() -> dict[str, str]:
@@ -1762,12 +1765,18 @@ def create_app(
                 raise StockageErreur("action et jeton requis", 400)
             plan = manager.executer_si_inactive(
                 lambda: file_export.executer_si_inactive(
-                    lambda: _construire_plan_suppression(
-                        action, jeton, racine_clips, store
+                    lambda: envois.executer_si_inactif(
+                        lambda: _construire_plan_suppression(
+                            action, jeton, racine_clips, store
+                        )
                     )
                 )
             )
-        except (GenerationOccupee, export.ExportOccupe) as exc:
+        except (
+            GenerationOccupee,
+            export.ExportOccupe,
+            envoi_youtube.EnvoiRefuse,
+        ) as exc:
             return jsonify({"erreur": str(exc)}), 409
         except StockageErreur as exc:
             return jsonify({"erreur": str(exc)}), exc.status
@@ -1803,9 +1812,15 @@ def create_app(
                 return _executer_suppression(plan)
 
             resultat = manager.executer_si_inactive(
-                lambda: file_export.executer_si_inactive(executer)
+                lambda: file_export.executer_si_inactive(
+                    lambda: envois.executer_si_inactif(executer)
+                )
             )
-        except (GenerationOccupee, export.ExportOccupe) as exc:
+        except (
+            GenerationOccupee,
+            export.ExportOccupe,
+            envoi_youtube.EnvoiRefuse,
+        ) as exc:
             return jsonify({"erreur": str(exc)}), 409
         except StockageErreur as exc:
             return jsonify({"erreur": str(exc)}), exc.status
@@ -1926,6 +1941,8 @@ def create_app(
             "source_url": url_video(clip),
             "montage_url": url("api_export_montage"),
             "creer_url": url("api_export_creer"),
+            "youtube_url": url("api_export_youtube"),
+            "youtube": envois.etat(clip.cle, clip.video, version),
             "vertical_url": (
                 url("media_vertical", v=version) if version is not None else None
             ),
@@ -1940,7 +1957,12 @@ def create_app(
 
     @app.get("/api/export")
     def api_export():
-        return jsonify({"clips": [etat_export(clip) for clip in clips_gardes()]})
+        return jsonify(
+            {
+                "clips": [etat_export(clip) for clip in clips_gardes()],
+                "youtube_connecte": connexion_youtube.etat()["connecte"],
+            }
+        )
 
     @app.post("/api/export/manquantes")
     def api_export_manquantes():
@@ -1982,6 +2004,52 @@ def create_app(
         if manager.est_en_cours():
             return jsonify({"erreur": MESSAGE_ANALYSE_EN_COURS}), 409
         file_export.ajouter(clip.cle, clip.video)
+        return jsonify(etat_export(clip))
+
+    @app.put("/api/export/<vod>/<debut>/<fin>/youtube")
+    def api_export_youtube(vod: str, debut: str, fin: str):
+        """Garde le titre et la description, sans rien envoyer."""
+        clip = clip_demande(vod, debut, fin)
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        try:
+            envois.enregistrer_textes(
+                clip.video, donnees.get("titre"), donnees.get("description")
+            )
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except OSError:
+            return jsonify({"erreur": "Textes non enregistrés."}), 500
+        return jsonify(etat_export(clip))
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/youtube")
+    def api_export_youtube_envoyer(vod: str, debut: str, fin: str):
+        clip = clip_demande(vod, debut, fin)
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        if file_export.etat(clip.cle, clip.video)["etat"] != "prete":
+            return jsonify({"erreur": "Crée ou refais d'abord la vidéo."}), 409
+        try:
+            envois.envoyer(
+                clip.cle,
+                clip.video,
+                export.chemin_vertical(clip.video),
+                donnees.get("titre"),
+                donnees.get("description"),
+                renvoyer=donnees.get("renvoyer") is True,
+            )
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except envoi_youtube.EnvoiRefuse as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except OSError:
+            return jsonify({"erreur": "La vidéo ne peut pas être lue."}), 500
+        return jsonify(etat_export(clip))
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/youtube/annuler")
+    def api_export_youtube_annuler(vod: str, debut: str, fin: str):
+        clip = clip_demande(vod, debut, fin)
+        envois.annuler(clip.cle)
         return jsonify(etat_export(clip))
 
     @app.get("/media-vertical/<vod>/<debut>/<fin>")

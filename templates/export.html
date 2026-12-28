@@ -128,6 +128,35 @@
           <p class="aide aide-musique">Prends une musique libre de droits : YouTube et TikTok peuvent bloquer les autres.</p>
           <audio id="lecteur-musique" loop preload="auto"></audio>
         </section>
+
+        <section class="panneau envoi-youtube" aria-labelledby="titre-youtube">
+          <h2 id="titre-youtube">YouTube</h2>
+          <div class="champ">
+            <label for="youtube-titre">Titre</label>
+            <input id="youtube-titre" type="text" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">
+          </div>
+          <div class="champ">
+            <label for="youtube-description">Description (facultative)</label>
+            <textarea id="youtube-description" rows="4" maxlength="5000"></textarea>
+          </div>
+          <p class="aide">
+            La vidéo part en privé : personne d'autre ne peut la voir. Elle est classée
+            dans «&nbsp;Jeux vidéo&nbsp;» et déclarée «&nbsp;non conçue pour les enfants&nbsp;». Relis-la,
+            change ce que tu veux et publie-la toi-même dans YouTube Studio.
+          </p>
+          <p id="youtube-connexion" class="aide" hidden>
+            Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
+          </p>
+          <div class="actions">
+            <button id="btn-youtube-envoyer" class="bouton action" type="button">Envoyer en privé</button>
+            <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
+            <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio</a>
+          </div>
+          <div id="youtube-barre" class="barre-progression" role="progressbar" aria-label="Avancement de l'envoi" aria-valuemin="0" aria-valuemax="100" hidden>
+            <span id="youtube-remplie" class="barre-progression-remplie"></span>
+          </div>
+          <p id="youtube-etat" class="message" role="status" aria-live="polite"></p>
+        </section>
       </div>
     </div>
   </main>

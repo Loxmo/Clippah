@@ -41,6 +41,13 @@
   const fichierMusique = element("fichier-musique");
   const boutonAjouterMusique = element("btn-ajouter-musique");
   const lecteurMusique = element("lecteur-musique");
+  const titreYoutube = element("youtube-titre");
+  const descriptionYoutube = element("youtube-description");
+  const boutonEnvoyer = element("btn-youtube-envoyer");
+  const boutonAnnulerEnvoi = element("btn-youtube-annuler");
+  const lienStudio = element("youtube-studio");
+  const barreYoutube = element("youtube-barre");
+  const etatYoutube = element("youtube-etat");
 
   const CADRAGES = {
     "camera-jeu": "Caméra et jeu",
@@ -73,6 +80,7 @@
     geometrie: null,
     modifie: false,
     musiques: [],
+    youtubeConnecte: false,
     minuteur: null,
     envoi: Promise.resolve(true),
     final: false,
@@ -152,9 +160,17 @@
     majListe();
   }
 
+  function badgePour(clip) {
+    if (clip.youtube.en_cours) {
+      return ["a-trier", "envoi…"];
+    }
+    const envoyee = clip.etat === "prete" && clip.youtube.video?.actuelle;
+    return envoyee ? ["garder", "✓ envoyée"] : BADGES[clip.etat];
+  }
+
   function majListe() {
     liste.querySelectorAll(".clip-item").forEach((bouton, index) => {
-      const [classe, texte] = BADGES[etat.clips[index].etat];
+      const [classe, texte] = badgePour(etat.clips[index]);
       const badge = bouton.querySelector(".clip-nom + span");
       badge.className = `badge ${classe}`;
       badge.textContent = texte;
@@ -209,7 +225,9 @@
   function programmerSuivi() {
     if (
       suivi === null &&
-      etat.clips.some((clip) => ["en-attente", "en-cours"].includes(clip.etat))
+      etat.clips.some(
+        (clip) => clip.youtube.en_cours || ["en-attente", "en-cours"].includes(clip.etat)
+      )
     ) {
       suivi = window.setTimeout(suivre, DELAI_SUIVI);
     }
@@ -218,6 +236,7 @@
   async function suivre() {
     try {
       const donnees = await demander(page.dataset.exportUrl);
+      etat.youtubeConnecte = donnees.youtube_connecte;
       donnees.clips.forEach(remplacerClip);
     } catch (erreur) {
       afficherMessage(`Suivi interrompu : ${erreur.message}.`, true);
@@ -906,7 +925,134 @@
     if (!clip.vertical_url) {
       montrerFinale(false);
     }
+    majYoutube();
   }
+
+  /* Envoi sur YouTube */
+
+  function texteYoutube(clip) {
+    const { en_cours: enCours, progression, erreur, a_verifier: aVerifier, video } =
+      clip.youtube;
+    if (enCours) {
+      return progression < 100
+        ? `Envoi en cours : ${progression} %. Tu peux changer de page, mais laisse l'application ouverte.`
+        : "Vidéo reçue, YouTube termine…";
+    }
+    if (erreur) {
+      return erreur;
+    }
+    if (aVerifier) {
+      return "Un envoi a été interrompu. Regarde dans YouTube Studio si la vidéo est arrivée avant de la renvoyer.";
+    }
+    if (video) {
+      const date = new Date(video.date).toLocaleString("fr-FR", {
+        dateStyle: "long",
+        timeStyle: "short",
+      });
+      return `Envoyée en privé le ${date}.${
+        video.actuelle ? "" : " Tu as changé la vidéo depuis : YouTube garde l'ancienne."
+      }`;
+    }
+    if (clip.etat === "absente" || clip.etat === "erreur") {
+      return "Crée d'abord la vidéo avec le bouton en haut.";
+    }
+    if (clip.etat === "a-refaire") {
+      return "Refais d'abord la vidéo : tes corrections n'y sont pas encore.";
+    }
+    if (clip.etat !== "prete") {
+      return "Attends la fin de la création de la vidéo.";
+    }
+    return etat.clips.some((autre) => autre.youtube.en_cours)
+      ? "Un autre clip est en cours d'envoi : attends qu'il soit parti."
+      : "";
+  }
+
+  function majYoutube() {
+    const clip = clipActuel();
+    const { en_cours: enCours, progression, erreur, a_verifier: aVerifier, video } =
+      clip.youtube;
+    const occupe = etat.clips.some((autre) => autre.youtube.en_cours);
+    boutonEnvoyer.disabled = occupe || !etat.youtubeConnecte || clip.etat !== "prete";
+    boutonEnvoyer.textContent = video || aVerifier ? "Renvoyer en privé" : "Envoyer en privé";
+    boutonAnnulerEnvoi.hidden = !enCours;
+    element("youtube-connexion").hidden = etat.youtubeConnecte;
+    lienStudio.hidden = !video;
+    if (video) {
+      lienStudio.href = video.url;
+    }
+    barreYoutube.hidden = !enCours;
+    barreYoutube.setAttribute("aria-valuenow", String(progression || 0));
+    element("youtube-remplie").style.width = `${progression || 0}%`;
+    const texte = texteYoutube(clip);
+    if (etatYoutube.textContent !== texte) {
+      etatYoutube.textContent = texte;
+    }
+    etatYoutube.classList.toggle("erreur", !enCours && Boolean(erreur || aVerifier));
+  }
+
+  function erreurYoutube(clip, erreur) {
+    if (clipActuel().youtube_url === clip.youtube_url) {
+      etatYoutube.textContent = erreur.message;
+      etatYoutube.classList.add("erreur");
+    }
+  }
+
+  const textesYoutube = () => ({
+    titre: titreYoutube.value,
+    description: descriptionYoutube.value,
+  });
+
+  [titreYoutube, descriptionYoutube].forEach((champ) => {
+    champ.addEventListener("change", async () => {
+      const clip = clipActuel();
+      try {
+        remplacerClip(
+          await demander(clip.youtube_url, { method: "PUT", corps: textesYoutube() })
+        );
+      } catch (erreur) {
+        erreurYoutube(clip, erreur);
+      }
+    });
+  });
+
+  boutonEnvoyer.addEventListener("click", async () => {
+    const clip = clipActuel();
+    const deja = Boolean(clip.youtube.video || clip.youtube.a_verifier);
+    if (!titreYoutube.value.trim()) {
+      erreurYoutube(clip, new Error("Écris d'abord un titre."));
+      titreYoutube.focus();
+      return;
+    }
+    if (
+      deja &&
+      !window.confirm("Ce clip a déjà été envoyé. Le renvoyer peut créer une deuxième vidéo sur ta chaîne. Continuer ?")
+    ) {
+      return;
+    }
+    const corps = { ...textesYoutube(), renvoyer: deja };
+    boutonEnvoyer.disabled = true;
+    try {
+      if (await enregistrer()) {
+        remplacerClip(await demander(clip.youtube_url, { method: "POST", corps }));
+        programmerSuivi();
+      }
+      majYoutube();
+    } catch (erreur) {
+      majYoutube();
+      erreurYoutube(clip, erreur);
+    }
+  });
+
+  boutonAnnulerEnvoi.addEventListener("click", async () => {
+    const clip = clipActuel();
+    boutonAnnulerEnvoi.disabled = true;
+    try {
+      remplacerClip(await demander(`${clip.youtube_url}/annuler`, { method: "POST" }));
+    } catch (erreur) {
+      erreurYoutube(clip, erreur);
+    }
+    boutonAnnulerEnvoi.disabled = false;
+  });
 
   function afficherMontage(donnees) {
     etat.duree = donnees.duree;
@@ -962,6 +1108,9 @@
       editeur.hidden = false;
       source.src = clip.source_url;
       afficherMontage(donnees);
+      const { titre: titreGarde, description } = clipActuel().youtube;
+      titreYoutube.value = titreGarde || (donnees.titres[0]?.texte ?? "").slice(0, 100);
+      descriptionYoutube.value = description;
       majActions();
     } catch (erreur) {
       if (etat.index === index) {
@@ -1083,6 +1232,7 @@
         demander(page.dataset.musiquesUrl),
       ]);
       etat.clips = donnees.clips;
+      etat.youtubeConnecte = donnees.youtube_connecte;
       etat.musiques = musiques;
       afficherListe();
       programmerSuivi();

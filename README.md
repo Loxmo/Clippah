@@ -329,8 +329,8 @@ Les musiques ajoutées dans **Export** sont rangées dans `parametres/musiques/`
 
 ### Connexion à YouTube
 
-Le panneau **YouTube** de l'onglet **Paramètres** connecte ta chaîne. Il
-n'envoie encore aucune vidéo. À faire une seule fois :
+Le panneau **YouTube** de l'onglet **Paramètres** connecte ta chaîne. À faire
+une seule fois :
 
 1. Ouvre https://console.cloud.google.com/auth/overview/personal avec le compte
    Google de ta chaîne et crée un projet en mode **Personnel**, avec un client
@@ -338,7 +338,8 @@ n'envoie encore aucune vidéo. À faire une seule fois :
    et la reconnexion tous les 7 jours, mais il est définitif pour ce projet.
 2. Télécharge le fichier JSON avant de fermer la fenêtre : Google ne montre le
    secret qu'une fois.
-3. Dans le même projet, active **YouTube Data API v3**.
+3. Dans le même projet (`personal-mode-app` par défaut), active **YouTube Data
+   API v3**. Si elle manque, Paramètres donne un lien vers le bon projet.
 4. Dans **Paramètres**, choisis ce fichier, clique sur **Connecter YouTube**,
    choisis ta chaîne et accepte les deux autorisations (envoyer des vidéos,
    voir ta chaîne). Son nom s'affiche ensuite.
@@ -347,6 +348,24 @@ Les identifiants et le jeton sont enregistrés dans
 `%LOCALAPPDATA%\Clippah\youtube`, hors du projet, et ne sont pas chiffrés : ne
 partage pas ce dossier. **Déconnecter** efface le jeton et demande à Google de
 retirer l'accès. Le code est dans `youtube.py`, sans dépendance ajoutée.
+
+### Envoi sur YouTube
+
+Dans **Export**, le panneau **YouTube** de chaque clip contient un titre, une
+description et le bouton **Envoyer en privé**.
+
+- La vidéo part toujours en privé : aucun réglage ne permet de la publier d'ici.
+  Tu la relis et la publies toi-même dans YouTube Studio.
+- Elle est classée dans « Jeux vidéo » et déclarée « non conçue pour les
+  enfants », ce que tu peux changer dans YouTube Studio.
+- Il faut une vidéo à jour : après une correction, refais-la d'abord.
+- Un seul envoi à la fois. Après une coupure d'Internet, il reprend là où il en
+  était, pendant environ 5 minutes.
+- Un clip déjà envoyé demande une confirmation avant d'être renvoyé. Si la fin
+  d'un envoi est incertaine, la page demande de regarder dans YouTube Studio.
+
+Le titre, la description et le numéro de la vidéo sont gardés dans
+`clip_XX.youtube.json`, à côté du clip. Le code est dans `envoi_youtube.py`.
 
 ### Écran de fin (logo et texte)
 
@@ -573,7 +592,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `318 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `339 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.
