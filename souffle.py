@@ -29,8 +29,18 @@ def decode_analysis_audio(
     audio_index: int = 0,
     *,
     tools: FFmpegTools | None = None,
+    start: float = 0.0,
+    duration: float | None = None,
 ) -> np.ndarray:
-    """Décode toute la piste audio en mono 16 kHz float32 via FFmpeg."""
+    """Décode la piste audio en mono 16 kHz float32 via FFmpeg.
+
+    Si ``start`` ou ``duration`` sont fournis, seule cette partie est décodée
+    et l'échantillon 0 correspond à ``start``.
+    """
+    if start < 0:
+        raise ValueError("start doit être positif ou nul")
+    if duration is not None and duration <= 0:
+        raise ValueError("duration doit être strictement positive")
     tools = tools or find_ffmpeg_tools()
     command = [
         tools.ffmpeg,
@@ -39,19 +49,26 @@ def decode_analysis_audio(
         "-loglevel",
         "error",
         "-nostdin",
-        "-i",
-        str(Path(video_path).resolve()),
-        "-map",
-        f"0:a:{audio_index}",
-        "-vn",
-        "-sn",
-        "-dn",
-        "-af",
-        f"aresample={SAMPLE_RATE},aformat=channel_layouts=mono",
-        "-f",
-        "f32le",
-        "-",
     ]
+    if start > 0:
+        command.extend(["-ss", f"{start:.3f}"])
+    command.extend(["-i", str(Path(video_path).resolve())])
+    if duration is not None:
+        command.extend(["-t", f"{duration:.3f}"])
+    command.extend(
+        [
+            "-map",
+            f"0:a:{audio_index}",
+            "-vn",
+            "-sn",
+            "-dn",
+            "-af",
+            f"aresample={SAMPLE_RATE},aformat=channel_layouts=mono",
+            "-f",
+            "f32le",
+            "-",
+        ]
+    )
     try:
         result = subprocess.run(
             command,

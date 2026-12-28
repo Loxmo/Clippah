@@ -239,15 +239,19 @@ def extract_volume_curve(
     window_seconds: float = 0.5,
     sample_rate: int = 16000,
     highpass_hz: float | None = None,
+    start: float = 0.0,
+    duration: float | None = None,
 ) -> VolumeCurve:
     """Mesure le niveau RMS de la piste audio par fenêtres successives.
 
     FFmpeg convertit l'audio en mono à ``sample_rate`` Hz, le découpe en
     fenêtres de ``window_seconds`` secondes, puis ``astats`` fournit le RMS
     de chaque fenêtre. Si ``highpass_hz`` est fourni, un filtre passe-haut
-    FFmpeg de cette fréquence est appliqué uniquement à cette analyse. Le
-    résultat est lu sur la sortie standard : aucun fichier temporaire n'est
-    créé et la VOD n'est jamais modifiée.
+    FFmpeg de cette fréquence est appliqué uniquement à cette analyse. Si
+    ``start`` ou ``duration`` sont fournis, seule cette partie de la piste
+    est analysée et les temps renvoyés repartent de 0. Le résultat est lu
+    sur la sortie standard : aucun fichier temporaire n'est créé et la VOD
+    n'est jamais modifiée.
     """
     if window_seconds <= 0:
         raise ValueError("window_seconds doit être strictement positif")
@@ -256,6 +260,12 @@ def extract_volume_curve(
     if highpass_hz is not None:
         if not math.isfinite(highpass_hz) or highpass_hz <= 0:
             raise ValueError("highpass_hz doit être strictement positif")
+    if not math.isfinite(start) or start < 0:
+        raise ValueError("start doit être positif ou nul")
+    if duration is not None and (
+        not math.isfinite(duration) or duration <= 0
+    ):
+        raise ValueError("duration doit être strictement positive")
 
     tools = tools or find_ffmpeg_tools()
     media = probe_media(video_path, tools)
@@ -283,19 +293,26 @@ def extract_volume_curve(
         "-loglevel",
         "error",
         "-nostdin",
-        "-i",
-        str(media.path),
-        "-map",
-        f"0:a:{audio_index}",
-        "-vn",
-        "-sn",
-        "-dn",
-        "-af",
-        filter_chain,
-        "-f",
-        "null",
-        "-",
     ]
+    if start > 0:
+        command.extend(["-ss", f"{start:.3f}"])
+    command.extend(["-i", str(media.path)])
+    if duration is not None:
+        command.extend(["-t", f"{duration:.3f}"])
+    command.extend(
+        [
+            "-map",
+            f"0:a:{audio_index}",
+            "-vn",
+            "-sn",
+            "-dn",
+            "-af",
+            filter_chain,
+            "-f",
+            "null",
+            "-",
+        ]
+    )
     try:
         result = subprocess.run(
             command,
@@ -314,6 +331,14 @@ def extract_volume_curve(
         )
 
     times, levels = _parse_volume_output(result.stdout)
+    if duration is not None:
+        kept = [
+            (time, level)
+            for time, level in zip(times, levels)
+            if time < duration - 1e-6
+        ]
+        times = [time for time, _ in kept]
+        levels = [level for _, level in kept]
     if not times:
         raise MediaError(
             "Aucune donnee de volume n'a ete produite pour cette piste audio."

@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import csv
 from pathlib import Path
+import re
 import sys
 
 from detection import (
@@ -71,6 +72,65 @@ def _non_negative_int(text: str) -> int:
     if value < 0:
         raise argparse.ArgumentTypeError("la valeur doit etre positive ou nulle")
     return value
+
+
+_MMSS_RE = re.compile(r"^\s*(\d+):([0-5]\d)\s*$")
+
+
+def _mmss(text: str) -> float:
+    """Convertit un horodatage mm:ss en secondes."""
+    match = _MMSS_RE.match(text)
+    if not match:
+        raise argparse.ArgumentTypeError(
+            f"format mm:ss attendu (secondes 00-59) : {text!r}"
+        )
+    minutes, seconds = int(match.group(1)), int(match.group(2))
+    return float(minutes * 60 + seconds)
+
+
+def resolve_analysis_window(
+    debut: float | None,
+    fin: float | None,
+    video_duration: float,
+) -> tuple[float, float]:
+    """Bornes (debut, fin) de la partie analysee, en secondes dans la VOD."""
+    if video_duration <= 0:
+        raise MediaError("la duree de la video doit etre strictement positive")
+    start = 0.0 if debut is None else float(debut)
+    end = video_duration if fin is None else float(fin)
+    if start < 0:
+        raise MediaError("le debut d'analyse doit etre positif ou nul")
+    if start >= video_duration:
+        raise MediaError(
+            f"le debut d'analyse ({format_mmss(start)}) est au-dela de la "
+            f"duree de la VOD ({format_mmss(video_duration)})"
+        )
+    if end <= start:
+        raise MediaError(
+            f"la fin d'analyse ({format_mmss(end)}) doit etre posterieure "
+            f"au debut ({format_mmss(start)})"
+        )
+    if end > video_duration + 1e-6:
+        raise MediaError(
+            f"la fin d'analyse ({format_mmss(end)}) depasse la duree de la "
+            f"VOD ({format_mmss(video_duration)})"
+        )
+    return start, min(end, video_duration)
+
+
+def decaler_clips(clips: list[Clip], offset: float) -> list[Clip]:
+    """Ramene des clips relatifs a la zone analysee vers la VOD entiere."""
+    if offset == 0:
+        return list(clips)
+    return [
+        Clip(
+            start=clip.start + offset,
+            end=clip.end + offset,
+            peak_time=clip.peak_time + offset,
+            score=clip.score,
+        )
+        for clip in clips
+    ]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -132,6 +192,26 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--debut",
+        type=_mmss,
+        default=0.0,
+        metavar="MM:SS",
+        help=(
+            "debut de la partie analysee de la VOD, au format mm:ss "
+            "(00:00 par defaut)"
+        ),
+    )
+    parser.add_argument(
+        "--fin",
+        type=_mmss,
+        default=None,
+        metavar="MM:SS",
+        help=(
+            "fin de la partie analysee de la VOD, au format mm:ss "
+            "(fin de la VOD par defaut)"
+        ),
+    )
+    parser.add_argument(
         "--sortie",
         default="clips",
         metavar="DOSSIER",
@@ -178,6 +258,8 @@ def run(
     passe_haut: float | None = None,
     repartir: bool = False,
     filtrer_souffle: bool = True,
+    debut: float = 0.0,
+    fin: float | None = None,
 ) -> list[Path]:
     """Execute le pipeline complet et renvoie les clips crees."""
     tools = find_ffmpeg_tools()
@@ -192,6 +274,14 @@ def run(
         f"(flux #{track.stream_index}, {track.codec_name}, "
         f"{track.channels} canal/canaux, {track.sample_rate} Hz)"
     )
+    window_start, window_end = resolve_analysis_window(
+        debut, fin, media.duration
+    )
+    window_duration = window_end - window_start
+    print(
+        f"Zone analysee : {format_mmss(window_start)}-{format_mmss(window_end)} "
+        f"({window_duration:.2f} s)"
+    )
 
     if passe_haut is None:
         print("Analyse du volume...")
@@ -205,13 +295,19 @@ def run(
         piste_audio,
         tools=tools,
         highpass_hz=passe_haut,
+        start=window_start,
+        duration=window_duration,
     )
     print(f"Fenetres analysees : {len(curve)} ({curve.window_seconds:.1f} s)")
 
     if filtrer_souffle:
         peaks = find_peaks(curve.times, curve.levels)
         audio = decode_analysis_audio(
-            media.path, piste_audio, tools=tools
+            media.path,
+            piste_audio,
+            tools=tools,
+            start=window_start,
+            duration=window_duration,
         )
         kept_peaks, souffle_peaks = split_souffle_peaks(peaks, audio)
         print(
@@ -221,14 +317,14 @@ def run(
         if repartir:
             clips = select_clips_per_slice(
                 kept_peaks,
-                video_duration=media.duration,
+                video_duration=window_duration,
                 clip_duration=duree,
                 max_clips=nombre,
             )
         else:
             clips = select_clips(
                 kept_peaks,
-                video_duration=media.duration,
+                video_duration=window_duration,
                 clip_duration=duree,
                 max_clips=nombre,
             )
@@ -236,11 +332,12 @@ def run(
         clips = plan_clips(
             curve.times,
             curve.levels,
-            video_duration=media.duration,
+            video_duration=window_duration,
             clip_duration=duree,
             max_clips=nombre,
             repartir=repartir,
         )
+    clips = decaler_clips(clips, window_start)
     output_dir = Path(sortie)
     output_dir.mkdir(parents=True, exist_ok=True)
     csv_path = output_dir / CSV_FILENAME
@@ -292,6 +389,8 @@ def main(argv: list[str] | None = None) -> int:
             passe_haut=args.passe_haut,
             repartir=args.repartir,
             filtrer_souffle=args.filtrer_souffle,
+            debut=args.debut,
+            fin=args.fin,
         )
     except MediaError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)

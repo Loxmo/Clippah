@@ -72,6 +72,8 @@ Options :
 | `--filtrer-souffle` / `--no-filtrer-souffle` | actif | Écarte les pics dont la fenêtre de 0,5 s est un souffle micro (centroïde spectral < 80 Hz et énergie ≥ 250 Hz < 6 %). |
 | `--repartir` | désactivé | Découpe la VOD en 5 tranches égales et retient au plus `nombre/5` pics par tranche, sans chevauchement. |
 | `--passe-haut HZ` | désactivé | Applique un filtre passe-haut uniquement à l'analyse du volume, jamais au son des clips. |
+| `--debut MM:SS` | `00:00` | Début de la partie de la VOD à analyser (format `mm:ss`). |
+| `--fin MM:SS` | fin de la VOD | Fin de la partie de la VOD à analyser (format `mm:ss`). Les clips restent dans cette zone ; `clips.csv` garde les temps depuis le début de la VOD. |
 
 Exemples :
 
@@ -84,6 +86,9 @@ Exemples :
 
 # Sans filtre souffle
 .\.venv\Scripts\python.exe clips.py VODtest2.mp4 --no-filtrer-souffle --sortie clips\vod2\sans_filtre
+
+# N'analyser que le passage de 10:00 à 25:30
+.\.venv\Scripts\python.exe clips.py VODtest2.mp4 --debut 10:00 --fin 25:30 --sortie clips\vod2\extrait
 ```
 
 ## Sorties
@@ -138,7 +143,7 @@ Attention : avec `clips.py`, passer `--sortie clips\vodX\<mode>` (par exemple
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `57 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `93 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous.
 
 ## Notes et limites

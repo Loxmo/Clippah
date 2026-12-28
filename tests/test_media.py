@@ -18,6 +18,7 @@ from media import (
     probe_media,
     validate_audio_track,
 )
+from souffle import decode_analysis_audio
 
 
 @pytest.fixture(scope="module")
@@ -120,6 +121,36 @@ def test_extraction_volume_sur_video_generee(
         assert level == pytest.approx(-23.01, abs=0.1)
     for level in curve.levels[4:]:
         assert level == pytest.approx(-9.03, abs=0.1)
+
+
+def test_extraction_volume_sur_une_partie_avec_debut_et_duree(
+    generated_video: Path, tools: FFmpegTools
+) -> None:
+    curve = extract_volume_curve(
+        generated_video, 0, tools=tools, start=2.0, duration=2.0
+    )
+
+    assert list(curve.times) == pytest.approx([0.0, 0.5, 1.0, 1.5])
+    for level in curve.levels:
+        assert level == pytest.approx(-9.03, abs=0.1)
+
+
+def test_extraction_volume_avec_fin_seule_ne_depasse_pas_la_fin(
+    generated_video: Path, tools: FFmpegTools
+) -> None:
+    curve = extract_volume_curve(generated_video, 0, tools=tools, duration=2.0)
+
+    assert list(curve.times) == pytest.approx([0.0, 0.5, 1.0, 1.5])
+    for level in curve.levels:
+        assert level == pytest.approx(-23.01, abs=0.1)
+
+
+def test_decode_audio_sur_une_partie(generated_video: Path, tools: FFmpegTools) -> None:
+    audio = decode_analysis_audio(
+        generated_video, 0, tools=tools, start=2.0, duration=2.0
+    )
+
+    assert audio.size == pytest.approx(32000, abs=16)
 
 
 def test_choix_encodeur_reel(tools: FFmpegTools) -> None:

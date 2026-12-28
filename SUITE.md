@@ -7,6 +7,10 @@ passe-haut 150 Hz et le modèle whisper small ne sont pas retenus.
 Un test échoue (3 pics au lieu de 1), documenté dans README.md.
 Transcriptions faites avec whisper.cpp Vulkan et large-v3-turbo, sous-titres
 ajustés (2 lignes de 42 caractères max) et rangés par clip dans clips/.
+Notation Ollama mise en pause (le code notation.py est conservé) : elle n'a
+pas fait mieux que le hasard contre les choix manuels de l'utilisateur, et
+ces choix dépendent d'actions visibles à l'écran (le texte transcrit seul ne
+suffit pas).
 
 # Étapes, dans l'ordre
 1. VODtest2 : version par défaut. Réussi si au moins 5 bons sur 10. (fait)
@@ -15,7 +19,9 @@ ajustés (2 lignes de 42 caractères max) et rangés par clip dans clips/.
 4. whisper.cpp (Vulkan), large-v3-turbo, sur 30 candidats seulement,
    pas sur toute la VOD. Réussi si le texte est compréhensible. (fait)
 5. Ollama, petit modèle (~4B) : note les 30 candidats et garde 10.
-   Réussi s'il fait mieux que la version 1 sur les deux VOD. (en cours)
+   Réussi s'il fait mieux que la version 1 sur les deux VOD.
+   (en pause : pas mieux que le hasard contre les choix manuels, qui
+   dépendent d'actions visibles à l'écran ; code conservé)
 6. Format vertical 9:16, puis sous-titres.
 7. Petite interface : regarder, garder ou jeter.
 8. Envoi YouTube (privé d'abord), puis TikTok (brouillon en sandbox).
