@@ -17,7 +17,7 @@ from youtube import PORTEES, URL_CHAINE, URL_JETON, URL_REVOCATION
 
 SECRETS = ("secret-client", "acces-1", "acces-2", "renouvellement-1")
 FICHIER = json.dumps(
-    {"installed": {"client_id": "client", "client_secret": "secret-client"}}
+    {"installed": {"client_id": "123456-abc.apps.googleusercontent.com", "client_secret": "secret-client"}}
 ).encode()
 
 
@@ -100,6 +100,7 @@ def test_connexion_complete_sans_montrer_de_secret(client, google, dossier) -> N
         "chaine": "Ma chaîne",
         "en_attente": False,
         "erreur": None,
+        "activation": None,
     }
     assert not any(secret in page + reponse.text for secret in SECRETS)
     _, formulaire, _ = google.appels[0]
@@ -152,10 +153,13 @@ def test_api_pas_activee_garde_l_autorisation(client, google) -> None:
     etat = client.get("/api/youtube").get_json()
     assert etat["connecte"] is True and etat["chaine"] is None
     assert "YouTube Data API v3" in etat["erreur"]
+    # Le lien ouvre le projet du fichier, pas le dernier projet consulté.
+    assert etat["activation"].endswith("/overview?project=123456")
 
     google.reponses[URL_CHAINE] = {"items": [{"snippet": {"title": "Ma chaîne"}}]}
     etat = client.post("/api/youtube/verifier").get_json()
     assert etat["chaine"] == "Ma chaîne" and etat["erreur"] is None
+    assert etat["activation"] is None
 
 
 def test_jeton_renouvele_puis_autorisation_retiree(client, google, dossier) -> None:

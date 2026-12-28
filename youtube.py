@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import threading
 import time
@@ -30,6 +31,14 @@ URL_AUTORISATION = "https://accounts.google.com/o/oauth2/v2/auth"
 URL_JETON = "https://oauth2.googleapis.com/token"
 URL_REVOCATION = "https://oauth2.googleapis.com/revoke"
 URL_CHAINE = "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
+URL_ACTIVATION = (
+    "https://console.developers.google.com/apis/api/youtube.googleapis.com/overview"
+)
+API_INACTIVE = (
+    "« YouTube Data API v3 » n'est pas encore active dans le projet Google de ton "
+    "fichier. Active-la avec le lien, puis laisse cette page ouverte : un nouvel "
+    "essai est fait toutes les 20 secondes. Google peut mettre quelques minutes."
+)
 # Envoyer des vidéos, et lire le nom de la chaîne pour vérifier que c'est la bonne.
 PORTEES = (
     "https://www.googleapis.com/auth/youtube.upload",
@@ -96,10 +105,7 @@ def _erreur_google(code: int, contenu: bytes) -> YouTubeErreur:
             "Google ne reconnaît pas ces identifiants. Télécharge à nouveau le fichier."
         )
     if "accessNotConfigured" in texte or "SERVICE_DISABLED" in texte:
-        return YouTubeErreur(
-            "Active « YouTube Data API v3 » dans ton projet Google, "
-            "attends quelques minutes, puis recharge cette page."
-        )
+        return YouTubeErreur(API_INACTIVE)
     if "quotaExceeded" in texte:
         return YouTubeErreur("La limite YouTube du jour est atteinte. Réessaie demain.")
     return YouTubeErreur(f"Google a refusé la demande (erreur {code}).")
@@ -223,12 +229,16 @@ class Connexion:
         """État affiché dans la page ; ne contient aucun secret."""
         with self._verrou:
             jeton = self._lire(self._jeton)
+            identifiants = self._lire(self._identifiants)
             return {
-                "identifiants": self._lire(self._identifiants) is not None,
+                "identifiants": identifiants is not None,
                 "connecte": jeton is not None,
                 "chaine": jeton.get("chaine") if jeton else None,
                 "en_attente": self._attente is not None,
                 "erreur": self._erreur,
+                "activation": _url_activation(identifiants)
+                if self._erreur == API_INACTIVE
+                else None,
             }
 
     def enregistrer_identifiants(self, contenu: bytes) -> None:
@@ -395,6 +405,13 @@ class Connexion:
         temporaire = fichier.with_suffix(".tmp")
         temporaire.write_text(json.dumps(donnees), encoding="utf-8")
         os.replace(temporaire, fichier)
+
+
+def _url_activation(identifiants: dict[str, Any] | None) -> str:
+    """Page d'activation de l'API, dans le projet qui a créé les identifiants."""
+    # Un identifiant de client commence par le numéro de son projet.
+    numero = re.match(r"(\d+)-", (identifiants or {}).get("client_id", ""))
+    return URL_ACTIVATION + (f"?project={numero[1]}" if numero else "")
 
 
 def _acces(reponse: dict[str, Any]) -> dict[str, Any]:

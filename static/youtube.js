@@ -12,6 +12,7 @@
     annuler: document.getElementById("btn-youtube-annuler"),
     deconnecter: document.getElementById("btn-youtube-deconnecter"),
   };
+  const activation = document.getElementById("youtube-activation");
   let suivi = null;
 
   function afficherMessage(texte, erreur = false) {
@@ -38,12 +39,17 @@
     boutons.annuler.hidden = !attente;
     boutons.deconnecter.hidden = attente || !connecte;
     lien.hidden = !attente || !lien.hasAttribute("href");
-    if (donnees.erreur) {
-      afficherMessage(donnees.erreur, true);
+    // Un message d'un ancien essai disparaît dès que l'état change.
+    afficherMessage(donnees.erreur || "", Boolean(donnees.erreur));
+    activation.hidden = !donnees.activation;
+    if (donnees.activation) {
+      activation.href = donnees.activation;
     }
     clearTimeout(suivi);
     if (attente) {
-      suivi = setTimeout(actualiser, 1500);
+      suivi = setTimeout(() => actualiser(), 1500);
+    } else if (donnees.activation) {
+      suivi = setTimeout(() => actualiser("/verifier", { method: "POST" }), 20000);
     }
   }
 
@@ -74,11 +80,11 @@
     Object.values(boutons).forEach((bouton) => { bouton.disabled = false; });
   }
 
-  async function actualiser() {
+  async function actualiser(action = "", options = {}) {
     try {
-      afficher(await demander("", {}));
+      afficher(await demander(action, options));
     } catch {
-      suivi = setTimeout(actualiser, 5000);
+      suivi = setTimeout(() => actualiser(action, options), 5000);
     }
   }
 
