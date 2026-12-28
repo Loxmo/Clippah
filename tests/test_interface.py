@@ -1,0 +1,428 @@
+"""Tests de l'interface web locale de tri des clips."""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+from pathlib import Path
+
+import pytest
+
+import interface
+from interface import (
+    ChoiceStore,
+    create_app,
+    discover_clips,
+    parse_srt_cues,
+)
+
+SRT_VOD1 = """1
+00:00:00,500 --> 00:00:02,000
+Bonjour tout le monde
+
+2
+00:00:02,500 --> 00:00:05,000
+Deuxième réplique
+"""
+
+
+@pytest.fixture
+def arbre(tmp_path: Path) -> dict[str, Path]:
+    racine = tmp_path / "clips"
+    lignes_par_serie: dict[str, list[tuple[str, float, float, float]]] = {}
+
+    def ajouter(
+        serie: str,
+        clip: str,
+        debut: float,
+        fin: float,
+        score: float = 10.0,
+        srt: str | None = SRT_VOD1,
+    ) -> None:
+        dossier = racine / serie
+        dossier.mkdir(parents=True, exist_ok=True)
+        lignes_par_serie.setdefault(serie, []).append(
+            (clip, debut, fin, score)
+        )
+        clip_dir = dossier / clip
+        clip_dir.mkdir(exist_ok=True)
+        (clip_dir / f"{clip}.mp4").write_bytes(
+            b"FAKEVIDEO-" + f"{serie}/{clip}".encode("utf-8")
+        )
+        if srt is not None:
+            (clip_dir / f"{clip}.srt").write_text(srt, encoding="utf-8")
+
+    ajouter("vod1", "clip_01", 60.0, 90.0, 12.5)
+    ajouter("vod1", "clip_02", 100.0, 130.0, 11.0)
+    ajouter("vod2/standard", "clip_01", 827.0, 857.0, 29.15)
+    ajouter("vod2/standard", "clip_02", 1093.0, 1123.0, 22.73)
+    ajouter("vod2/reparti", "clip_01", 827.0, 857.0, 29.15)
+    ajouter("vod2/reparti", "clip_02", 1057.5, 1087.5, 21.87)
+    ajouter("vod3/autre", "clip_01", 10.0, 40.0, 15.0, srt=None)
+
+    for serie, lignes in lignes_par_serie.items():
+        with (racine / serie / "clips.csv").open(
+            "w", encoding="utf-8", newline=""
+        ) as handle:
+            writer = csv.writer(handle, lineterminator="\n")
+            writer.writerow(["nom", "debut", "fin", "score"])
+            for clip, debut, fin, score in lignes:
+                writer.writerow(
+                    [f"{clip}.mp4", f"{debut:.3f}", f"{fin:.3f}", f"{score:.2f}"]
+                )
+
+    sans_csv = racine / "vod4" / "sans_csv" / "clip_01"
+    sans_csv.mkdir(parents=True)
+    (sans_csv / "clip_01.mp4").write_bytes(b"pas de clips.csv")
+
+    return {"tmp": tmp_path, "clips": racine, "choix": tmp_path / "choix.csv"}
+
+
+def _client(arbre: dict[str, Path]):
+    app = create_app(arbre["clips"], arbre["choix"])
+    app.config["TESTING"] = True
+    return app.test_client()
+
+
+def _url_clip(client, vod: str, debut: float, fin: float) -> dict:
+    donnees = client.get("/api/clips").get_json()
+    for clip in donnees["clips"]:
+        if (
+            clip["vod"] == vod
+            and abs(clip["debut"] - debut) < 1e-6
+            and abs(clip["fin"] - fin) < 1e-6
+        ):
+            return clip
+    raise AssertionError(f"clip introuvable : {vod} {debut}-{fin}")
+
+
+def _snapshot(dossier: Path) -> dict[str, tuple[str, int]]:
+    etat = {}
+    for chemin in sorted(dossier.rglob("*")):
+        if chemin.is_file():
+            etat[chemin.relative_to(dossier).as_posix()] = (
+                hashlib.sha256(chemin.read_bytes()).hexdigest(),
+                chemin.stat().st_size,
+            )
+    return etat
+
+
+def test_decouverte_auto_des_dossiers_avec_clips_csv(arbre: dict[str, Path]) -> None:
+    clips = discover_clips(arbre["clips"])
+
+    assert len(clips) == 6
+    moments = [(clip.vod, clip.debut, clip.fin) for clip in clips]
+    assert moments.count(("vod2", 827.0, 857.0)) == 1
+    assert ("vod3", 10.0, 40.0) in moments
+    assert all(clip.serie != "vod4/sans_csv" for clip in clips)
+
+
+def test_api_clips_liste_les_extraits_uniques(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    reponse = client.get("/api/clips")
+
+    assert reponse.status_code == 200
+    donnees = reponse.get_json()
+    assert donnees["total"] == 6
+    assert donnees["tries"] == 0
+    assert len(donnees["clips"]) == 6
+    for clip in donnees["clips"]:
+        assert clip["choix"] is None
+        assert clip["video_url"].startswith("/media/")
+        assert clip["sous_titres_url"].endswith("/sous-titres")
+
+
+def test_nouveau_dossier_detecte_sans_redemarrer(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    assert client.get("/api/clips").get_json()["total"] == 6
+
+    nouveau = arbre["clips"] / "vod5" / "futur"
+    clip_dir = nouveau / "clip_01"
+    clip_dir.mkdir(parents=True)
+    (clip_dir / "clip_01.mp4").write_bytes(b"FAKEVIDEO-futur")
+    (nouveau / "clips.csv").write_text(
+        "nom,debut,fin,score\nclip_01.mp4,5.000,35.000,9.50\n",
+        encoding="utf-8",
+    )
+
+    donnees = client.get("/api/clips").get_json()
+    assert donnees["total"] == 7
+    assert any(
+        clip["vod"] == "vod5" and clip["debut"] == 5.0 for clip in donnees["clips"]
+    )
+
+
+def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    reponse = client.get("/")
+    html = reponse.get_data(as_text=True)
+
+    assert reponse.status_code == 200
+    for attendu in (
+        "Garder",
+        "Jeter",
+        "lecteur",
+        "sous-titres",
+        "compteur",
+        "data-clips-url",
+        "data-choix-url",
+        "static/interface.js",
+        "static/interface.css",
+    ):
+        assert attendu in html
+    assert "http://" not in html
+    assert "https://" not in html
+
+    js = client.get("/static/interface.js")
+    css = client.get("/static/interface.css")
+    assert js.status_code == 200
+    assert css.status_code == 200
+    js_text = js.get_data(as_text=True)
+    css_text = css.get_data(as_text=True)
+    for texte in (js_text, css_text):
+        assert "http://" not in texte
+        assert "https://" not in texte
+    assert "keydown" in js_text
+    assert '"g"' in js_text and '"j"' in js_text
+    assert "prochainNonTrie" in js_text
+    assert "etat.clips[index].choix === null" in js_text
+    assert "prochainNonTrie()" in js_text
+
+
+def test_choix_enregistre_a_la_racine_par_vod_debut_fin(
+    arbre: dict[str, Path],
+) -> None:
+    client = _client(arbre)
+    reponse = client.post(
+        "/api/choix",
+        json={"vod": "vod1", "debut": 60, "fin": 90, "choix": "garder"},
+    )
+
+    assert reponse.status_code == 200
+    donnees = reponse.get_json()
+    assert donnees["choix"] == "garder"
+    assert donnees["tries"] == 1
+    assert donnees["total"] == 6
+
+    assert arbre["choix"].is_file()
+    assert not (arbre["clips"] / "choix.csv").exists()
+    with arbre["choix"].open(encoding="utf-8", newline="") as handle:
+        lignes = list(csv.reader(handle))
+    assert lignes[0] == ["vod", "debut", "fin", "choix", "horodatage"]
+    assert len(lignes) == 2
+    assert lignes[1][:4] == ["vod1", "60.000", "90.000", "garder"]
+    assert lignes[1][4] != ""
+
+
+def test_choix_retrouves_au_redemarrage(arbre: dict[str, Path]) -> None:
+    client1 = _client(arbre)
+    client1.post(
+        "/api/choix",
+        json={"vod": "vod1", "debut": 60, "fin": 90, "choix": "garder"},
+    )
+
+    client2 = _client(arbre)
+    donnees = client2.get("/api/clips").get_json()
+    assert donnees["tries"] == 1
+    clip = _url_clip(client2, "vod1", 60.0, 90.0)
+    assert clip["choix"] == "garder"
+    autre = _url_clip(client2, "vod1", 100.0, 130.0)
+    assert autre["choix"] is None
+
+
+def test_changer_de_choix_remplace_sans_doublon(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    payload = {"vod": "vod2", "debut": 1057.5, "fin": 1087.5}
+    assert client.post("/api/choix", json={**payload, "choix": "garder"}).status_code == 200
+    reponse = client.post("/api/choix", json={**payload, "choix": "jeter"})
+
+    assert reponse.status_code == 200
+    assert reponse.get_json()["tries"] == 1
+    with arbre["choix"].open(encoding="utf-8", newline="") as handle:
+        lignes = list(csv.reader(handle))
+    assert len(lignes) == 2
+    assert lignes[1][:4] == ["vod2", "1057.500", "1087.500", "jeter"]
+    assert _url_clip(client, "vod2", 1057.5, 1087.5)["choix"] == "jeter"
+
+
+def test_cle_distincte_par_vod_pour_memes_bornes(tmp_path: Path) -> None:
+    store = ChoiceStore(tmp_path / "choix.csv")
+    store.set("vod1", 60.0, 90.0, "garder")
+    store.set("vod3", 60.0, 90.0, "jeter")
+
+    assert store.choix_pour("vod1", 60.0, 90.0) == "garder"
+    assert store.choix_pour("vod3", 60.0, 90.0) == "jeter"
+    with (tmp_path / "choix.csv").open(encoding="utf-8", newline="") as handle:
+        assert len(list(csv.reader(handle))) == 3
+
+
+def test_choix_invalide_et_clip_inconnu_refuses(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+
+    assert (
+        client.post(
+            "/api/choix",
+            json={"vod": "vod1", "debut": 60, "fin": 90, "choix": "supprimer"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/choix",
+            json={"vod": "vod1", "debut": 0, "fin": 30, "choix": "garder"},
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post("/api/choix", data="pas du json", content_type="application/json").status_code
+        == 400
+    )
+    assert client.post("/api/choix", json={"vod": "vod1"}).status_code == 400
+    assert (
+        client.post(
+            "/api/choix",
+            json={"vod": "vod1", "debut": 90, "fin": 60, "choix": "garder"},
+        ).status_code
+        == 400
+    )
+    assert not arbre["choix"].exists()
+
+
+def test_jeter_ne_supprime_ni_ne_deplace_aucun_fichier(
+    arbre: dict[str, Path],
+) -> None:
+    avant = _snapshot(arbre["clips"])
+    client = _client(arbre)
+
+    reponse = client.post(
+        "/api/choix",
+        json={"vod": "vod1", "debut": 60, "fin": 90, "choix": "jeter"},
+    )
+
+    assert reponse.status_code == 200
+    apres = _snapshot(arbre["clips"])
+    assert apres == avant
+    assert (arbre["clips"] / "vod1" / "clip_01" / "clip_01.mp4").is_file()
+    assert (arbre["clips"] / "vod1" / "clip_01" / "clip_01.srt").is_file()
+    assert arbre["choix"].is_file()
+
+
+def test_video_servie_avec_requete_range(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    clip = _url_clip(client, "vod1", 60.0, 90.0)
+    contenu = (
+        arbre["clips"] / "vod1" / "clip_01" / "clip_01.mp4"
+    ).read_bytes()
+
+    complet = client.get(clip["video_url"])
+    assert complet.status_code == 200
+    assert complet.data == contenu
+    assert complet.headers.get("Accept-Ranges") == "bytes"
+
+    partiel = client.get(clip["video_url"], headers={"Range": "bytes=0-3"})
+    assert partiel.status_code == 206
+    assert partiel.data == contenu[:4]
+    assert "bytes 0-3/" in partiel.headers.get("Content-Range", "")
+
+
+def test_sous_titres_renvoyes_en_json(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    clip = _url_clip(client, "vod1", 60.0, 90.0)
+    reponse = client.get(clip["sous_titres_url"])
+
+    assert reponse.status_code == 200
+    cues = reponse.get_json()["cues"]
+    assert cues == [
+        {"debut": 0.5, "fin": 2.0, "texte": "Bonjour tout le monde"},
+        {"debut": 2.5, "fin": 5.0, "texte": "Deuxième réplique"},
+    ]
+
+    sans_srt = _url_clip(client, "vod3", 10.0, 40.0)
+    assert client.get(sans_srt["sous_titres_url"]).get_json()["cues"] == []
+
+
+def test_requetes_inconnues_ou_traversee_refusees(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+
+    assert client.get("/media/vod1/0.000/30.000").status_code == 404
+    assert client.get("/media/inconnu/60.000/90.000").status_code == 404
+    assert client.get("/media/vod1/abc/90.000").status_code == 404
+    assert client.get("/api/clips/vod1/0.000/30.000/sous-titres").status_code == 404
+    assert (
+        client.get("/media/vod1/%2e%2e/60.000/90.000").status_code == 404
+    )
+
+
+def test_lancement_ecoute_seulement_en_local(
+    arbre: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    capture: dict[str, object] = {}
+
+    def faux_run(self, *args, **kwargs):
+        capture.update(kwargs)
+
+    monkeypatch.setattr("flask.Flask.run", faux_run)
+    code = interface.main(
+        [
+            "--clips",
+            str(arbre["clips"]),
+            "--choix",
+            str(arbre["choix"]),
+            "--port",
+            "5123",
+        ]
+    )
+
+    assert code == 0
+    assert capture["host"] == "127.0.0.1"
+    assert capture["port"] == 5123
+    assert capture["debug"] is False
+    with pytest.raises(SystemExit):
+        interface.build_parser().parse_args(["--host", "0.0.0.0"])
+    for port in ("0", "70000", "abc"):
+        with pytest.raises(SystemExit):
+            interface.build_parser().parse_args(["--port", port])
+
+
+def test_csv_absent_ou_lignes_invalides(tmp_path: Path) -> None:
+    app_vide = create_app(tmp_path / "clips_absents", tmp_path / "choix.csv")
+    client_vide = app_vide.test_client()
+    donnees = client_vide.get("/api/clips").get_json()
+    assert donnees == {"clips": [], "tries": 0, "total": 0}
+
+    choix = tmp_path / "choix.csv"
+    choix.write_text(
+        "vod,debut,fin,choix,horodatage\n"
+        "ligne,inexistante\n"
+        "vod1,abc,90,garder,2026-01-01\n"
+        "vod1,60,90,supprimer,2026-01-01\n"
+        "vod1,60.000,90.000,garder,2026-01-01T00:00:00+00:00\n",
+        encoding="utf-8",
+    )
+    client = create_app(tmp_path / "clips_absents", choix).test_client()
+    assert client.get("/api/clips").status_code == 200
+    store = ChoiceStore(choix)
+    assert store.choix_pour("vod1", 60.0, 90.0) == "garder"
+    assert store.choix_pour("vod1", 90.0, 60.0) is None
+
+
+def test_parse_srt_cues_multilignes_et_ordre() -> None:
+    srt = (
+        "1\r\n00:00:05,000 --> 00:00:07,500\r\nLigne 1\r\nLigne 2\r\n\r\n"
+        "2\r\n00:00:00,250 --> 00:00:02,000\r\nDébut\r\n"
+    )
+    assert parse_srt_cues(srt) == [
+        {"debut": 0.25, "fin": 2.0, "texte": "Début"},
+        {"debut": 5.0, "fin": 7.5, "texte": "Ligne 1\nLigne 2"},
+    ]
+
+
+def test_lecture_automatique_du_suivant_dans_le_js(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    js = client.get("/static/interface.js").get_data(as_text=True)
+
+    assert "lecteur.play()" in js
+    assert "selectionner(suivant, true)" in js
+    assert "clip.choix = donnees.choix" in js
+    assert "evenement.repeat" in js
+    assert "compteur.textContent" in js

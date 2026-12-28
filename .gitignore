@@ -28,5 +28,9 @@ __pycache__/
 clips/
 clips.csv
 
+# Choix de tri de l'interface locale
+choix.csv
+choix.csv.tmp
+
 # Modèles Whisper téléchargés (non versionnés)
 models/ggml-*.bin

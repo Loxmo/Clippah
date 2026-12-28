@@ -23,7 +23,7 @@ suffit pas).
    (en pause : pas mieux que le hasard contre les choix manuels, qui
    dépendent d'actions visibles à l'écran ; code conservé)
 6. Format vertical 9:16, puis sous-titres.
-7. Petite interface : regarder, garder ou jeter.
+7. Petite interface : regarder, garder ou jeter. (fait)
 8. Envoi YouTube (privé d'abord), puis TikTok (brouillon en sandbox).
 
 # Règles

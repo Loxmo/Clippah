@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tri des clips</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='interface.js') }}" defer></script>
+</head>
+<body>
+  <header class="entete">
+    <h1>Tri des clips</h1>
+    <p class="compteur">
+      Triés : <strong id="compteur">0/0</strong>
+    </p>
+  </header>
+
+  <main
+    class="mise-en-page"
+    id="application"
+    data-clips-url="{{ url_for('api_clips') }}"
+    data-choix-url="{{ url_for('api_choix') }}"
+  >
+    <aside class="panneau panneau-liste" aria-label="Liste des clips">
+      <h2>Clips</h2>
+      <ul id="liste-clips" class="liste-clips"></ul>
+    </aside>
+
+    <section class="panneau panneau-lecteur" aria-label="Lecteur vidéo">
+      <h2 id="titre-clip">Choisis un clip</h2>
+      <div class="zone-video">
+        <video id="lecteur" controls playsinline preload="metadata"></video>
+        <div id="sous-titres" class="sous-titres" aria-live="off"></div>
+      </div>
+      <div class="actions">
+        <button id="btn-garder" class="bouton garder" type="button" disabled>
+          Garder <kbd>G</kbd>
+        </button>
+        <button id="btn-jeter" class="bouton jeter" type="button" disabled>
+          Jeter <kbd>J</kbd>
+        </button>
+      </div>
+      <p id="message" class="message" role="status"></p>
+    </section>
+  </main>
+</body>
+</html>

@@ -137,13 +137,39 @@ Attention : avec `clips.py`, passer `--sortie clips\vodX\<mode>` (par exemple
 `--sortie clips\vod2\standard`) ; le dossier de sortie par défaut reste
 `clips` si l'option n'est pas donnée.
 
+## Interface web locale (tri des clips)
+
+```powershell
+.\.venv\Scripts\python.exe interface.py
+```
+
+Ouvre `http://127.0.0.1:5000` (écoute uniquement en local, pas d'option pour
+exposer sur le réseau). Options : `--port` (5000 par défaut), `--clips`
+(`clips` par défaut), `--choix` (`choix.csv` par défaut).
+
+- Détecte automatiquement tout dossier sous `clips/` qui contient un
+  `clips.csv` (y compris les futurs dossiers), regroupe les clips par VOD
+  (premier dossier sous `clips/`) et n'affiche qu'une fois les extraits
+  identiques (même VOD, même début, même fin) : 25 extraits uniques ici.
+- Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
+  affichés sur la vidéo, boutons **Garder** (`G`) et **Jeter** (`J`).
+- Après un choix, passage et lecture automatiques au clip suivant non trié ;
+  compteur `x/25`. Un clic dans la liste permet de revenir sur un clip pour
+  changer son choix.
+- Les choix sont enregistrés dans `choix.csv` à la racine du projet, avec une
+  clé `(vod, debut, fin)` en secondes : régénérer les clips ne peut pas
+  attribuer un ancien verdict à un autre moment. Le fichier est ignoré par Git.
+- « Jeter » n'écrit que `choix.csv` : aucun fichier de clip n'est supprimé,
+  déplacé ou modifié. Aucune analyse, aucun appel à Ollama, aucune ressource
+  externe (pas de CDN) : tout est servi localement.
+
 ## Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `93 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `110 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous.
 
 ## Notes et limites
