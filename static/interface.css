@@ -1435,6 +1435,45 @@ kbd {
   margin-bottom: 1rem;
 }
 
+.propositions {
+  margin-bottom: 1.25rem;
+  padding-bottom: 1.25rem;
+  border-bottom: 1px solid var(--bord);
+}
+
+.liste-titres-ia {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.liste-titres-ia + .bouton {
+  margin-top: 0.75rem;
+}
+
+.liste-titres-ia button {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: var(--panneau);
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.liste-titres-ia button:hover,
+.liste-titres-ia button[aria-pressed="true"] {
+  background: var(--actif);
+}
+
+.liste-titres-ia button[aria-pressed="true"] {
+  font-weight: 600;
+}
+
 .envoi-youtube .barre-progression {
   margin-top: 1rem;
 }

@@ -40,7 +40,9 @@ from detection import BEFORE_RATIO
 import envoi_youtube
 import export
 from media import MediaError
+import montage_fichier
 from parametres import DEFAUTS, TAILLE_LOGO_MAX, TAILLE_MUSIQUE_MAX, Parametres
+import titres_ia
 import transcription
 import youtube
 
@@ -1552,6 +1554,8 @@ def create_app(
     file_export = export.FileExport(parametres)
     connexion_youtube = youtube.Connexion(dossier_youtube)
     envois = envoi_youtube.Envois(connexion_youtube)
+    # Une seule demande à l'IA à la fois : elle occupe la carte graphique.
+    verrou_titres = threading.Lock()
     app.config["CLIPS_DIR"] = str(racine_clips)
     app.config["CHOIX_CSV"] = str(Path(choix_csv))
     app.extensions["choice_store"] = store
@@ -2045,6 +2049,44 @@ def create_app(
         except OSError:
             return jsonify({"erreur": "La vidéo ne peut pas être lue."}), 500
         return jsonify(etat_export(clip))
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/youtube/proposer")
+    def api_export_youtube_proposer(vod: str, debut: str, fin: str):
+        """Titres et description écrits par l'IA locale ; rien n'est envoyé."""
+        clip = clip_demande(vod, debut, fin)
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        try:
+            jeu, contexte = titres_ia.verifier_indications(
+                donnees.get("jeu"), donnees.get("contexte")
+            )
+            envois.enregistrer_indications(clip.video, jeu, contexte)
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except OSError:
+            return jsonify({"erreur": "Indications non enregistrées."}), 500
+        if manager.est_en_cours():
+            return jsonify({"erreur": MESSAGE_ANALYSE_EN_COURS}), 409
+        if not verrou_titres.acquire(blocking=False):
+            return jsonify({"erreur": "L'IA écrit déjà pour un autre clip."}), 409
+        try:
+            montage = montage_fichier.lire(clip.video, parametres)
+            texte = "" if montage is None else titres_ia.paroles(
+                montage.captions, montage.montage.coupes
+            )
+            propositions = titres_ia.proposer(
+                clip.video,
+                clip.pic - clip.debut,
+                clip.fin - clip.debut,
+                texte,
+                jeu,
+                contexte,
+            )
+        except titres_ia.TitresErreur as exc:
+            return jsonify({"erreur": str(exc)}), 502
+        finally:
+            verrou_titres.release()
+        return jsonify({**propositions, "clip": etat_export(clip)})
 
     @app.post("/api/export/<vod>/<debut>/<fin>/youtube/annuler")
     def api_export_youtube_annuler(vod: str, debut: str, fin: str):

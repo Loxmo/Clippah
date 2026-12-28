@@ -32,7 +32,8 @@ suffit pas).
 7. Petite interface : regarder, garder ou jeter. (fait)
 8. Envoi YouTube (privé d'abord), puis TikTok (brouillon en sandbox).
    Connexion à la chaîne (youtube.py). (fait)
-   Envoi en privé depuis Export (envoi_youtube.py) ; à essayer avec un vrai clip.
+   Envoi en privé depuis Export (envoi_youtube.py). (fait)
+   Titres et description proposés par Ollama (titres_ia.py) ; à juger à l'usage.
 
 # Règles
 Une étape à la fois, avec test et commit. Aucune dépendance CUDA.

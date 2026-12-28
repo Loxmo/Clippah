@@ -48,6 +48,12 @@
   const lienStudio = element("youtube-studio");
   const barreYoutube = element("youtube-barre");
   const etatYoutube = element("youtube-etat");
+  const jeuYoutube = element("youtube-jeu");
+  const contexteYoutube = element("youtube-contexte");
+  const boutonProposer = element("btn-youtube-proposer");
+  const etatIA = element("youtube-ia-etat");
+  const listeTitresIA = element("youtube-titres");
+  const boutonDescription = element("btn-youtube-description");
 
   const CADRAGES = {
     "camera-jeu": "Caméra et jeu",
@@ -1002,17 +1008,121 @@
     description: descriptionYoutube.value,
   });
 
+  async function garderTextes() {
+    const clip = clipActuel();
+    marquerTitre();
+    try {
+      remplacerClip(
+        await demander(clip.youtube_url, { method: "PUT", corps: textesYoutube() })
+      );
+    } catch (erreur) {
+      erreurYoutube(clip, erreur);
+    }
+  }
+
   [titreYoutube, descriptionYoutube].forEach((champ) => {
-    champ.addEventListener("change", async () => {
-      const clip = clipActuel();
-      try {
-        remplacerClip(
-          await demander(clip.youtube_url, { method: "PUT", corps: textesYoutube() })
-        );
-      } catch (erreur) {
-        erreurYoutube(clip, erreur);
-      }
+    champ.addEventListener("change", garderTextes);
+  });
+
+  /* Propositions de l'IA locale */
+
+  // Derniers textes mis par l'IA : s'ils n'ont pas été retouchés, une nouvelle
+  // demande peut les remplacer.
+  let textesIA = { titre: "", description: "" };
+
+  function marquerTitre() {
+    listeTitresIA.querySelectorAll("button").forEach((bouton) => {
+      bouton.setAttribute(
+        "aria-pressed",
+        String(bouton.textContent === titreYoutube.value)
+      );
     });
+  }
+
+  function choisirTitre(titreChoisi) {
+    titreYoutube.value = titreChoisi;
+    textesIA.titre = titreChoisi;
+  }
+
+  function afficherPropositions({ titres, description }) {
+    listeTitresIA.textContent = "";
+    titres.forEach((texte) => {
+      const ligne = document.createElement("li");
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.textContent = texte;
+      bouton.addEventListener("click", () => {
+        choisirTitre(texte);
+        garderTextes();
+      });
+      ligne.append(bouton);
+      listeTitresIA.append(ligne);
+    });
+    element("youtube-propositions").hidden = titres.length === 0;
+    if (titres.length === 0) {
+      return;
+    }
+    if (!titreYoutube.value.trim() || titreYoutube.value === textesIA.titre) {
+      choisirTitre(titres[0]);
+    }
+    const libre =
+      !descriptionYoutube.value.trim() ||
+      descriptionYoutube.value === textesIA.description;
+    textesIA.description = description;
+    boutonDescription.hidden = libre;
+    if (libre) {
+      descriptionYoutube.value = description;
+    }
+    garderTextes();
+  }
+
+  boutonDescription.addEventListener("click", () => {
+    descriptionYoutube.value = textesIA.description;
+    boutonDescription.hidden = true;
+    garderTextes();
+  });
+
+  function preparerIA(clip) {
+    const { jeu, contexte } = clip.youtube;
+    // Le jeu est souvent le même dans toute la VOD.
+    const voisin = etat.clips.find(
+      (autre) => autre.serie === clip.serie && autre.youtube.jeu
+    );
+    jeuYoutube.value = jeu || voisin?.youtube.jeu || "";
+    contexteYoutube.value = contexte;
+    textesIA = { titre: "", description: "" };
+    etatIA.textContent = "";
+    etatIA.classList.remove("erreur");
+    afficherPropositions({ titres: [] });
+  }
+
+  boutonProposer.addEventListener("click", async () => {
+    const clip = clipActuel();
+    const memeClip = () => clipActuel().youtube_url === clip.youtube_url;
+    const corps = { jeu: jeuYoutube.value, contexte: contexteYoutube.value };
+    boutonProposer.disabled = true;
+    etatIA.classList.remove("erreur");
+    etatIA.textContent = "L'IA regarde le clip et écrit… Compte 10 à 30 secondes.";
+    try {
+      if (!(await enregistrer())) {
+        throw new Error("Tes corrections ne sont pas enregistrées. Réessaie.");
+      }
+      const donnees = await demander(`${clip.youtube_url}/proposer`, {
+        method: "POST",
+        corps,
+      });
+      remplacerClip(donnees.clip);
+      if (memeClip()) {
+        etatIA.textContent = "Relis avant d'envoyer : l'IA peut se tromper.";
+        afficherPropositions(donnees);
+      }
+    } catch (erreur) {
+      if (memeClip()) {
+        etatIA.textContent = erreur.message;
+        etatIA.classList.add("erreur");
+      }
+    }
+    boutonProposer.disabled = false;
   });
 
   boutonEnvoyer.addEventListener("click", async () => {
@@ -1111,6 +1221,7 @@
       const { titre: titreGarde, description } = clipActuel().youtube;
       titreYoutube.value = titreGarde || (donnees.titres[0]?.texte ?? "").slice(0, 100);
       descriptionYoutube.value = description;
+      preparerIA(clipActuel());
       majActions();
     } catch (erreur) {
       if (etat.index === index) {

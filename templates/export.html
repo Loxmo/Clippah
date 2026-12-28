@@ -131,6 +131,23 @@
 
         <section class="panneau envoi-youtube" aria-labelledby="titre-youtube">
           <h2 id="titre-youtube">YouTube</h2>
+          <div class="propositions">
+            <div class="champ">
+              <label for="youtube-jeu">Jeu (facultatif)</label>
+              <input id="youtube-jeu" type="text" maxlength="200" autocomplete="off" placeholder="Satisfactory">
+            </div>
+            <div class="champ">
+              <label for="youtube-contexte">Ce qui se passe (facultatif, mais aide beaucoup l'IA)</label>
+              <input id="youtube-contexte" type="text" maxlength="200" autocomplete="off" placeholder="Mon pote n'a plus de papier toilette en vocal">
+            </div>
+            <button id="btn-youtube-proposer" class="bouton secondaire" type="button">Proposer titres et description</button>
+            <p id="youtube-ia-etat" class="message" role="status" aria-live="polite"></p>
+            <div id="youtube-propositions" hidden>
+              <p id="youtube-choix" class="aide">Clique sur le titre que tu préfères :</p>
+              <ul id="youtube-titres" class="liste-titres-ia" aria-labelledby="youtube-choix"></ul>
+              <button id="btn-youtube-description" class="bouton secondaire" type="button" hidden>Remplacer ma description par celle de l'IA</button>
+            </div>
+          </div>
           <div class="champ">
             <label for="youtube-titre">Titre</label>
             <input id="youtube-titre" type="text" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">

@@ -364,6 +364,20 @@ description et le bouton **Envoyer en privé**.
 - Un clip déjà envoyé demande une confirmation avant d'être renvoyé. Si la fin
   d'un envoi est incertaine, la page demande de regarder dans YouTube Studio.
 
+**Proposer titres et description** demande des idées à `qwen3.5:4b`, avec Ollama,
+sur ce PC : rien ne sort de l'ordinateur et rien n'est payant. Le modèle regarde
+8 images du clip, lit les sous-titres, puis écrit jusqu'à 8 titres et une
+description. Tu choisis, tu corriges, et rien n'est envoyé sans ton clic.
+
+- **Jeu** et **Ce qui se passe** sont facultatifs. Le second aide beaucoup : les
+  paroles transcrites sont souvent fausses. Le jeu est repris pour les autres
+  clips de la même VOD.
+- Le modèle reconnaît mal les jeux : leur nom vient seulement du champ **Jeu**.
+- Les hashtags sont choisis par le code (jeu, genre vu à l'image, `#gaming`,
+  `#twitchfr`), et les titres vulgaires sont écartés.
+- L'IA se trompe parfois : relis toujours. Son effet sur les vues n'a pas été
+  mesuré. Le code est dans `titres_ia.py`.
+
 Le titre, la description et le numéro de la vidéo sont gardés dans
 `clip_XX.youtube.json`, à côté du clip. Le code est dans `envoi_youtube.py`.
 
@@ -592,7 +606,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `339 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `357 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.

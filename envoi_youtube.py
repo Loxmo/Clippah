@@ -70,6 +70,9 @@ def lire(clip: Path) -> dict[str, Any]:
     return {
         "titre": str(donnees.get("titre", "")),
         "description": str(donnees.get("description", "")),
+        # Indications données à l'IA qui propose des titres.
+        "jeu": str(donnees.get("jeu", "")),
+        "contexte": str(donnees.get("contexte", "")),
         "video": video if isinstance(video, dict) and "id" in video else None,
         # Vrai tant qu'on ne sait pas si un envoi interrompu est arrivé.
         "a_verifier": donnees.get("a_verifier") is True,
@@ -296,6 +299,10 @@ class Envois:
         with self._verrou:
             _ecrire(clip, {**lire(clip), "titre": titre, "description": description})
 
+    def enregistrer_indications(self, clip: Path, jeu: str, contexte: str) -> None:
+        with self._verrou:
+            _ecrire(clip, {**lire(clip), "jeu": jeu, "contexte": contexte})
+
     def envoyer(
         self,
         cle: str,
@@ -408,6 +415,8 @@ class Envois:
             return {
                 "titre": fiche["titre"],
                 "description": fiche["description"],
+                "jeu": fiche["jeu"],
+                "contexte": fiche["contexte"],
                 "en_cours": en_cours,
                 "progression": self._progression if en_cours else None,
                 "erreur": self._erreurs.get(cle),
