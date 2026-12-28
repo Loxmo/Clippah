@@ -28,6 +28,7 @@ def _stub_transcription(monkeypatch: pytest.MonkeyPatch):
         return 0
 
     monkeypatch.setattr(interface, "transcrire_clips", reussite)
+    monkeypatch.setattr(interface, "creer_verticales", lambda dossier, suivi: 0)
 
 
 def _ecrire_serie(
@@ -820,3 +821,45 @@ def test_aucun_fichier_existant_modifie_par_nouvelle_vod(
         assert apres[relatif] == contenu
     assert vod.read_bytes() == b"VOD-INTACTE"
     assert len(list(racine.iterdir())) == 2
+
+
+@pytest.mark.parametrize("echec", [False, True])
+def test_generation_enchaine_les_videos_verticales(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, echec: bool
+) -> None:
+    vod = tmp_path / "VOD.mp4"
+    vod.write_bytes(b"VOD")
+    client = _client(tmp_path)
+    _fake_popen(monkeypatch, action=_action_succes)
+    ordre: list[str] = []
+
+    def transcrire(dossier):
+        ordre.append("transcription")
+        return 2
+
+    def verticales(dossier, progression):
+        ordre.append("verticales")
+        progression(1, 2)
+        assert "Vidéo verticale 1 sur 2" in client.get(
+            "/api/nouvelle-vod/etat"
+        ).get_json()["message"]
+        if echec:
+            raise RuntimeError("encodage impossible (test)")
+        return 2
+
+    monkeypatch.setattr(interface, "transcrire_clips", transcrire)
+    monkeypatch.setattr(interface, "creer_verticales", verticales)
+
+    client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
+    etat = _attendre(client)
+
+    assert ordre == ["transcription", "verticales"]
+    assert etat["clips_prets"] is True
+    assert "Transcription terminee (2 clip(s))." in etat["message"]
+    if echec:
+        assert etat["etat"] == "erreur"
+        assert "encodage impossible (test)" in etat["message"]
+    else:
+        assert etat["etat"] == "termine"
+        assert "Vidéos verticales prêtes (2)." in etat["message"]
+    assert len(client.get("/api/clips").get_json()["clips"]) == 2

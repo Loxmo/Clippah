@@ -254,9 +254,9 @@ Les étapes marquées « manuel » concernent les commandes lancées à la main.
 Ce qui n'est **pas** automatique aujourd'hui : la transcription en lot pour un
 `clips.py` lancé à la main (l'écran **Nouvelle VOD** le fait en revanche
 automatiquement), la sélection automatique par Ollama (en pause, voir plus
-bas), le format vertical 9:16, l'incrustation des sous-titres et l'envoi vers
-YouTube ou TikTok. L'écran **Nouvelle VOD** lance `clips.py`, range les clips
-et les transcrit ; l'écran de tri ne fait que le tri.
+bas) et l'envoi vers YouTube ou TikTok. L'écran **Nouvelle VOD** lance
+`clips.py`, range les clips, les transcrit, cale leurs sous-titres et crée leurs
+vidéos verticales ; l'écran de tri ne fait que le tri.
 
 ### Calage des sous-titres sur la voix
 
@@ -270,6 +270,30 @@ Pour recaler des clips déjà transcrits (le premier SRT est gardé dans
 
 ```powershell
 .\.venv\Scripts\python.exe calage.py clips\vod1
+```
+
+### Vidéos verticales 9:16
+
+Après la transcription, **Nouvelle VOD** crée pour chaque clip
+`clip_XX_vertical.mp4` (1080 × 1920, sous-titres incrustés) à côté de
+`clip_XX.mp4`, qui n'est pas modifié. `montage_auto.py` choisit le cadrage :
+
+- **caméra seule**, en carré sur fond flou, quand la scène à fond rouge avec la
+  grande caméra est affichée, y compris au milieu d'un clip ;
+- **jeu large** sur fond flou pour les jeux de foot (pelouse détectée) ;
+- **caméra + jeu** si la petite caméra est à l'écran ;
+- **jeu large** dans les autres cas.
+
+Les positions des caméras et du fond rouge sont en haut de `montage_auto.py`, à
+changer si les scènes du stream changent. Les seuils ont été réglés sur trois
+VOD seulement.
+
+```powershell
+# Tous les clips d'un dossier
+.\.venv\Scripts\python.exe montage_auto.py clips\vod1
+
+# Un seul clip, avec un cadrage choisi à la main
+.\.venv\Scripts\python.exe vertical.py clips\vod1\clip_01\clip_01.mp4 --cadrage jeu-large
 ```
 
 ## Interface web locale (tri des clips)
@@ -433,7 +457,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `178 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `205 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.

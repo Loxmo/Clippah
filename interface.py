@@ -483,6 +483,20 @@ class GenerationManager:
                 return
             resume = f"Transcription terminee ({nombre} clip(s))."
             message = f"{sortie}\n{resume}" if sortie else resume
+
+            def progression(index: int, total: int) -> None:
+                self._maj(
+                    message=f"{resume}\nVidéo verticale {index} sur {total}..."
+                )
+
+            try:
+                verticales = creer_verticales(dossier, progression)
+            except Exception as exc:
+                # Les clips et leurs sous-titres restent utilisables.
+                message = f"{message}\nVidéos verticales : {exc}"
+                self._maj(etat="erreur", message=message, clips_prets=True)
+                return
+            message = f"{message}\nVidéos verticales prêtes ({verticales})."
             self._maj(etat="termine", message=message, clips_prets=True)
             return
         if sortie:
@@ -496,6 +510,14 @@ class GenerationManager:
 def transcrire_clips(dossier: str | Path) -> int:
     """Transcrit les clips ranges d'un dossier (whisper.cpp + sous_titres.py)."""
     return transcription.transcrire_clips(dossier)
+
+
+def creer_verticales(dossier: str | Path, progression: Any = None) -> int:
+    """Cree les videos verticales sous-titrees des clips d'un dossier."""
+    # Import tardif : numpy ne sert qu'a cette etape.
+    import montage_auto
+
+    return montage_auto.creer_verticales(dossier, progression)
 
 
 def _valider_generation(
