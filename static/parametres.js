@@ -154,6 +154,7 @@
     sensibilite: element("decoupe-sensibilite"),
     nombre: element("decoupe-nombre"),
     repartir: element("decoupe-repartir"),
+    accroche: element("decoupe-accroche"),
     souffle: element("decoupe-souffle"),
   };
   // Le curseur va de peu à beaucoup de moments ; l'écart en dB fait l'inverse.
@@ -177,6 +178,7 @@
     decoupe.sensibilite.value = String(SOMME_SENSIBILITE - valeurs.ecart_min);
     decoupe.nombre.value = String(valeurs.nombre);
     decoupe.repartir.checked = valeurs.repartir;
+    decoupe.accroche.checked = valeurs.accroche;
     decoupe.souffle.checked = valeurs.filtrer_souffle;
     majDecoupe();
   }
@@ -216,6 +218,7 @@
         ecart_min: SOMME_SENSIBILITE - decoupe.sensibilite.valueAsNumber,
         nombre: decoupe.nombre.valueAsNumber,
         repartir: decoupe.repartir.checked,
+        accroche: decoupe.accroche.checked,
         filtrer_souffle: decoupe.souffle.checked,
       },
       evenement.target,

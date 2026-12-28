@@ -36,6 +36,7 @@ DEFAUTS: dict[str, Any] = {
         "avant": BEFORE_RATIO,
         "nombre": 10,
         "repartir": False,
+        "accroche": True,
         "ecart_min": MIN_EXCESS_ABOVE_MEDIAN_DB,
         "filtrer_souffle": True,
     },

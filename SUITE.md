@@ -7,7 +7,11 @@ passe-haut 150 Hz et le modèle whisper small ne sont pas retenus.
 Un test échoue (3 pics au lieu de 1), documenté dans README.md.
 Transcriptions faites avec whisper.cpp Vulkan et large-v3-turbo, sous-titres
 ajustés (2 lignes de 42 caractères max) et rangés par clip dans clips/.
-Notation Ollama mise en pause (le code notation.py est conservé) : elle n'a
+Choix selon le volume et l'accroche du texte (accroche.py), actif par défaut dans
+Nouvelle VOD : 34 clips gardés sur 40 contre 31 au volume seul, sur 4 VOD, dont
+une seule (Satisfactory, 9 contre 8) est un vrai test. À confirmer sur de
+nouvelles VOD. Noter des images n'a rien apporté.
+Grille complète de notation.py mise en pause (le code est conservé) : elle n'a
 pas fait mieux que le hasard contre les choix manuels de l'utilisateur, et
 ces choix dépendent d'actions visibles à l'écran (le texte transcrit seul ne
 suffit pas).

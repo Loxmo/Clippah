@@ -386,6 +386,7 @@ class GenerationManager:
         fin: float | None,
         nombre: int,
         repartir: bool,
+        accroche: bool = False,
     ) -> list[str]:
         commande = [
             self.python,
@@ -402,6 +403,8 @@ class GenerationManager:
             commande.extend(["--fin", formater_mmss(fin)])
         if repartir:
             commande.append("--repartir")
+        if accroche:
+            commande.append("--accroche")
         decoupe = self.parametres.lire()["decoupe"]
         for option, cle in (
             ("--duree", "duree"),
@@ -421,6 +424,7 @@ class GenerationManager:
         fin: float | None,
         nombre: int,
         repartir: bool,
+        accroche: bool = False,
     ) -> dict[str, Any]:
         info = info_source_vod(vod)
         with self._verrou:
@@ -429,7 +433,7 @@ class GenerationManager:
             dossier = creer_dossier_unique(self.racine, info["chemin"])
             _ecrire_json(dossier / SOURCE_FILENAME, info)
             commande = self._commande(
-                info["chemin"], dossier, debut, fin, nombre, repartir
+                info["chemin"], dossier, debut, fin, nombre, repartir, accroche
             )
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
@@ -547,7 +551,7 @@ def creer_verticales(
 
 def _valider_generation(
     donnees: Any,
-) -> tuple[str, float, float | None, int, bool]:
+) -> tuple[str, float, float | None, int, bool, bool]:
     if not isinstance(donnees, dict):
         raise ValueError("corps JSON attendu")
     vod = donnees.get("vod")
@@ -577,7 +581,10 @@ def _valider_generation(
     repartir = donnees.get("repartir", False)
     if not isinstance(repartir, bool):
         raise ValueError("repartir doit etre un booleen")
-    return vod.strip(), debut, fin, nombre, repartir
+    accroche = donnees.get("accroche", False)
+    if not isinstance(accroche, bool):
+        raise ValueError("accroche doit etre un booleen")
+    return vod.strip(), debut, fin, nombre, repartir, accroche
 
 
 @dataclass(frozen=True)
@@ -1708,8 +1715,7 @@ def create_app(
     def api_nouvelle_vod_generer():
         donnees = request.get_json(silent=True)
         try:
-            vod, debut, fin, nombre, repartir = _valider_generation(donnees)
-            etat = manager.lancer(vod, debut, fin, nombre, repartir)
+            etat = manager.lancer(*_valider_generation(donnees))
         except GenerationOccupee as exc:
             return jsonify({"erreur": str(exc)}), 409
         except ValueError as exc:

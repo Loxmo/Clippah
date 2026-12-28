@@ -110,6 +110,7 @@ Options :
 | `--sortie DOSSIER` | `clips` | Dossier des clips et de `clips.csv`. |
 | `--filtrer-souffle` / `--no-filtrer-souffle` | actif | Écarte les pics dont la fenêtre de 0,5 s est un souffle micro (centroïde spectral < 80 Hz et énergie ≥ 250 Hz < 6 %). |
 | `--repartir` | désactivé | Découpe la VOD en 5 tranches égales et retient au plus `nombre/5` pics par tranche, sans chevauchement. |
+| `--accroche` / `--no-accroche` | désactivé | Choisit les clips parmi deux fois plus de candidats, selon leur volume et l'accroche de leur texte (voir « Choix selon le texte »). Ignoré avec `--repartir`. |
 | `--passe-haut HZ` | désactivé | Applique un filtre passe-haut uniquement à l'analyse du volume, jamais au son des clips. |
 | `--debut MM:SS` | `00:00` | Début de la partie de la VOD à analyser (format `mm:ss`). |
 | `--fin MM:SS` | fin de la VOD | Fin de la partie de la VOD à analyser (format `mm:ss`). Les clips restent dans cette zone ; `clips.csv` garde les temps depuis le début de la VOD. |
@@ -253,8 +254,7 @@ Les étapes marquées « manuel » concernent les commandes lancées à la main.
 
 Ce qui n'est **pas** automatique aujourd'hui : la transcription en lot pour un
 `clips.py` lancé à la main (l'écran **Nouvelle VOD** le fait en revanche
-automatiquement), la sélection automatique par Ollama (en pause, voir plus
-bas) et l'envoi vers YouTube ou TikTok. L'écran **Nouvelle VOD** lance
+automatiquement) et l'envoi vers YouTube ou TikTok. L'écran **Nouvelle VOD** lance
 `clips.py`, range les clips, les transcrit, cale leurs sous-titres et crée leurs
 vidéos verticales ; l'écran de tri ne fait que le tri.
 
@@ -299,7 +299,8 @@ VOD seulement.
 ### Onglet Paramètres
 
 - **Découpe des VOD** : durée des clips, place du moment fort dans le clip,
-  sensibilité, nombre de clips proposé, répartition et filtre des souffles. Ces
+  sensibilité, nombre de clips proposé, répartition, choix selon le texte et
+  filtre des souffles. Ces
   choix deviennent les options `--duree`, `--avant` et `--ecart-min` de
   `clips.py` quand une VOD est lancée depuis **Nouvelle VOD**.
 - **Vidéos verticales** : taille et position des sous-titres, zones des caméras.
@@ -398,8 +399,9 @@ nouvelle VOD :
   copiée ni déplacée**. Le champ texte permet aussi de coller le chemin
   directement (ou de continuer si `tkinter` est indisponible).
 - Champs **début** et **fin** au format `mm:ss` (`00:00` par défaut, fin vide =
-  fin de la VOD), **nombre de clips** (10 par défaut) et case **Répartir**
-  (décochée par défaut).
+  fin de la VOD), **nombre de clips** (10 par défaut), case **Répartir**
+  (décochée par défaut) et case **Choisir aussi selon le texte** (cochée par
+  défaut, voir « Choix selon le texte »).
 - **Générer** lance `clips.py` en arrière-plan, avec une liste d'arguments et
   `shell=False` (aucun passage par un shell), et `PYTHONUTF8=1` dans son
   environnement. Une seule analyse peut tourner à la fois : une deuxième
@@ -472,11 +474,43 @@ métadonnée rangée avec les clips.
   est préparée avant de supprimer les clips.
 - « Jeter » dans l'écran de tri continue de n'écrire que `choix.csv`.
 
-## Notation Ollama (en pause)
+## Choix selon le texte
 
-La notation automatique des clips par Ollama est **en pause**. Le code
-`notation.py` et ses tests sont conservés, mais `interface.py` ne l'appelle
-pas et le parcours ci-dessus ne l'utilise pas. Testée avec le modèle
+Avec `--accroche`, ou la case **Choisir aussi selon le texte** de **Nouvelle
+VOD**, `clips.py` prend deux fois plus de candidats au volume (20 pour 10 clips).
+`accroche.py` transcrit leur son avec whisper.cpp, sans découper de vidéo, puis
+`qwen3.5:4b` note l'accroche de 0 à 5 avec Ollama, sur ce PC. Les meilleurs selon
+`z(volume) + z(accroche)` sont gardés, puis découpés dans l'ordre
+chronologique. La colonne `score` de `clips.csv` reste le volume.
+
+- Avec `--repartir`, l'option est ignorée et un message le dit : cette
+  combinaison n'a pas été testée.
+- Si Ollama, le modèle ou whisper.cpp manque ou répond mal, les clips sont
+  choisis au volume seul et un avertissement s'affiche. Rien n'est téléchargé.
+- Le modèle est retiré de la carte graphique après la notation.
+- `CLIPPAH_OLLAMA_URL` change l'adresse d'Ollama
+  (`http://localhost:11434` par défaut).
+
+Mesures du 28/12/2026, d'après les choix manuels, sur les 10 clips retenus par
+VOD :
+
+| VOD | Volume seul | Volume + accroche |
+|---|---|---|
+| vod1 | 7 | 8 |
+| vod2 | 8 | 9 |
+| vod3 | 8 | 8 |
+| Satisfactory | 8 | 9 |
+| **Total** | **31 sur 40** | **34 sur 40** |
+
+Seule Satisfactory est un vrai test : la méthode a été retenue après avoir vu les
+résultats des trois autres. L'écart reste petit et doit être confirmé sur de
+nouvelles VOD. Noter aussi des images du clip n'a rien apporté : 23 clips gardés
+sur 30, comme le volume seul.
+
+## Grille de notation Ollama (en pause)
+
+La grille complète de `notation.py` est **en pause**. Son code et ses tests sont
+conservés, et `accroche.py` réutilise seulement son invite et son modèle. Testée avec le modèle
 `qwen3.5:4b` (deux passes), elle n'a pas fait mieux que le hasard contre les
 choix manuels de l'utilisateur, qui dépendent d'actions visibles à l'écran et
 pas seulement du texte transcrit.
@@ -487,7 +521,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `205 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `284 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.

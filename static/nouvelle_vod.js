@@ -8,6 +8,7 @@
   const champFin = document.getElementById("fin");
   const champNombre = document.getElementById("nombre");
   const caseRepartir = document.getElementById("repartir");
+  const caseAccroche = document.getElementById("accroche");
   const boutonParcourir = document.getElementById("btn-parcourir");
   const boutonGenerer = document.getElementById("btn-generer");
   const etatValeur = document.getElementById("etat-valeur");
@@ -135,6 +136,7 @@
       fin: champFin.value.trim(),
       nombre: Number.isInteger(nombre) ? nombre : nombreTexte,
       repartir: caseRepartir.checked,
+      accroche: caseAccroche.checked,
     };
     etatMessage.classList.remove("erreur");
     boutonGenerer.disabled = true;

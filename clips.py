@@ -16,6 +16,7 @@ from pathlib import Path
 import re
 import sys
 
+import accroche as choix_texte
 from detection import (
     BEFORE_RATIO,
     MIN_EXCESS_ABOVE_MEDIAN_DB,
@@ -194,6 +195,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--accroche",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help=(
+            "choisit les clips parmi deux fois plus de candidats, selon leur "
+            "volume et l'accroche de leur texte (whisper.cpp et Ollama ; "
+            "desactive par defaut, ignore avec --repartir)"
+        ),
+    )
+    parser.add_argument(
         "--filtrer-souffle",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -295,6 +306,7 @@ def run(
     fin: float | None = None,
     avant: float = BEFORE_RATIO,
     ecart_min: float = MIN_EXCESS_ABOVE_MEDIAN_DB,
+    accroche: bool = False,
 ) -> list[Path]:
     """Execute le pipeline complet et renvoie les clips crees."""
     tools = find_ffmpeg_tools()
@@ -317,6 +329,14 @@ def run(
         f"Zone analysee : {format_mmss(window_start)}-{format_mmss(window_end)} "
         f"({window_duration:.2f} s)"
     )
+
+    if accroche and repartir:
+        print(
+            "Choix selon le texte ignore : il ne fonctionne pas avec la "
+            "repartition sur 5 tranches."
+        )
+        accroche = False
+    max_candidats = nombre * choix_texte.FACTEUR_CANDIDATS if accroche else nombre
 
     if passe_haut is None:
         print("Analyse du volume...")
@@ -364,7 +384,7 @@ def run(
                 kept_peaks,
                 video_duration=window_duration,
                 clip_duration=duree,
-                max_clips=nombre,
+                max_clips=max_candidats,
                 before_ratio=avant,
             )
     else:
@@ -373,12 +393,16 @@ def run(
             curve.levels,
             video_duration=window_duration,
             clip_duration=duree,
-            max_clips=nombre,
+            max_clips=max_candidats,
             repartir=repartir,
             before_ratio=avant,
             min_excess_db=ecart_min,
         )
     clips = decaler_clips(clips, window_start)
+    if accroche:
+        clips = choix_texte.choisir(
+            media.path, clips, nombre, piste_audio=piste_audio, tools=tools
+        )
     output_dir = Path(sortie)
     output_dir.mkdir(parents=True, exist_ok=True)
     csv_path = output_dir / CSV_FILENAME
@@ -434,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
             fin=args.fin,
             avant=args.avant,
             ecart_min=args.ecart_min,
+            accroche=args.accroche,
         )
     except MediaError as exc:
         print(f"Erreur : {exc}", file=sys.stderr)

@@ -67,6 +67,16 @@
           <input id="repartir" type="checkbox"{% if decoupe.repartir %} checked{% endif %}>
           Répartir sur 5 tranches égales
         </label>
+        <label class="option" for="accroche">
+          <input id="accroche" type="checkbox"{% if decoupe.accroche %} checked{% endif %}>
+          Choisir aussi selon le texte
+        </label>
+        <p class="aide">
+          {{ nom_application }} transcrit deux fois plus de moments forts, puis garde ceux qui
+          sont à la fois forts et accrocheurs. C'est un peu plus long. Si Ollama
+          n'est pas disponible, seul le volume compte. Cette option est ignorée
+          avec la répartition sur 5 tranches.
+        </p>
 
         <div class="actions">
           <button id="btn-generer" class="bouton action" type="submit">
