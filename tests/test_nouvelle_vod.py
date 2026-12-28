@@ -24,7 +24,7 @@ from interface import (
 
 @pytest.fixture(autouse=True)
 def _stub_transcription(monkeypatch: pytest.MonkeyPatch):
-    def reussite(dossier):
+    def reussite(dossier, progression=None):
         return 0
 
     monkeypatch.setattr(interface, "transcrire_clips", reussite)
@@ -84,14 +84,24 @@ def _fake_popen(
             self.commande = list(commande)
             self.kwargs = dict(kwargs)
             self.returncode = code
+            self.stdout = self
             lances.append(self)
 
-        def communicate(self):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *erreur):
+            return None
+
+        def wait(self):
+            return self.returncode
+
+        def __iter__(self):
             if attente is not None:
                 assert attente.wait(timeout=5)
             if action is not None:
                 action(self.commande)
-            return sortie, None
+            return iter(sortie.splitlines(keepends=True))
 
     monkeypatch.setattr(interface.subprocess, "Popen", FauxPopen)
     return lances
@@ -384,7 +394,7 @@ def test_generation_transcrit_et_sert_les_sous_titres(
     _fake_popen(monkeypatch, action=_action_succes)
     vus: list[Path] = []
 
-    def transcrire(dossier):
+    def transcrire(dossier, progression):
         vus.append(Path(dossier))
         for clip_id in ("clip_01", "clip_02"):
             (Path(dossier) / clip_id / f"{clip_id}.srt").write_text(
@@ -419,7 +429,7 @@ def test_echec_transcription_garde_les_clips_et_affiche_erreur(
     client = _client(tmp_path)
     _fake_popen(monkeypatch, action=_action_succes)
 
-    def echec(dossier):
+    def echec(dossier, progression):
         raise transcription.TranscriptionError(
             "whisper-cli introuvable (test)"
         )
@@ -833,7 +843,7 @@ def test_generation_enchaine_les_videos_verticales(
     _fake_popen(monkeypatch, action=_action_succes)
     ordre: list[str] = []
 
-    def transcrire(dossier):
+    def transcrire(dossier, progression):
         ordre.append("transcription")
         return 2
 
@@ -866,3 +876,125 @@ def test_generation_enchaine_les_videos_verticales(
         assert etat["etat"] == "termine"
         assert "Vidéos verticales prêtes (2)." in etat["message"]
     assert len(client.get("/api/clips").get_json()["clips"]) == 2
+
+
+def test_avancement_visible_pendant_apres_et_en_cas_d_erreur(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vod = tmp_path / "ma VOD.mp4"
+    vod.write_bytes(b"VOD")
+    client = _client(tmp_path)
+    assert client.get("/api/nouvelle-vod/etat").get_json()["avancement"] is None
+    sortie = (
+        "Analyse du volume...\n"
+        '@avancement {"etape": "son", "part": 0.5, "minutes": 60}\n'
+        "@avancement pas du json\n"
+        '@avancement {"etape": "decoupe", "index": 2, "total": 2}\n'
+        "Termine : 2 clip(s) cree(s).\n"
+    )
+    lances = _fake_popen(monkeypatch, sortie=sortie, action=_action_succes)
+    vus: list[dict] = []
+
+    def etat():
+        # Chaque lecture est celle d'une page rechargee.
+        vus.append(client.get("/api/nouvelle-vod/etat").get_json())
+
+    def transcrire(dossier, progression):
+        etat()
+        progression(2, 2)
+        etat()
+        return 2
+
+    def verticales(dossier, progression, parametres):
+        progression(2, 2)
+        etat()
+        raise RuntimeError("encodage impossible (test)")
+
+    monkeypatch.setattr(interface, "transcrire_clips", transcrire)
+    monkeypatch.setattr(interface, "creer_verticales", verticales)
+    client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
+    fin = _attendre(client)
+
+    assert lances[0].kwargs["env"]["CLIPPAH_AVANCEMENT"] == "1"
+    assert lances[0].kwargs["env"]["PYTHONUNBUFFERED"] == "1"
+    assert fin["vod_nom"] == "ma VOD.mp4"
+    assert "@avancement" not in fin["message"]
+    assert "Termine : 2 clip(s) cree(s)." in fin["message"]
+    pourcentages = [vu["avancement"]["pourcentage"] for vu in [*vus, fin]]
+    assert pourcentages == sorted(pourcentages)
+    assert 0 < pourcentages[0] and pourcentages[-1] < 100
+    transcription_en_cours = vus[1]["avancement"]["etapes"]
+    assert [etape["etat"] for etape in transcription_en_cours] == [
+        "fait",
+        "fait",
+        "fait",
+        "en_cours",
+        "a_venir",
+    ]
+    assert transcription_en_cours[3]["detail"] == "clip 2 sur 2"
+    assert fin["etat"] == "erreur"
+    assert fin["avancement"]["etapes"][-1]["etat"] == "erreur"
+    assert fin["avancement"]["etapes"][-1]["detail"] == "clip 2 sur 2"
+    assert fin["avancement"]["reste"] is None
+
+    monkeypatch.setattr(interface, "creer_verticales", lambda *arguments: 2)
+    client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
+    fin = _attendre(client)
+    assert fin["avancement"]["pourcentage"] == 100
+    assert {etape["etat"] for etape in fin["avancement"]["etapes"]} == {"fait"}
+
+
+def test_echec_avant_le_premier_clip_montre_la_bonne_etape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vod = tmp_path / "VOD.mp4"
+    vod.write_bytes(b"VOD")
+    client = _client(tmp_path)
+    _fake_popen(monkeypatch, action=_action_succes)
+
+    def echec(*arguments):
+        raise RuntimeError("modele absent (test)")
+
+    monkeypatch.setattr(interface, "transcrire_clips", echec)
+    client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
+    etapes = _attendre(client)["avancement"]["etapes"]
+    assert [e["cle"] for e in etapes if e["etat"] == "erreur"] == ["transcription"]
+
+
+def test_sortie_volumineuse_ne_bloque_pas(tmp_path: Path) -> None:
+    script = tmp_path / "bavard.py"
+    script.write_text(
+        "import sys\n"
+        "for _ in range(3000):\n"
+        "    print('o' * 100)\n"
+        "    print('e' * 100, file=sys.stderr)\n"
+        "sys.exit(3)\n",
+        encoding="utf-8",
+    )
+    vod = tmp_path / "VOD.mp4"
+    vod.write_bytes(b"VOD")
+    manager = interface.GenerationManager(tmp_path / "clips", script=script)
+    manager.lancer(str(vod), 0, None, 2, False)
+    limite = time.monotonic() + 20
+    while manager.est_en_cours() and time.monotonic() < limite:
+        time.sleep(0.02)
+    etat = manager.etat()
+    assert etat["etat"] == "erreur"
+    assert "code 3" in etat["message"]
+    assert etat["message"].count("e" * 100) == 3000
+    assert etat["avancement"]["etapes"][0]["etat"] == "erreur"
+
+
+def test_page_montre_l_avancement(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    html = client.get("/nouvelle-vod").get_data(as_text=True)
+    for attendu in (
+        'role="progressbar"',
+        'aria-valuemax="100"',
+        'id="suivi-etape"',
+        'id="suivi-etapes"',
+        'id="suivi-temps"',
+        'id="suivi-raison"',
+        'id="indicateur-pourcentage"',
+    ):
+        assert attendu in html

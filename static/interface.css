@@ -727,31 +727,140 @@ kbd {
   border-radius: 999px;
 }
 
-.etat {
-  display: grid;
-  gap: 0.5rem;
-  margin-top: 1.25rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--bord);
+.suivi-vod {
+  margin-bottom: 1.5rem;
 }
 
-.etat-ligne,
+.suivi-entete {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.suivi-entete h2 {
+  margin: 0;
+}
+
+.suivi-pourcentage {
+  color: var(--vert-texte);
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.suivi-vod-nom,
+.suivi-temps,
 .etat-dossier {
   color: var(--second);
   overflow-wrap: anywhere;
 }
 
-.etat-ligne strong {
+.suivi-vod .barre-progression {
+  height: 0.625rem;
+  margin: 0.75rem 0;
+}
+
+.suivi-etape {
+  font-weight: 600;
+}
+
+.suivi-raison {
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: var(--rouge-doux);
+  color: var(--rouge-texte);
+  overflow-wrap: anywhere;
+}
+
+.suivi-raison:empty {
+  display: none;
+}
+
+.suivi-temps {
+  font-variant-numeric: tabular-nums;
+}
+
+.suivi-etapes {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 1rem 0 0;
+  border-top: 1px solid var(--bord);
+  list-style: none;
+}
+
+.etape {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.etape::before {
+  content: "○";
+  text-align: center;
+}
+
+.etape,
+.etape-etat {
+  color: var(--second);
+}
+
+.etape-fait::before {
+  content: "✓";
+  color: var(--vert-texte);
+}
+
+.etape-en_cours::before {
+  content: "●";
+  color: var(--vert-texte);
+}
+
+.etape-en_cours .etape-nom {
   color: var(--texte);
   font-weight: 600;
 }
 
-.etat-ligne .etat-en_cours,
-.etat-ligne .etat-termine {
-  color: var(--vert-texte);
+.etape-en_cours .etape-etat {
+  color: var(--texte);
 }
 
-.etat-ligne .etat-erreur {
+.etape-erreur::before {
+  content: "✕";
+}
+
+.etape-erreur,
+.etape-erreur .etape-etat,
+.en-erreur .suivi-pourcentage,
+.en-erreur .suivi-etape {
+  color: var(--rouge-texte);
+}
+
+.en-erreur .barre-progression-remplie {
+  background: var(--rouge-vif);
+}
+
+.suivi-vod .lien-tri,
+.suivi-journal {
+  margin-top: 1rem;
+}
+
+.suivi-journal summary {
+  color: var(--second);
+  cursor: pointer;
+}
+
+.suivi-journal .etat-dossier {
+  margin: 0.5rem 0;
+}
+
+.message-formulaire:empty {
+  display: none;
+}
+
+.message-formulaire.erreur {
   color: var(--rouge-texte);
 }
 

@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, render_template, request, send_file, url_for
 
+import avancement
 from detection import BEFORE_RATIO
 import export
 from media import MediaError
@@ -351,17 +352,24 @@ class GenerationManager:
         self.python = python or sys.executable
         self._popen = popen
         self._verrou = threading.Lock()
+        self._suivi: avancement.Suivi | None = None
         self._etat: dict[str, Any] = {
             "etat": "inactif",
             "message": "",
             "dossier": None,
             "vod": None,
+            "vod_nom": None,
             "clips_prets": False,
         }
 
+    def _copie(self) -> dict[str, Any]:
+        """État complet, avec l'avancement. Le verrou doit être pris."""
+        suivi = self._suivi.instantane() if self._suivi else None
+        return {**self._etat, "avancement": suivi}
+
     def etat(self) -> dict[str, Any]:
         with self._verrou:
-            return dict(self._etat)
+            return self._copie()
 
     def est_en_cours(self) -> bool:
         with self._verrou:
@@ -377,6 +385,38 @@ class GenerationManager:
     def _maj(self, **champs: Any) -> None:
         with self._verrou:
             self._etat.update(champs)
+            if self._suivi and champs.get("etat") == "termine":
+                self._suivi.terminer()
+            elif self._suivi and champs.get("etat") == "erreur":
+                self._suivi.echouer()
+
+    def _commencer(self, etape: str) -> None:
+        with self._verrou:
+            if self._suivi:
+                self._suivi.avancer(etape, 0.0)
+
+    def _avancer(self, etape: str, index: int, total: int) -> None:
+        with self._verrou:
+            if self._suivi:
+                self._suivi.clip(etape, index, total)
+
+    def _lire_sortie(self, process: Any) -> str:
+        """Lit clips.py ligne à ligne jusqu'à sa fin ; renvoie son texte.
+
+        Les erreurs arrivent dans le même tuyau, vidé sans arrêt : rien ne bloque.
+        """
+        lignes: list[str] = []
+        with process.stdout as sortie:
+            for ligne in sortie:
+                nouvelle = avancement.lire(ligne)
+                if nouvelle is None:
+                    lignes.append(ligne)
+                    continue
+                with self._verrou:
+                    if self._suivi:
+                        self._suivi.recevoir(nouvelle)
+        process.wait()
+        return "".join(lignes)
 
     def _commande(
         self,
@@ -437,11 +477,20 @@ class GenerationManager:
             )
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
+            env["PYTHONUNBUFFERED"] = "1"
+            env[avancement.VARIABLE] = "1"
+            self._suivi = avancement.Suivi(
+                nombre,
+                texte=accroche and not repartir,
+                minutes=None if fin is None else (fin - debut) / 60,
+                duree_clip=self.parametres.lire()["decoupe"]["duree"],
+            )
             self._etat = {
                 "etat": "en_cours",
                 "message": "",
                 "dossier": str(dossier),
                 "vod": info["identifiant"],
+                "vod_nom": Path(info["chemin"]).name,
                 "clips_prets": False,
             }
             try:
@@ -463,18 +512,19 @@ class GenerationManager:
                 self._etat.update(
                     etat="erreur", message=message, clips_prets=False
                 )
-                return dict(self._etat)
+                self._suivi.echouer()
+                return self._copie()
             thread = threading.Thread(
                 target=self._surveiller,
                 args=(process, dossier),
                 daemon=True,
             )
             thread.start()
-            return dict(self._etat)
+            return self._copie()
 
     def _surveiller(self, process: Any, dossier: Path) -> None:
         try:
-            sortie, _ = process.communicate()
+            sortie = self._lire_sortie(process)
             code = process.returncode
         except Exception as exc:
             sortie = str(exc)
@@ -493,8 +543,12 @@ class GenerationManager:
                 message="Clips prets. Transcription des clips en cours...",
                 clips_prets=True,
             )
+            self._commencer("transcription")
             try:
-                nombre = transcrire_clips(dossier)
+                nombre = transcrire_clips(
+                    dossier,
+                    lambda index, total: self._avancer("transcription", index, total),
+                )
             except Exception as exc:
                 # Les clips restent en place et visibles dans le tri.
                 message = (
@@ -508,10 +562,12 @@ class GenerationManager:
             message = f"{sortie}\n{resume}" if sortie else resume
 
             def progression(index: int, total: int) -> None:
+                self._avancer("verticales", index, total)
                 self._maj(
                     message=f"{resume}\nVidéo verticale {index} sur {total}..."
                 )
 
+            self._commencer("verticales")
             try:
                 verticales = creer_verticales(
                     dossier, progression, self.parametres
@@ -532,9 +588,9 @@ class GenerationManager:
         self._maj(etat="erreur", message=message, clips_prets=False)
 
 
-def transcrire_clips(dossier: str | Path) -> int:
+def transcrire_clips(dossier: str | Path, progression: Any = None) -> int:
     """Transcrit les clips ranges d'un dossier (whisper.cpp + sous_titres.py)."""
-    return transcription.transcrire_clips(dossier)
+    return transcription.transcrire_clips(dossier, progression)
 
 
 def creer_verticales(

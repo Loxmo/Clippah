@@ -7,9 +7,10 @@ du pic, après retrait de la moyenne, le centroïde spectral est inférieur à
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 import subprocess
+import tempfile
 
 import numpy as np
 
@@ -31,11 +32,13 @@ def decode_analysis_audio(
     tools: FFmpegTools | None = None,
     start: float = 0.0,
     duration: float | None = None,
+    progression: Callable[[float], None] | None = None,
 ) -> np.ndarray:
     """Décode la piste audio en mono 16 kHz float32 via FFmpeg.
 
     Si ``start`` ou ``duration`` sont fournis, seule cette partie est décodée
-    et l'échantillon 0 correspond à ``start``.
+    et l'échantillon 0 correspond à ``start``. ``progression`` reçoit la part
+    déjà lue, de 0 à 1, quand ``duration`` est connue.
     """
     if start < 0:
         raise ValueError("start doit être positif ou nul")
@@ -69,21 +72,32 @@ def decode_analysis_audio(
             "-",
         ]
     )
-    try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            encoding=None,
-            check=False,
-        )
-    except OSError as exc:
-        raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
-    if result.returncode != 0:
-        error = result.stderr.decode("utf-8", "replace").strip()
-        raise MediaError(
-            f"Échec du décodage audio de {Path(video_path).name} : {error}"
-        )
-    raw = result.stdout
+    attendu = 4 * SAMPLE_RATE * duration if duration is not None else 0
+    morceaux: list[bytes] = []
+    lus = 0
+    # Les erreurs vont dans un fichier : un tuyau plein bloquerait FFmpeg.
+    with tempfile.TemporaryFile() as erreurs:
+        try:
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=erreurs
+            )
+        except OSError as exc:
+            raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
+        with process:
+            assert process.stdout is not None
+            while morceau := process.stdout.read(1 << 20):
+                morceaux.append(morceau)
+                lus += len(morceau)
+                if progression and attendu:
+                    progression(lus / attendu)
+        if process.returncode != 0:
+            erreurs.seek(0)
+            error = erreurs.read().decode("utf-8", "replace").strip()
+            raise MediaError(
+                f"Échec du décodage audio de {Path(video_path).name} : {error}"
+            )
+    raw = b"".join(morceaux)
+    morceaux.clear()
     if len(raw) % 4 != 0:
         raise MediaError(
             f"Flux PCM invalide pour {Path(video_path).name} : "

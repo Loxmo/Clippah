@@ -5,6 +5,7 @@
   if (!indicateur) {
     return;
   }
+  const pourcentage = document.getElementById("indicateur-pourcentage");
 
   const urlEtat = indicateur.dataset.etatUrl || "/api/nouvelle-vod/etat";
   const DELAI_ACTIF = 1500;
@@ -15,8 +16,9 @@
   let requeteEnCours = false;
   let actif = false;
 
-  function afficherEtat(analyseEnCours) {
+  function afficherEtat(analyseEnCours, avancement) {
     actif = analyseEnCours;
+    pourcentage.textContent = avancement ? ` : ${avancement.pourcentage} %` : "…";
     indicateur.hidden = !analyseEnCours;
   }
 
@@ -41,7 +43,7 @@
         throw new Error(`HTTP ${reponse.status}`);
       }
       const donnees = await reponse.json();
-      afficherEtat(donnees.etat === "en_cours");
+      afficherEtat(donnees.etat === "en_cours", donnees.avancement);
     } catch (erreur) {
       programmer(DELAI_ERREUR);
       return;

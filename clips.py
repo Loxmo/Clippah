@@ -17,6 +17,7 @@ import re
 import sys
 
 import accroche as choix_texte
+from avancement import signaler, suiveur
 from detection import (
     BEFORE_RATIO,
     MIN_EXCESS_ABOVE_MEDIAN_DB,
@@ -338,6 +339,7 @@ def run(
         accroche = False
     max_candidats = nombre * choix_texte.FACTEUR_CANDIDATS if accroche else nombre
 
+    signaler("son", part=0, minutes=window_duration / 60)
     if passe_haut is None:
         print("Analyse du volume...")
     else:
@@ -352,7 +354,9 @@ def run(
         highpass_hz=passe_haut,
         start=window_start,
         duration=window_duration,
+        progression=suiveur("son"),
     )
+    signaler("moments", part=0)
     print(f"Fenetres analysees : {len(curve)} ({curve.window_seconds:.1f} s)")
 
     if filtrer_souffle:
@@ -365,6 +369,7 @@ def run(
             tools=tools,
             start=window_start,
             duration=window_duration,
+            progression=suiveur("moments"),
         )
         kept_peaks, souffle_peaks = split_souffle_peaks(peaks, audio)
         print(
@@ -425,6 +430,7 @@ def run(
             f"{format_mmss(clip.start)}-{format_mmss(clip.end)} "
             f"(pic {format_mmss(clip.peak_time)}, score {clip.score:.2f})"
         )
+        signaler("decoupe", index=index, total=len(clips))
         cut_clip(
             media.path,
             output_path,
@@ -436,6 +442,7 @@ def run(
         )
         created.append(output_path)
 
+    signaler("decoupe", part=1)
     write_clips_csv(csv_path, clips)
     print(f"Tableau ecrit : {csv_path}")
     print(f"Termine : {len(created)} clip(s) cree(s).")

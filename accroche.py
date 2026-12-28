@@ -21,6 +21,7 @@ import tempfile
 from typing import Any
 import urllib.request
 
+from avancement import signaler
 from detection import Clip
 from media import FFmpegTools
 from notation import _SCHEMA, _SYSTEME, _USER, MODELE_DEFAUT
@@ -147,6 +148,11 @@ def transcrire(
     with tempfile.TemporaryDirectory(prefix="clips_accroche_") as temporaire:
         for index, clip in enumerate(candidats, start=1):
             print(f"  Transcription {index}/{len(candidats)}", flush=True)
+            signaler(
+                "texte",
+                part=(index - 1) / (2 * len(candidats)),
+                detail=f"écoute du moment {index} sur {len(candidats)}",
+            )
             base = Path(temporaire) / f"candidat_{index:02d}"
             wav = base.with_suffix(".wav")
             transcription._executer(
@@ -190,6 +196,11 @@ def choisir(
             accroches = []
             for index, texte in enumerate(textes, start=1):
                 print(f"  Notation {index}/{len(textes)}", flush=True)
+                signaler(
+                    "texte",
+                    part=0.5 + (index - 1) / (2 * len(textes)),
+                    detail=f"note du moment {index} sur {len(textes)}",
+                )
                 accroches.append(noter_accroche(texte))
         finally:
             liberer_modele()

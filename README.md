@@ -415,9 +415,16 @@ nouvelle VOD :
   `shell=False` (aucun passage par un shell), et `PYTHONUTF8=1` dans son
   environnement. Une seule analyse peut tourner à la fois : une deuxième
   demande reçoit `409`.
-- L'état (`en cours`, `terminé`, `erreur`) et le message de `clips.py` sont
-  affichés et relus périodiquement (`GET /api/nouvelle-vod/etat`), y compris
-  après rechargement de la page. En cas d'échec de `clips.py`, un `echec.json`
+- Pendant l'analyse, la page montre l'étape exacte (par exemple « Découpe des
+  clips, clip 3 sur 10 »), les étapes faites et à venir, le pourcentage, le temps
+  écoulé et, dès qu'il est crédible, le temps restant. Le menu des autres pages
+  rappelle le pourcentage. `clips.py` donne ces nouvelles dans des lignes
+  `@avancement`, écrites seulement quand l'interface le lance ; `avancement.py`
+  les transforme en pourcentage avec des durées mesurées sur de vraies VOD.
+- L'état est relu périodiquement (`GET /api/nouvelle-vod/etat`), y compris après
+  rechargement de la page, mais il est perdu si Clippah redémarre. Une erreur
+  s'affiche avec son étape et sa raison ; le journal de `clips.py` est dans
+  « Détails techniques ». En cas d'échec de `clips.py`, un `echec.json`
   est écrit dans le dossier et ce dossier n'apparaît pas dans le tri. En cas
   d'échec de la transcription après une découpe réussie, l'état passe à
   `erreur` avec le message, aucun `echec.json` n'est écrit : les clips restent

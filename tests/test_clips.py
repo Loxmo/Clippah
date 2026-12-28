@@ -154,6 +154,7 @@ def test_run_n_analyse_que_la_partie_demandee(
         highpass_hz: float | None = None,
         start: float = 0.0,
         duration: float | None = None,
+        progression=None,
     ) -> VolumeCurve:
         curve_args["start"] = start
         curve_args["duration"] = duration

@@ -10,6 +10,7 @@ Ce module centralise tous les appels externes :
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import json
 import math
@@ -231,6 +232,13 @@ def _parse_volume_output(output: str) -> tuple[list[float], list[float]]:
     return times, levels
 
 
+def _temps_lu(ligne: str) -> float | None:
+    try:
+        return float(ligne.rsplit("pts_time:", 1)[1].split()[0])
+    except (IndexError, ValueError):
+        return None
+
+
 def extract_volume_curve(
     video_path: str | Path,
     audio_index: int = 0,
@@ -241,6 +249,7 @@ def extract_volume_curve(
     highpass_hz: float | None = None,
     start: float = 0.0,
     duration: float | None = None,
+    progression: Callable[[float], None] | None = None,
 ) -> VolumeCurve:
     """Mesure le niveau RMS de la piste audio par fenêtres successives.
 
@@ -251,7 +260,7 @@ def extract_volume_curve(
     ``start`` ou ``duration`` sont fournis, seule cette partie de la piste
     est analysée et les temps renvoyés repartent de 0. Le résultat est lu
     sur la sortie standard : aucun fichier temporaire n'est créé et la VOD
-    n'est jamais modifiée.
+    n'est jamais modifiée. ``progression`` reçoit la part déjà lue, de 0 à 1.
     """
     if window_seconds <= 0:
         raise ValueError("window_seconds doit être strictement positif")
@@ -282,7 +291,7 @@ def extract_volume_curve(
         [
             f"asetnsamples=n={samples_per_window}:p=0",
             "astats=metadata=1:reset=1",
-            "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+            "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-:direct=1",
         ]
     )
     filter_chain = ",".join(filter_parts)
@@ -313,24 +322,36 @@ def extract_volume_curve(
             "-",
         ]
     )
-    try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-    except OSError as exc:
-        raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
+    total = duration if duration is not None else media.duration - start
+    lignes: list[str] = []
+    # Les erreurs vont dans un fichier : un tuyau plein bloquerait FFmpeg.
+    with tempfile.TemporaryFile() as erreurs:
+        try:
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=erreurs,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError as exc:
+            raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
+        with process:
+            assert process.stdout is not None
+            for ligne in process.stdout:
+                lignes.append(ligne)
+                if progression and total > 0 and "pts_time:" in ligne:
+                    temps = _temps_lu(ligne)
+                    if temps is not None:
+                        progression(temps / total)
+        if process.returncode != 0:
+            erreurs.seek(0)
+            texte = erreurs.read().decode("utf-8", "replace")
+            raise MediaError(
+                f"Echec de l'analyse du volume : {_last_error_line(texte)}"
+            )
 
-    if result.returncode != 0:
-        raise MediaError(
-            "Echec de l'analyse du volume : "
-            f"{_last_error_line(result.stderr)}"
-        )
-
-    times, levels = _parse_volume_output(result.stdout)
+    times, levels = _parse_volume_output("".join(lignes))
     if duration is not None:
         kept = [
             (time, level)

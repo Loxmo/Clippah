@@ -11,6 +11,7 @@ Mêmes réglages que le parcours manuel documenté dans le README :
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import csv
 import os
 from pathlib import Path
@@ -224,6 +225,7 @@ def _lister_clips(dossier: Path) -> list[tuple[str, Path]]:
 
 def transcrire_clips(
     dossier: str | Path,
+    progression: Callable[[int, int], None] | None = None,
     *,
     whisper_cli: str | Path | None = None,
     modele: str | Path | None = None,
@@ -235,7 +237,8 @@ def transcrire_clips(
 
     En cas d'échec, lève ``TranscriptionError`` sans toucher aux vidéos ni
     aux sous-titres déjà produits. Les fichiers temporaires WAV sont isolés
-    dans un dossier temporaire supprimé automatiquement.
+    dans un dossier temporaire supprimé automatiquement. ``progression`` reçoit
+    le numéro du clip qui commence et le nombre de clips.
     """
     dossier_path = Path(dossier)
     clips = _lister_clips(dossier_path)
@@ -257,7 +260,9 @@ def transcrire_clips(
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     with tempfile.TemporaryDirectory(prefix="clips_transcription_") as tmp:
-        for clip_id, video in clips:
+        for index, (clip_id, video) in enumerate(clips, start=1):
+            if progression:
+                progression(index, len(clips))
             transcrire_clip(
                 video,
                 video.parent,

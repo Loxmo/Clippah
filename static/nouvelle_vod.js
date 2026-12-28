@@ -11,15 +11,31 @@
   const caseAccroche = document.getElementById("accroche");
   const boutonParcourir = document.getElementById("btn-parcourir");
   const boutonGenerer = document.getElementById("btn-generer");
-  const etatValeur = document.getElementById("etat-valeur");
+  const messageFormulaire = document.getElementById("message-formulaire");
+  const suivi = document.getElementById("suivi");
+  const suiviTitre = document.getElementById("suivi-titre");
+  const suiviPourcentage = document.getElementById("suivi-pourcentage");
+  const suiviVod = document.getElementById("suivi-vod");
+  const suiviBarre = document.getElementById("suivi-barre");
+  const suiviRemplie = document.getElementById("suivi-remplie");
+  const suiviEtape = document.getElementById("suivi-etape");
+  const suiviRaison = document.getElementById("suivi-raison");
+  const suiviTemps = document.getElementById("suivi-temps");
+  const suiviEtapes = document.getElementById("suivi-etapes");
+  const suiviJournal = document.getElementById("suivi-journal");
   const etatDossier = document.getElementById("etat-dossier");
   const etatMessage = document.getElementById("etat-message");
   const lienTri = document.getElementById("lien-tri");
 
-  const LIBELLES_ETAT = {
-    inactif: "inactif",
+  const TITRES = {
+    en_cours: "Analyse en cours",
+    termine: "Analyse terminée",
+    erreur: "Analyse arrêtée par une erreur",
+  };
+  const LIBELLES_ETAPE = {
+    fait: "fait",
     en_cours: "en cours",
-    termine: "terminé",
+    a_venir: "à venir",
     erreur: "erreur",
   };
   const DELAI_SONDAGE = 1500;
@@ -27,6 +43,7 @@
   let dialogueEnCours = false;
   let sondageEnCours = false;
   let etatCourant = "inactif";
+  let lectureEnEchec = false;
 
   function majBoutons() {
     const occupe = etatCourant === "en_cours";
@@ -34,16 +51,110 @@
     boutonParcourir.disabled = occupe || dialogueEnCours;
   }
 
+  function formaterDuree(secondes) {
+    if (secondes < 60) {
+      return `${secondes} s`;
+    }
+    const minutes = Math.floor(secondes / 60);
+    if (minutes < 60) {
+      return `${minutes} min ${String(secondes % 60).padStart(2, "0")} s`;
+    }
+    return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+  }
+
+  function formaterReste(secondes) {
+    if (secondes < 45) {
+      return "moins d'une minute";
+    }
+    return `environ ${Math.round(secondes / 60)} min`;
+  }
+
+  // Le texte n'est réécrit que s'il change : un lecteur d'écran ne se répète pas.
+  function ecrire(element, texte) {
+    if (element.textContent !== texte) {
+      element.textContent = texte;
+    }
+  }
+
+  function afficherEtapes(etapes) {
+    if (suiviEtapes.children.length !== etapes.length) {
+      suiviEtapes.replaceChildren(
+        ...etapes.map(() => {
+          const ligne = document.createElement("li");
+          const nom = document.createElement("span");
+          nom.className = "etape-nom";
+          const etat = document.createElement("span");
+          etat.className = "etape-etat";
+          ligne.append(nom, etat);
+          return ligne;
+        })
+      );
+    }
+    etapes.forEach((etape, index) => {
+      const ligne = suiviEtapes.children[index];
+      ligne.className = `etape etape-${etape.etat}`;
+      if (etape.etat === "en_cours") {
+        ligne.setAttribute("aria-current", "step");
+      } else {
+        ligne.removeAttribute("aria-current");
+      }
+      ecrire(ligne.children[0], etape.nom);
+      ecrire(
+        ligne.children[1],
+        etape.detail || LIBELLES_ETAPE[etape.etat] || etape.etat
+      );
+    });
+  }
+
+  function afficherSuivi(etat, donnees) {
+    const avancement = donnees.avancement;
+    suivi.hidden = etat === "inactif";
+    ecrire(suiviTitre, TITRES[etat] || "Analyse");
+    suivi.classList.toggle("en-erreur", etat === "erreur");
+    ecrire(suiviVod, donnees.vod_nom || "");
+    // La raison d'une erreur est la dernière ligne du journal.
+    const lignes = String(donnees.message || "").trim().split("\n");
+    ecrire(suiviRaison, etat === "erreur" ? lignes[lignes.length - 1].trim() : "");
+    if (!avancement) {
+      return;
+    }
+    const pourcentage = avancement.pourcentage;
+    ecrire(suiviPourcentage, `${pourcentage} %`);
+    suiviRemplie.style.width = `${pourcentage}%`;
+    suiviBarre.setAttribute("aria-valuenow", String(pourcentage));
+    afficherEtapes(avancement.etapes);
+
+    const active = avancement.etapes.find(
+      (etape) => etape.etat === "en_cours" || etape.etat === "erreur"
+    );
+    if (etat === "termine") {
+      ecrire(suiviEtape, "Tout est prêt.");
+    } else if (active) {
+      const detail = active.detail ? `, ${active.detail}` : "";
+      ecrire(
+        suiviEtape,
+        etat === "erreur"
+          ? `Erreur pendant : ${active.nom}${detail}`
+          : `${active.nom}${detail}`
+      );
+    }
+    let temps = `Temps écoulé : ${formaterDuree(avancement.ecoule)}`;
+    if (avancement.reste !== null) {
+      temps += ` · Reste ${formaterReste(avancement.reste)}`;
+    }
+    ecrire(suiviTemps, temps);
+  }
+
   function afficherEtat(donnees) {
     const etat = String(donnees.etat || "inactif");
     etatCourant = etat;
-    etatValeur.textContent = LIBELLES_ETAT[etat] || etat;
-    etatValeur.className = `etat-valeur etat-${etat}`;
+    afficherSuivi(etat, donnees);
     etatDossier.textContent = donnees.dossier
       ? `Dossier : ${donnees.dossier}`
       : "";
     etatMessage.textContent = donnees.message || "";
     etatMessage.classList.toggle("erreur", etat === "erreur");
+    suiviJournal.hidden = !donnees.message || etat === "en_cours";
     lienTri.hidden = !(
       etat === "termine" ||
       (etat === "erreur" && donnees.clips_prets === true)
@@ -52,8 +163,13 @@
   }
 
   function afficherErreur(texte) {
-    etatMessage.textContent = texte;
-    etatMessage.classList.add("erreur");
+    messageFormulaire.textContent = texte;
+    messageFormulaire.classList.add("erreur");
+  }
+
+  function effacerMessage() {
+    messageFormulaire.textContent = "";
+    messageFormulaire.classList.remove("erreur");
   }
 
   async function lireEtat() {
@@ -63,10 +179,15 @@
         throw new Error(`HTTP ${reponse.status}`);
       }
       const donnees = await reponse.json();
+      if (lectureEnEchec) {
+        lectureEnEchec = false;
+        effacerMessage();
+      }
       afficherEtat(donnees);
       return donnees;
     } catch (erreur) {
-      afficherErreur("Impossible de lire l'état de l'analyse.");
+      lectureEnEchec = true;
+      afficherErreur("Impossible de lire l'état de l'analyse. Nouvel essai…");
       return null;
     }
   }
@@ -77,12 +198,9 @@
     }
     sondageEnCours = true;
     try {
-      const donnees = await lireEtat();
-      if (
-        donnees &&
-        donnees.etat === "en_cours" &&
-        etatCourant === "en_cours"
-      ) {
+      await lireEtat();
+      // Une lecture ratée ne doit pas figer l'affichage : on réessaie.
+      if (etatCourant === "en_cours") {
         window.setTimeout(sonder, DELAI_SONDAGE);
       }
     } finally {
@@ -109,8 +227,8 @@
       }
       if (donnees.chemin) {
         champChemin.value = donnees.chemin;
-        etatMessage.classList.remove("erreur");
-        etatMessage.textContent = "Fichier choisi. La VOD n'est pas copiée.";
+        messageFormulaire.classList.remove("erreur");
+        messageFormulaire.textContent = "Fichier choisi. La VOD n'est pas copiée.";
       }
     } catch (erreur) {
       afficherErreur(
@@ -138,7 +256,7 @@
       repartir: caseRepartir.checked,
       accroche: caseAccroche.checked,
     };
-    etatMessage.classList.remove("erreur");
+    effacerMessage();
     boutonGenerer.disabled = true;
     try {
       const reponse = await fetch(application.dataset.genererUrl, {
@@ -151,6 +269,7 @@
         throw new Error(donnees.erreur || `HTTP ${reponse.status}`);
       }
       afficherEtat(donnees);
+      suivi.scrollIntoView({ block: "start" });
       if (donnees.etat === "en_cours") {
         window.setTimeout(sonder, DELAI_SONDAGE);
       }

@@ -27,6 +27,37 @@
       </div>
     </div>
 
+    <section id="suivi" class="panneau suivi-vod" aria-labelledby="suivi-titre" hidden>
+      <div class="suivi-entete">
+        <h2 id="suivi-titre">Analyse</h2>
+        <strong id="suivi-pourcentage" class="suivi-pourcentage"></strong>
+      </div>
+      <p id="suivi-vod" class="suivi-vod-nom"></p>
+      <div
+        id="suivi-barre"
+        class="barre-progression"
+        role="progressbar"
+        aria-label="Avancement de l'analyse"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="0"
+      >
+        <span id="suivi-remplie" class="barre-progression-remplie"></span>
+      </div>
+      <p id="suivi-etape" class="suivi-etape" aria-live="polite"></p>
+      <p id="suivi-raison" class="suivi-raison" role="alert"></p>
+      <p id="suivi-temps" class="suivi-temps"></p>
+      <ol id="suivi-etapes" class="suivi-etapes" aria-label="Étapes de l'analyse"></ol>
+      <p id="lien-tri" class="lien-tri" hidden>
+        <a class="lien-entete" href="{{ url_for('accueil') }}">Aller au tri des clips</a>
+      </p>
+      <details id="suivi-journal" class="suivi-journal" hidden>
+        <summary>Détails techniques</summary>
+        <p id="etat-dossier" class="etat-dossier"></p>
+        <pre id="etat-message" class="etat-message"></pre>
+      </details>
+    </section>
+
     <section class="panneau panneau-formulaire" aria-label="Générer des clips">
       <h2>Générer des clips</h2>
       <form id="formulaire-vod" novalidate>
@@ -83,6 +114,7 @@
             Générer
           </button>
         </div>
+        <p id="message-formulaire" class="message-formulaire" role="status"></p>
       </form>
 
       <p class="aide">
@@ -97,17 +129,6 @@
         voix, puis sa vidéo verticale. Si la transcription ou une vidéo échoue,
         les clips sont conservés et l'erreur s'affiche.
       </p>
-
-      <section class="etat" aria-live="polite">
-        <p class="etat-ligne">
-          État : <strong id="etat-valeur">inactif</strong>
-        </p>
-        <p id="etat-dossier" class="etat-dossier"></p>
-        <pre id="etat-message" class="etat-message"></pre>
-        <p id="lien-tri" class="lien-tri" hidden>
-          <a class="lien-entete" href="{{ url_for('accueil') }}">Aller au tri des clips</a>
-        </p>
-      </section>
     </section>
   </main>
 </body>
