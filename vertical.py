@@ -1,12 +1,13 @@
 """Vidéos verticales 1080 × 1920 avec sous-titres incrustés.
 
-Part d'un clip horizontal et de son SRT. Quatre cadrages sont possibles, et le
+Part d'un clip horizontal et de son SRT. Cinq cadrages sont possibles, et le
 cadrage peut changer pendant le clip :
 
 - ``camera-jeu`` : la caméra en haut, le jeu en dessous ;
 - ``jeu-large`` : une grande partie du jeu, sur un fond flou ;
 - ``jeu-plein`` : le jeu recadré sur toute la hauteur ;
-- ``camera-seule`` : la grande caméra en carré, sur un fond flou.
+- ``camera-seule`` : la grande caméra en carré, sur un fond flou ;
+- ``camera-pleine`` : pareil, quand la caméra remplit tout l'écran.
 
 Un écran de fin (logo et texte sur la dernière image floutée) peut être ajouté.
 
@@ -37,7 +38,7 @@ from sous_titres import Caption
 
 LARGEUR, HAUTEUR = 1080, 1920
 SOURCE_LARGEUR, SOURCE_HAUTEUR = 1920, 1080
-CADRAGES = ("camera-jeu", "jeu-large", "jeu-plein", "camera-seule")
+CADRAGES = ("camera-jeu", "jeu-large", "jeu-plein", "camera-seule", "camera-pleine")
 
 POLICE = Path(__file__).with_name("static") / "polices" / "Inter-ExtraBold.otf"
 POLICE_NOM = "Inter ExtraBold"
@@ -58,6 +59,7 @@ HAUTEUR_TITRE = {
     "jeu-large": 330,
     "jeu-plein": 330,
     "camera-seule": 190,
+    "camera-pleine": 190,
 }
 
 DUREE_MIN = 0.05  # plus court, un passage ou un texte est ignoré
@@ -68,6 +70,7 @@ HAUTEUR_TEXTE = {
     "jeu-large": 1430,
     "jeu-plein": 1376,
     "camera-seule": 1490,
+    "camera-pleine": 1490,
 }
 
 
@@ -221,6 +224,10 @@ def _filtre_plan(nom: str, cadrage: str, reglages: Reglages) -> list[str]:
         assert reglages.grande_camera is not None
         return _sur_fond_flou(
             nom, reglages.grande_camera, reglages.centre_camera, 1.0, HAUT_CAMERA_SEULE
+        )
+    if cadrage == "camera-pleine":
+        return _sur_fond_flou(
+            nom, ecran, reglages.centre_camera, 1.0, HAUT_CAMERA_SEULE
         )
     if cadrage == "jeu-plein":
         image = _decouper(ecran, LARGEUR / HAUTEUR, reglages.centre_jeu)

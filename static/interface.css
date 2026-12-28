@@ -1320,6 +1320,8 @@ kbd {
 
 .editeur-reglages {
   display: grid;
+  /* Une longue suite de cadrages ne doit pas élargir la page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   min-width: 0;
 }
@@ -1368,6 +1370,7 @@ kbd {
 .frise [data-cadrage="jeu-large"] { background: var(--teinte-3); }
 .frise [data-cadrage="jeu-plein"] { background: var(--teinte-5); }
 .frise [data-cadrage="camera-seule"] { background: var(--teinte-4); }
+.frise [data-cadrage="camera-pleine"] { background: var(--teinte-2); }
 
 .frise {
   --voile-coupe: color-mix(in srgb, var(--carte) 82%, transparent);

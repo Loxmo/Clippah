@@ -47,6 +47,7 @@
     "jeu-large": "Jeu large",
     "jeu-plein": "Jeu plein écran",
     "camera-seule": "Caméra seule",
+    "camera-pleine": "Caméra plein écran",
   };
   const BADGES = {
     absente: ["a-trier", "à créer"],
@@ -361,6 +362,8 @@
       dessinerSurFond(image, jeu, 4 / 3, mesures.haut_jeu_large);
     } else if (cadrage === "camera-seule") {
       dessinerSurFond(mesures.grande_camera, camera, 1, mesures.haut_camera_seule);
+    } else if (cadrage === "camera-pleine") {
+      dessinerSurFond(image, camera, 1, mesures.haut_camera_seule);
     } else if (cadrage === "jeu-plein") {
       dessin.drawImage(
         source, ...rogner(image, largeur / hauteur, jeu), 0, 0, largeur, hauteur
@@ -648,7 +651,7 @@
     });
     const utilise = (...noms) => plans.some((plan) => noms.includes(plan.cadrage));
     element("champ-centre-jeu").hidden = !utilise("camera-jeu", "jeu-large", "jeu-plein");
-    element("champ-centre-camera").hidden = !utilise("camera-seule");
+    element("champ-centre-camera").hidden = !utilise("camera-seule", "camera-pleine");
   }
 
   boutonCouper.addEventListener("click", () => {

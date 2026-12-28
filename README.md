@@ -279,6 +279,8 @@ Après la transcription, **Nouvelle VOD** crée pour chaque clip
 `clip_XX.mp4`, qui n'est pas modifié. `montage_auto.py` choisit le cadrage :
 
 - **caméra seule**, en carré sur fond flou, quand la grande caméra est affichée ;
+- **caméra plein écran**, dans le même style, quand la webcam remplit tout
+  l'écran, sans cadre ni fond rouge ;
 - **caméra + jeu** quand la petite caméra est à l'écran ;
 - **jeu large** sur fond flou quand il n'y a pas de caméra ;
 - **jeu large** aussi pour les jeux de foot (pelouse détectée).
@@ -288,7 +290,15 @@ Le programme regarde dix images par seconde et reconnaît chaque caméra à ses
 bords nets et, pour la grande, au fond rouge. Un passage de moins d'une seconde
 est ignoré, pour éviter les clignotements.
 
-Les deux caméras sont cherchées à un emplacement fixe : il n'a pas bougé dans les
+La caméra plein écran n'a ni bord ni couleur à elle : le programme compare les
+contours de l'image entière à ceux de la webcam, vue en petit ou en grand dans le
+clip et à 48 moments de la VOD (lue seulement). Il faut donc que la petite ou la
+grande caméra apparaisse au moins quelques fois dans la VOD, et que la VOD soit
+encore sur le disque si le clip ne montre que la caméra plein écran. Dans le
+doute, le cadrage reste celui du jeu. Cette scène n'existait dans aucune VOD :
+les essais sont simulés, en agrandissant la webcam de vraies VOD.
+
+Les deux autres caméras sont cherchées à un emplacement fixe : il n'a pas bougé dans les
 VOD contrôlées. Si tu les déplaces dans OBS, change leur emplacement dans
 **Paramètres**, « Réglage avancé ». Celui du fond rouge est en haut de
 `montage_auto.py`. Contrôle fait sur 20 extraits de 40 secondes : 797 secondes

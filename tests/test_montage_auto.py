@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import subprocess
 
@@ -191,3 +192,85 @@ def test_un_clip_en_echec_n_empeche_pas_les_autres(
     assert vus == [(1, 2), (2, 2)]
     assert casse.read_bytes() == b"CASSE"
     assert (tmp_path / "clip_02" / "clip_02_vertical.mp4").is_file()
+
+
+# Une pièce filmée par la webcam : des formes fixes, sans bord ni couleur à elle.
+PIECE = "color=0x303030:size=1920x1080:rate=10:duration={duree}," + ",".join(
+    f"drawbox={x}:{y}:{largeur}:{hauteur}:0x{gris}{gris}{gris}:fill"
+    for x, y, largeur, hauteur, gris in (
+        (0, 0, 500, 300, "70"),
+        (120, 80, 200, 420, "18"),
+        (700, 60, 340, 260, "90"),
+        (1250, 0, 180, 700, "50"),
+        (1500, 200, 420, 330, "a0"),
+        (640, 420, 420, 660, "c0"),
+        (740, 300, 230, 280, "e0"),
+        (0, 760, 460, 320, "58"),
+        (1200, 820, 720, 260, "20"),
+        (1600, 640, 160, 220, "d0"),
+    )
+)
+
+
+def _scene(duree: int, petite: str, pleine: str, piege: str = "0") -> str:
+    """Jeu sombre, avec la webcam en petit, en plein écran, ou un autre écran."""
+    return (
+        f"{PIECE.format(duree=duree)},split[p1][p2];[p1]scale=352:198[petite];"
+        f"mandelbrot=size=1920x1080:rate=10,trim=duration={duree}[piege];"
+        f"{FOND}{duree}[jeu];"
+        f"[jeu][petite]overlay=32:470:enable='{petite}'[a];"
+        f"[a][piege]overlay=enable='{piege}'[b];"
+        f"[b][p2]overlay=enable='{pleine}'"
+    )
+
+
+def test_camera_plein_ecran_sans_bord_ni_rouge(
+    tmp_path: Path, tools: FFmpegTools
+) -> None:
+    clip = _video(
+        tmp_path / "clip.mp4",
+        tools,
+        _scene(15, r"lt(t\,4)+gte(t\,12)", r"gte(t\,4)*lt(t\,8)", r"gte(t\,8)*lt(t\,12)"),
+    )
+
+    plans = montage_auto.choisir_montage(clip, tools=tools).plans
+
+    assert [plan.cadrage for plan in plans] == [
+        "camera-jeu",
+        "camera-pleine",
+        "jeu-large",  # un autre écran très chargé reste du jeu
+        "camera-jeu",
+    ]
+    assert [plan.debut for plan in plans] == pytest.approx([0, 4, 8, 12], abs=0.15)
+
+
+def test_camera_plein_ecran_reconnue_grace_a_la_vod(
+    tmp_path: Path, tools: FFmpegTools
+) -> None:
+    clip = _video(
+        tmp_path / "serie" / "clip_01" / "clip_01.mp4", tools, _scene(3, "0", "1")
+    )
+
+    # Sans rien pour comparer, on garde le jeu.
+    plans = montage_auto.choisir_montage(clip, tools=tools).plans
+    assert plans == (Plan(0.0, "jeu-large"),)
+
+    vod = _video(tmp_path / "VOD.mp4", tools, _scene(10, "1", "0"))
+    avant = vod.read_bytes()
+    (tmp_path / "serie" / "source.json").write_text(
+        json.dumps({"chemin": str(vod)}), encoding="utf-8"
+    )
+    plans = montage_auto.choisir_montage(clip, tools=tools).plans
+    assert plans == (Plan(0.0, "camera-pleine"),)
+    assert vod.read_bytes() == avant
+
+
+def test_etat_plein_ecran_sans_clignotement() -> None:
+    petite = _signal((20, 0.4), (40, -0.5))
+    pleine = _signal((20, -1.0), (15, 0.8), (2, -0.3), (13, 0.8), (10, -0.8))
+
+    assert suivre_etats(petite, _signal((60, -0.6)), pleine) == [
+        Passage(0.0, 2.0, "petite"),
+        Passage(2.0, 5.0, "pleine"),
+        Passage(5.0, 6.0, "jeu"),
+    ]

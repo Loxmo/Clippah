@@ -45,7 +45,7 @@ def test_video_verticale_avec_changement_de_cadrage(
 ) -> None:
     avant = clip.read_bytes()
     plans = tuple(
-        Plan(index * 0.5, cadrage) for index, cadrage in enumerate(vertical.CADRAGES)
+        Plan(index * 0.4, cadrage) for index, cadrage in enumerate(vertical.CADRAGES)
     )
     sortie = vertical.creer_vertical(
         clip,
