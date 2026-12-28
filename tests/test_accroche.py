@@ -312,21 +312,21 @@ def test_case_suit_les_parametres(tmp_path: Path) -> None:
     app = interface.create_app(tmp_path / "clips", tmp_path / "choix.csv")
     client = app.test_client()
     cochee = 'id="accroche" type="checkbox" checked>'
+    decochee = 'id="accroche" type="checkbox">'
 
     html = client.get("/nouvelle-vod").get_data(as_text=True)
-    assert cochee in html and "Choisir aussi selon le texte" in html
+    assert decochee in html and "Choisir aussi selon le texte" in html
     assert 'id="decoupe-accroche"' in client.get("/parametres").get_data(as_text=True)
     for script in ("nouvelle_vod.js", "parametres.js"):
         js = client.get(f"/static/{script}").get_data(as_text=True)
         assert "accroche" in js
 
-    client.post("/api/parametres", json={"decoupe": {"accroche": False}})
-    html = client.get("/nouvelle-vod").get_data(as_text=True)
-    assert 'id="accroche" type="checkbox">' in html
-    # Enregistre sur le disque et relu ; les autres reglages ne bougent pas.
-    relus = Parametres(tmp_path / "parametres").lire()["decoupe"]
-    assert relus == {**DEFAUTS["decoupe"], "accroche": False}
     client.post("/api/parametres", json={"decoupe": {"accroche": True}})
     assert cochee in client.get("/nouvelle-vod").get_data(as_text=True)
+    # Enregistre sur le disque et relu ; les autres reglages ne bougent pas.
+    relus = Parametres(tmp_path / "parametres").lire()["decoupe"]
+    assert relus == {**DEFAUTS["decoupe"], "accroche": True}
+    client.post("/api/parametres", json={"decoupe": {"accroche": False}})
+    assert decochee in client.get("/nouvelle-vod").get_data(as_text=True)
     refus = client.post("/api/parametres", json={"decoupe": {"accroche": "oui"}})
     assert refus.status_code == 400

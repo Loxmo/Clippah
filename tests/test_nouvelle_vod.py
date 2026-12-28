@@ -169,8 +169,7 @@ def test_page_nouvelle_vod_et_lien_depuis_le_tri(tmp_path: Path) -> None:
         "les clips sont conservés et l'erreur s'affiche",
     ):
         assert attendu in html
-    assert 'id="repartir" type="checkbox">' in html
-    assert 'id="accroche" type="checkbox" checked>' in html
+    assert "checked" not in html
     assert "http://" not in html
     assert "https://" not in html
 

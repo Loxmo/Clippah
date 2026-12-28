@@ -7,8 +7,9 @@ passe-haut 150 Hz et le modèle whisper small ne sont pas retenus.
 Un test échoue (3 pics au lieu de 1), documenté dans README.md.
 Transcriptions faites avec whisper.cpp Vulkan et large-v3-turbo, sous-titres
 ajustés (2 lignes de 42 caractères max) et rangés par clip dans clips/.
-Choix selon le volume et l'accroche du texte (accroche.py), actif par défaut dans
-Nouvelle VOD : 34 clips gardés sur 40 contre 31 au volume seul, sur 4 VOD, dont
+Choix selon le volume et l'accroche du texte (accroche.py), désactivé par défaut
+(case à cocher dans Nouvelle VOD ou Paramètres) : 34 clips gardés sur 40
+contre 31 au volume seul, sur 4 VOD, dont
 une seule (Satisfactory, 9 contre 8) est un vrai test. La version de clips.py
 donne 33 ou 34 sur 40, sans gain sur Satisfactory : à confirmer sur de
 nouvelles VOD. Noter des images n'a rien apporté.

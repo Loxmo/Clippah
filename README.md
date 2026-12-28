@@ -400,8 +400,8 @@ nouvelle VOD :
   directement (ou de continuer si `tkinter` est indisponible).
 - Champs **début** et **fin** au format `mm:ss` (`00:00` par défaut, fin vide =
   fin de la VOD), **nombre de clips** (10 par défaut), case **Répartir**
-  (décochée par défaut) et case **Choisir aussi selon le texte** (cochée par
-  défaut, voir « Choix selon le texte »).
+  (décochée par défaut) et case **Choisir aussi selon le texte** (décochée
+  par défaut, voir « Choix selon le texte »).
 - **Générer** lance `clips.py` en arrière-plan, avec une liste d'arguments et
   `shell=False` (aucun passage par un shell), et `PYTHONUTF8=1` dans son
   environnement. Une seule analyse peut tourner à la fois : une deuxième
