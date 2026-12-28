@@ -41,7 +41,7 @@ from commun import noms_des_clips
 from media import (
     FFmpegTools,
     MediaError,
-    choose_video_encoder,
+    encodeur_verifie,
     find_ffmpeg_tools,
     probe_media,
 )
@@ -618,7 +618,7 @@ def creer_verticales(
     if not clips:
         return 0
     tools = find_ffmpeg_tools()
-    encodeur = choose_video_encoder(tools).name
+    encodeur = encodeur_verifie(tools).name
     echecs: list[str] = []
     for index, clip in enumerate(clips, start=1):
         if progression:

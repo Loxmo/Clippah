@@ -611,6 +611,28 @@ def _test_encoder(
     return True, "test reel d'encodage et de decodage reussi"
 
 
+_encodeurs_verifies: dict[FFmpegTools, EncoderChoice] = {}
+
+
+def encodeur_verifie(tools: FFmpegTools) -> EncoderChoice:
+    """Comme ``choose_video_encoder``, sans refaire un essai déjà réussi.
+
+    Seul ``h264_amf`` est retenu : un repli sur ``libx264`` peut venir d'une
+    carte graphique occupée, il est donc vérifié à nouveau la fois suivante.
+    """
+    choix = _encodeurs_verifies.get(tools)
+    if choix is None:
+        choix = choose_video_encoder(tools)
+        if choix.name == "h264_amf":
+            _encodeurs_verifies[tools] = choix
+    return choix
+
+
+def oublier_encodeur(tools: FFmpegTools) -> None:
+    """À appeler après un échec : le prochain encodage refera l'essai."""
+    _encodeurs_verifies.pop(tools, None)
+
+
 def choose_video_encoder(
     tools: FFmpegTools | None = None,
 ) -> EncoderChoice:

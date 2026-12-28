@@ -30,8 +30,9 @@ import tempfile
 from media import (
     FFmpegTools,
     MediaError,
-    choose_video_encoder,
+    encodeur_verifie,
     find_ffmpeg_tools,
+    oublier_encodeur,
     probe_media,
 )
 from sous_titres import Caption
@@ -548,7 +549,7 @@ def creer_vertical(
     media = probe_media(source, tools)
     if montage.plans[-1].debut >= media.duration:
         raise MediaError("Un changement de cadrage est placé après la fin du clip.")
-    encodeur = encodeur or choose_video_encoder(tools).name
+    encodeur = encodeur or encodeur_verifie(tools).name
     if montage.musique and not montage.musique.is_file():
         raise MediaError(f"Musique introuvable : {montage.musique.name}")
     if outro and outro.logo and not outro.logo.is_file():
@@ -606,6 +607,7 @@ def creer_vertical(
                 check=False,
             )
             if resultat.returncode != 0 or not provisoire.is_file():
+                oublier_encodeur(tools)
                 lignes = resultat.stderr.strip().splitlines() or ["erreur inconnue"]
                 raise MediaError(f"Échec de la vidéo verticale : {lignes[-1]}")
             os.replace(provisoire, sortie)
