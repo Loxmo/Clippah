@@ -31,7 +31,7 @@
 
     <section class="panneau panneau-lecteur" aria-label="Lecteur vidéo">
       <h2 id="titre-clip">Choisis un clip</h2>
-      <div class="zone-video">
+      <div id="zone-video" class="zone-video">
         <video id="lecteur" controls playsinline preload="metadata"></video>
         <div id="sous-titres" class="sous-titres" aria-live="off"></div>
       </div>
@@ -49,6 +49,7 @@
           Démarrer près du pic (5 s avant)
         </label>
         <span class="raccourci">R : relire depuis le début</span>
+        <span class="raccourci">Échap : quitter le plein écran</span>
       </div>
       <div class="actions">
         <button id="btn-garder" class="bouton garder" type="button" disabled>
@@ -56,6 +57,9 @@
         </button>
         <button id="btn-jeter" class="bouton jeter" type="button" disabled>
           Jeter <kbd>J</kbd>
+        </button>
+        <button id="btn-agrandir" class="bouton secondaire" type="button">
+          Agrandir <kbd>F</kbd>
         </button>
       </div>
       <p id="message" class="message" role="status"></p>

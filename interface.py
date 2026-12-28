@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 from flask import Flask, abort, jsonify, render_template, request, send_file, url_for
 
 from detection import BEFORE_RATIO
+import transcription
 
 HOST = "127.0.0.1"
 PORT_DEFAUT = 5000
@@ -324,6 +325,7 @@ class GenerationManager:
             "message": "",
             "dossier": None,
             "vod": None,
+            "clips_prets": False,
         }
 
     def etat(self) -> dict[str, Any]:
@@ -384,6 +386,7 @@ class GenerationManager:
                 "message": "",
                 "dossier": str(dossier),
                 "vod": info["identifiant"],
+                "clips_prets": False,
             }
             try:
                 fabrique = self._popen or subprocess.Popen
@@ -401,7 +404,9 @@ class GenerationManager:
             except Exception as exc:
                 message = f"Impossible de lancer clips.py : {exc}"
                 _marquer_echec(dossier, message, None)
-                self._etat.update(etat="erreur", message=message)
+                self._etat.update(
+                    etat="erreur", message=message, clips_prets=False
+                )
                 return dict(self._etat)
             thread = threading.Thread(
                 target=self._surveiller,
@@ -425,16 +430,39 @@ class GenerationManager:
             except Exception as exc:
                 message = f"Rangement des clips impossible : {exc}"
                 _marquer_echec(dossier, message, code)
-                self._maj(etat="erreur", message=message)
+                self._maj(etat="erreur", message=message, clips_prets=False)
                 return
-            self._maj(etat="termine", message=sortie or "Analyse terminee.")
+            self._maj(
+                etat="en_cours",
+                message="Clips prets. Transcription des clips en cours...",
+                clips_prets=True,
+            )
+            try:
+                nombre = transcrire_clips(dossier)
+            except Exception as exc:
+                # Les clips restent en place et visibles dans le tri.
+                message = (
+                    f"Analyse terminee mais transcription impossible : {exc}"
+                )
+                if sortie:
+                    message = f"{sortie}\n{message}"
+                self._maj(etat="erreur", message=message, clips_prets=True)
+                return
+            resume = f"Transcription terminee ({nombre} clip(s))."
+            message = f"{sortie}\n{resume}" if sortie else resume
+            self._maj(etat="termine", message=message, clips_prets=True)
             return
         if sortie:
             message = f"clips.py a echoue (code {code}) : {sortie}"
         else:
             message = f"clips.py a echoue (code {code})."
         _marquer_echec(dossier, message, code)
-        self._maj(etat="erreur", message=message)
+        self._maj(etat="erreur", message=message, clips_prets=False)
+
+
+def transcrire_clips(dossier: str | Path) -> int:
+    """Transcrit les clips ranges d'un dossier (whisper.cpp + sous_titres.py)."""
+    return transcription.transcrire_clips(dossier)
 
 
 def _valider_generation(

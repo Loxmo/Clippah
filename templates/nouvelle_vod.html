@@ -72,8 +72,9 @@
 
       <p class="aide">
         La VOD n'est ni copiée ni modifiée. Chaque lancement crée un nouveau
-        dossier sous <code>clips/</code>. Les sous-titres ne sont pas générés
-        dans cette étape.
+        dossier sous <code>clips/</code>, puis transcrit chaque clip en
+        français avec whisper.cpp et génère ses sous-titres SRT. Si la
+        transcription échoue, les clips sont conservés et l'erreur s'affiche.
       </p>
 
       <section class="etat" aria-live="polite">

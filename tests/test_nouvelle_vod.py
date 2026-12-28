@@ -13,12 +13,21 @@ import time
 import pytest
 
 import interface
+import transcription
 from interface import (
     creer_dossier_unique,
     create_app,
     discover_clips,
     info_source_vod,
 )
+
+
+@pytest.fixture(autouse=True)
+def _stub_transcription(monkeypatch: pytest.MonkeyPatch):
+    def reussite(dossier):
+        return 0
+
+    monkeypatch.setattr(interface, "transcrire_clips", reussite)
 
 
 def _ecrire_serie(
@@ -153,7 +162,10 @@ def test_page_nouvelle_vod_et_lien_depuis_le_tri(tmp_path: Path) -> None:
         "data-generer-url",
         "data-etat-url",
         "ni copiée ni modifiée",
-        "sous-titres ne sont pas générés",
+        "transcrit chaque clip en",
+        "whisper.cpp",
+        "sous-titres SRT",
+        "les clips sont conservés et l'erreur s'affiche",
     ):
         assert attendu in html
     assert "checked" not in html
@@ -317,6 +329,7 @@ def test_generation_sans_shell_et_source_json(
     assert reponse.status_code == 200
     etat = _attendre(client)
     assert etat["etat"] == "termine"
+    assert etat["clips_prets"] is True
     assert "Analyse terminee" in etat["message"]
     dossier = Path(etat["dossier"])
     assert dossier.parent == tmp_path / "clips"
@@ -359,6 +372,76 @@ def test_generation_sans_shell_et_source_json(
     premier = clips["clips"][0]
     assert client.get(premier["video_url"]).data == b"FAKE-CLIP-1"
     assert client.get(premier["sous_titres_url"]).get_json()["cues"] == []
+
+
+def test_generation_transcrit_et_sert_les_sous_titres(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vod = tmp_path / "VOD.mp4"
+    vod.write_bytes(b"VOD")
+    client = _client(tmp_path)
+    _fake_popen(monkeypatch, action=_action_succes)
+    vus: list[Path] = []
+
+    def transcrire(dossier):
+        vus.append(Path(dossier))
+        for clip_id in ("clip_01", "clip_02"):
+            (Path(dossier) / clip_id / f"{clip_id}.srt").write_text(
+                "1\n00:00:00,500 --> 00:00:02,000\nBonjour\n",
+                encoding="utf-8",
+            )
+        return 2
+
+    monkeypatch.setattr(interface, "transcrire_clips", transcrire)
+
+    assert client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)}).status_code == 200
+    etat = _attendre(client)
+
+    assert etat["etat"] == "termine"
+    assert etat["clips_prets"] is True
+    assert "Transcription terminee (2 clip(s))." in etat["message"]
+    assert vus == [Path(etat["dossier"])]
+    clips = client.get("/api/clips").get_json()["clips"]
+    assert len(clips) == 2
+    for clip in clips:
+        cues = client.get(clip["sous_titres_url"]).get_json()["cues"]
+        assert cues == [
+            {"debut": 0.5, "fin": 2.0, "texte": "Bonjour"}
+        ]
+
+
+def test_echec_transcription_garde_les_clips_et_affiche_erreur(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vod = tmp_path / "VOD.mp4"
+    vod.write_bytes(b"VOD")
+    client = _client(tmp_path)
+    _fake_popen(monkeypatch, action=_action_succes)
+
+    def echec(dossier):
+        raise transcription.TranscriptionError(
+            "whisper-cli introuvable (test)"
+        )
+
+    monkeypatch.setattr(interface, "transcrire_clips", echec)
+
+    assert client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)}).status_code == 200
+    etat = _attendre(client)
+
+    assert etat["etat"] == "erreur"
+    assert etat["clips_prets"] is True
+    assert "transcription impossible" in etat["message"]
+    assert "whisper-cli introuvable (test)" in etat["message"]
+    dossier = Path(etat["dossier"])
+    assert not (dossier / "echec.json").exists()
+    assert (dossier / "clip_01" / "clip_01.mp4").is_file()
+    assert (dossier / "clip_02" / "clip_02.mp4").is_file()
+    # Les clips restent visibles dans le tri malgré l'échec de transcription.
+    clips = client.get("/api/clips").get_json()
+    assert clips["total"] == 2
+    for clip in clips["clips"]:
+        assert client.get(clip["video_url"]).status_code == 200
+        assert client.get(clip["sous_titres_url"]).get_json()["cues"] == []
 
 
 def test_generation_sans_fin_ni_repartir(

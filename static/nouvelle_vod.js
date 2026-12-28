@@ -43,7 +43,10 @@
       : "";
     etatMessage.textContent = donnees.message || "";
     etatMessage.classList.toggle("erreur", etat === "erreur");
-    lienTri.hidden = etat !== "termine";
+    lienTri.hidden = !(
+      etat === "termine" ||
+      (etat === "erreur" && donnees.clips_prets === true)
+    );
     majBoutons();
   }
 

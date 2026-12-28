@@ -182,6 +182,22 @@ body {
   background: #000;
 }
 
+.zone-video:fullscreen,
+.zone-video:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: #000;
+}
+
+.zone-video:fullscreen #lecteur,
+.zone-video:-webkit-full-screen #lecteur {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .sous-titres {
   position: absolute;
   left: 5%;

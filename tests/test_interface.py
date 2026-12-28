@@ -178,9 +178,14 @@ def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None
         'id="pres-pic"',
         "Démarrer près du pic (5 s avant)",
         "relire depuis le début",
+        'id="zone-video"',
+        'id="btn-agrandir"',
+        "Agrandir",
+        "Échap : quitter le plein écran",
     ):
         assert attendu in html
     assert 'id="pres-pic" type="checkbox" checked' in html
+    assert '<button id="btn-agrandir"' in html
     assert "http://" not in html
     assert "https://" not in html
 
@@ -206,6 +211,14 @@ def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None
     assert "lecteur.currentTime = 0" in js_text
     assert "positionDepart(clip)" in js_text
     assert "evenement.repeat" in js_text
+    assert "zoneVideo.requestFullscreen" in js_text
+    assert "document.fullscreenElement === zoneVideo" in js_text
+    assert "touche === \"f\"" in js_text
+    assert "touche === \"escape\"" in js_text
+    assert "quitterPleinEcran" in js_text
+    assert "fullscreenchange" in js_text
+    assert ":fullscreen" in css_text
+    assert ".sous-titres" in css_text
 
 
 def test_choix_enregistre_a_la_racine_par_vod_debut_fin(

@@ -3,6 +3,7 @@
 
   const application = document.getElementById("application");
   const liste = document.getElementById("liste-clips");
+  const zoneVideo = document.getElementById("zone-video");
   const lecteur = document.getElementById("lecteur");
   const sousTitres = document.getElementById("sous-titres");
   const titreClip = document.getElementById("titre-clip");
@@ -10,6 +11,7 @@
   const message = document.getElementById("message");
   const boutonGarder = document.getElementById("btn-garder");
   const boutonJeter = document.getElementById("btn-jeter");
+  const boutonAgrandir = document.getElementById("btn-agrandir");
   const selectVitesse = document.getElementById("vitesse");
   const casePresPic = document.getElementById("pres-pic");
 
@@ -196,6 +198,61 @@
     }
   }
 
+  function estPleinEcran() {
+    return document.fullscreenElement === zoneVideo;
+  }
+
+  function majBoutonAgrandir() {
+    const actif = estPleinEcran();
+    boutonAgrandir.setAttribute("aria-pressed", actif ? "true" : "false");
+    boutonAgrandir.classList.toggle("actif", actif);
+  }
+
+  function entrerPleinEcran() {
+    const demande =
+      zoneVideo.requestFullscreen || zoneVideo.webkitRequestFullscreen;
+    if (!demande) {
+      afficherMessage("Plein écran indisponible dans ce navigateur.", true);
+      return;
+    }
+    try {
+      const resultat = demande.call(zoneVideo);
+      if (resultat && typeof resultat.catch === "function") {
+        resultat.catch(() => {
+          afficherMessage("Plein écran refusé par le navigateur.", true);
+        });
+      }
+    } catch (erreur) {
+      afficherMessage("Plein écran refusé par le navigateur.", true);
+    }
+  }
+
+  function quitterPleinEcran() {
+    if (!estPleinEcran() && !document.fullscreenElement) {
+      return;
+    }
+    const sortie = document.exitFullscreen || document.webkitExitFullscreen;
+    if (!sortie) {
+      return;
+    }
+    try {
+      const resultat = sortie.call(document);
+      if (resultat && typeof resultat.catch === "function") {
+        resultat.catch(() => {});
+      }
+    } catch (erreur) {
+      // Le navigateur peut déjà avoir quitté le plein écran.
+    }
+  }
+
+  function basculerPleinEcran() {
+    if (estPleinEcran()) {
+      quitterPleinEcran();
+    } else {
+      entrerPleinEcran();
+    }
+  }
+
   function relireDepuisDebut() {
     if (etat.index < 0) {
       return;
@@ -326,6 +383,9 @@
   lecteur.addEventListener("seeked", majSousTitres);
   boutonGarder.addEventListener("click", () => choisir("garder"));
   boutonJeter.addEventListener("click", () => choisir("jeter"));
+  boutonAgrandir.addEventListener("click", basculerPleinEcran);
+  document.addEventListener("fullscreenchange", majBoutonAgrandir);
+  document.addEventListener("webkitfullscreenchange", majBoutonAgrandir);
 
   selectVitesse.addEventListener("change", () => {
     const valeur = Number(selectVitesse.value);
@@ -353,6 +413,14 @@
     ) {
       return;
     }
+    const touche = evenement.key.toLowerCase();
+    if (touche === "escape") {
+      if (estPleinEcran()) {
+        evenement.preventDefault();
+        quitterPleinEcran();
+      }
+      return;
+    }
     const cible = evenement.target;
     if (
       cible &&
@@ -363,8 +431,10 @@
     ) {
       return;
     }
-    const touche = evenement.key.toLowerCase();
-    if (touche === "g") {
+    if (touche === "f") {
+      evenement.preventDefault();
+      basculerPleinEcran();
+    } else if (touche === "g") {
       evenement.preventDefault();
       choisir("garder");
     } else if (touche === "j") {

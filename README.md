@@ -195,13 +195,14 @@ sous-dossier.
 
 ## Parcours complet pour une nouvelle VOD
 
-Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquées
-« manuel » ne sont pas automatisées par un script du dépôt.
+Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Pour une VOD lancée
+depuis l'écran **Nouvelle VOD** de l'interface (voir plus bas), les étapes 1 à
+3 (découpe, rangement, transcription et sous-titres SRT) sont automatiques.
+Les étapes marquées « manuel » concernent les commandes lancées à la main.
 
 1. **Découper les clips** avec `clips.py` dans un nouveau dossier de série,
-   ou depuis l'écran **Nouvelle VOD** de l'interface (voir plus bas), qui crée
-   le dossier, lance `clips.py` en arrière-plan et range automatiquement les
-   clips pour le tri :
+   ou depuis l'écran **Nouvelle VOD**, qui crée le dossier, lance `clips.py` en
+   arrière-plan, range les clips pour le tri et les transcrit :
 
    ```powershell
    .\.venv\Scripts\python.exe clips.py VODtest3.mp4 --sortie clips\vod3\standard
@@ -214,10 +215,12 @@ Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquée
    modifiée. Avec l'écran **Nouvelle VOD**, le dossier créé contient aussi un
    `source.json` et les clips sont rangés en `clip_XX\clip_XX.mp4`.
 
-2. **Transcrire chaque clip** (manuel, un clip à la fois) : extraire l'audio en
-   WAV mono 16 kHz avec FFmpeg, lancer `whisper-cli` en français avec le modèle
-   `large-v3-turbo` et `-ojf` (JSON complet) et `-otxt` (texte), puis convertir
-   le JSON en SRT ajusté avec `sous_titres.py`. Exemple pour `clip_01` :
+2. **Transcrire chaque clip** (automatique depuis l'écran **Nouvelle VOD** ;
+   manuel, un clip à la fois, pour un découpage lancé à la main) : extraire
+   l'audio en WAV mono 16 kHz avec FFmpeg, lancer `whisper-cli` en français
+   avec le modèle `large-v3-turbo` et `-ojf` (JSON complet) et `-otxt`
+   (texte), puis convertir le JSON en SRT ajusté avec `sous_titres.py`.
+   Exemple pour `clip_01` :
 
    ```powershell
    ffmpeg -y -i clips\vod3\standard\clip_01.mp4 -vn -ac 1 -ar 16000 "$env:TEMP\clip_01.wav"
@@ -229,9 +232,9 @@ Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquée
    ```
 
    Cela produit `clip_01.json`, `clip_01.txt` et `clip_01.srt` (2 lignes de
-   42 caractères maximum, durée 0,8 à 6 s). **Aucun script du dépôt ne boucle
-   sur tous les clips** pour lancer whisper.cpp ou `sous_titres.py` : il faut
-   répéter l'opération pour chaque clip.
+   42 caractères maximum, durée 0,8 à 6 s). L'écran **Nouvelle VOD** boucle
+   sur tous les clips avec exactement ces réglages ; pour un lancement manuel
+   de `clips.py`, il faut répéter l'opération pour chaque clip.
 
 3. **Ranger chaque clip dans son dossier** (manuel uniquement pour un
    découpage fait avec `clips.py` à la main ; l'écran **Nouvelle VOD** le fait
@@ -248,11 +251,12 @@ Voici le trajet réel depuis une nouvelle VOD jusqu'au tri. Les étapes marquée
    redémarrage ; « Jeter » ne supprime ni ne déplace aucun fichier de clip.
    Un clic dans la liste permet de revenir sur un clip déjà trié.
 
-Ce qui n'est **pas** automatique aujourd'hui : la transcription en lot et la
-génération des sous-titres, la sélection automatique par Ollama (en pause,
-voir plus bas), le format vertical 9:16, l'incrustation des sous-titres et
-l'envoi vers YouTube ou TikTok. L'écran **Nouvelle VOD** lance uniquement
-`clips.py` ; l'écran de tri ne fait que le tri.
+Ce qui n'est **pas** automatique aujourd'hui : la transcription en lot pour un
+`clips.py` lancé à la main (l'écran **Nouvelle VOD** le fait en revanche
+automatiquement), la sélection automatique par Ollama (en pause, voir plus
+bas), le format vertical 9:16, l'incrustation des sous-titres et l'envoi vers
+YouTube ou TikTok. L'écran **Nouvelle VOD** lance `clips.py`, range les clips
+et les transcrit ; l'écran de tri ne fait que le tri.
 
 ## Interface web locale (tri des clips)
 
@@ -276,11 +280,16 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   `clips/<dossier>/clip_XX/clip_XX.mp4`, avec son `clip_XX.srt` dans le même
   dossier. Un dossier qui contient un `echec.json` n'apparaît pas dans le tri.
 - Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
-  affichés sur la vidéo, boutons **Garder** (`G`) et **Jeter** (`J`).
+  affichés sur la vidéo, boutons **Garder** (`G`), **Jeter** (`J`) et
+  **Agrandir** (`F`).
 - Raccourcis clavier : `G` garder, `J` jeter, `R` relire le clip depuis le
-  début. Après `G` ou `J`, passage et lecture automatiques au clip suivant non
-  trié (recherche circulaire) ; compteur `x/25`. Un clic dans la liste permet
-  de revenir sur un clip pour changer son choix.
+  début, `F` basculer en plein écran et `Échap` quitter le plein écran. Après
+  `G` ou `J`, passage et lecture automatiques au clip suivant non trié
+  (recherche circulaire) ; compteur `x/25`. Un clic dans la liste permet de
+  revenir sur un clip pour changer son choix.
+- **Agrandir** met en plein écran le conteneur vidéo avec ses sous-titres
+  superposés (et non la vidéo seule), au format de l'écran ; `G`, `J` et `R`
+  continuent de fonctionner en plein écran.
 - Vitesse de lecture réglable (1×, 1,5×, 2×), conservée d'un clip à l'autre.
 - Option **Démarrer près du pic**, activée par défaut et mémorisée : la lecture
   commence 5 s avant l'instant réel du pic (`pic` de `clips.csv`), en tenant
@@ -320,8 +329,11 @@ nouvelle VOD :
   demande reçoit `409`.
 - L'état (`en cours`, `terminé`, `erreur`) et le message de `clips.py` sont
   affichés et relus périodiquement (`GET /api/nouvelle-vod/etat`), y compris
-  après rechargement de la page. En cas d'échec, un `echec.json` est écrit
-  dans le dossier et ce dossier n'apparaît pas dans le tri.
+  après rechargement de la page. En cas d'échec de `clips.py`, un `echec.json`
+  est écrit dans le dossier et ce dossier n'apparaît pas dans le tri. En cas
+  d'échec de la transcription après une découpe réussie, l'état passe à
+  `erreur` avec le message, aucun `echec.json` n'est écrit : les clips restent
+  en place et visibles dans le tri.
 - Chaque lancement crée un **nouveau dossier** sous `clips/`
   (`<nom_vod>_<horodatage>`, avec suffixe `-2`, `-3`, ... si nécessaire) via
   une création exclusive : aucun dossier existant n'est écrasé ni réutilisé.
@@ -330,8 +342,12 @@ nouvelle VOD :
   VOD retrouve ses verdicts, deux VOD différentes portant le même nom de
   fichier restent séparées.
 - Après un succès, les `clip_XX.mp4` sont rangés dans `clip_XX/clip_XX.mp4`
-  dans ce nouveau dossier pour être visibles dans le tri. **Aucun sous-titre
-  n'est généré** dans cette étape ; la transcription reste manuelle.
+  dans ce nouveau dossier pour être visibles dans le tri. Chaque clip est
+  ensuite transcrit automatiquement avec `whisper-cli` (Vulkan,
+  `large-v3-turbo`, `-l fr`, `-ojf`, `-otxt`) puis `sous_titres.py` produit
+  `clip_XX.srt` (mêmes réglages que le parcours manuel, WAV mono 16 kHz
+  temporaire). Si la transcription échoue, les vidéos sont conservées et
+  l'erreur s'affiche dans l'état.
 
 Sécurité : l'interface reste sur `127.0.0.1` uniquement (`debug=False`, pas
 d'option `--host`). Toute requête dont l'en-tête `Host` n'est pas
@@ -356,7 +372,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `145 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `154 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous.
 
 ## Notes et limites
