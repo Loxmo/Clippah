@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stockage</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='stockage.js') }}" defer></script>
+</head>
+<body>
+  <header class="entete">
+    <h1>Stockage</h1>
+    <div class="entete-droite">
+      <a class="lien-entete" href="{{ url_for('accueil') }}">Tri des clips</a>
+      <a class="lien-entete" href="{{ url_for('page_nouvelle_vod') }}">Nouvelle VOD</a>
+    </div>
+  </header>
+
+  <main
+    class="stockage"
+    id="stockage"
+    data-inventaire-url="{{ url_for('api_stockage') }}"
+    data-apercu-url="{{ url_for('api_stockage_apercu') }}"
+    data-supprimer-url="{{ url_for('api_stockage_supprimer') }}"
+  >
+    <section class="panneau panneau-stockage" aria-label="Dossiers de clips">
+      <div class="stockage-entete">
+        <h2>Dossiers de clips</h2>
+        <p id="stockage-resume" class="stockage-resume" aria-live="polite"></p>
+      </div>
+      <p class="aide">
+        Seuls les dossiers de clips sous <code>clips/</code> sont concernés.
+        La suppression est définitive, sans passage par la Corbeille.
+        Les VOD ne sont jamais modifiées et <code>choix.csv</code> est conservé.
+      </p>
+      <p id="alerte-analyse" class="message erreur" role="status" hidden>
+        Analyse en cours : la suppression est refusée tant qu'elle n'est pas terminée.
+      </p>
+      <p id="message-stockage" class="message" role="status" aria-live="polite"></p>
+      <p id="stockage-vide" class="aide" hidden>
+        Aucun dossier de clips sous <code>clips/</code>.
+      </p>
+      <ul id="liste-stockage" class="liste-stockage" aria-busy="true"></ul>
+      <p id="chargement-stockage" class="aide">Chargement...</p>
+      <template id="modele-carte-stockage">
+        <li class="carte-stockage">
+          <div class="carte-entete">
+            <h3 class="carte-nom"></h3>
+            <span class="carte-taille"></span>
+          </div>
+          <p class="carte-details"></p>
+          <div class="actions carte-actions">
+            <button type="button" class="bouton jeter" data-action="clips_jetes">Supprimer les clips jetés</button>
+            <button type="button" class="bouton danger" data-action="dossier">Supprimer ce dossier</button>
+          </div>
+        </li>
+      </template>
+    </section>
+  </main>
+
+  <dialog id="dialogue-suppression" class="dialogue" aria-labelledby="titre-dialogue">
+    <div class="dialogue-contenu">
+      <h2 id="titre-dialogue">Confirmer la suppression</h2>
+      <div id="corps-dialogue" class="corps-dialogue"></div>
+      <p class="dialogue-avertissement">
+        Suppression définitive et irréversible, sans passage par la Corbeille.
+      </p>
+      <p id="erreur-dialogue" class="message erreur" role="alert"></p>
+      <div class="actions dialogue-actions">
+        <button id="btn-annuler" class="bouton secondaire" type="button">Annuler</button>
+        <button id="btn-confirmer" class="bouton jeter" type="button">Supprimer définitivement</button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

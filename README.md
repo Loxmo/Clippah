@@ -359,6 +359,44 @@ Aucun en-tête CORS n'est ajouté. Le dossier de sortie est toujours créé par 
 serveur sous `clips/`, jamais fourni par le client, et la VOD n'est ouverte
 qu'en lecture par `clips.py`.
 
+## Page « Stockage »
+
+Depuis le lien **Stockage** en haut des écrans de tri et **Nouvelle VOD** (ou
+`http://127.0.0.1:5000/stockage`), chaque dossier de clips sous `clips/`
+(`clips.csv` ou `echec.json`) est listé avec sa taille, son nombre de fichiers
+et ses clips classés `jeter`, `garder` ou non triés. Les liens symboliques et
+jonctions ne sont pas suivis et ne sont donc pas inventoriés. Aucune VOD n'est
+listée et aucun bouton ni code ne supprime de VOD : `source.json` n'est qu'une
+métadonnée rangée avec les clips.
+
+- **Supprimer les clips jetés** : supprime définitivement uniquement les clips
+  dont le verdict dans `choix.csv` est `jeter`, toutes copies confondues dans
+  tous les dossiers de clips (même clé `(vod, debut, fin)`). Les dossiers
+  `clip_XX/` correspondants sont supprimés et chaque `clips.csv` concerné est
+  réécrit pour retirer ces lignes ; le dossier de clips lui-même reste en
+  place, ainsi que les clips `garder` et non triés. `choix.csv` n'est jamais
+  modifié.
+- **Supprimer ce dossier** : supprime définitivement tout le dossier de clips
+  sous `clips/` (vidéos, sous-titres, `clips.csv`, `source.json`, `echec.json`).
+  La VOD d'origine n'est jamais touchée.
+- Avant chaque suppression, une confirmation affiche les éléments concernés,
+  le nombre de clips, le nombre de fichiers, la taille totale et le fait que
+  la suppression est **définitive et irréversible**, sans passage par la
+  Corbeille. Elle signale les clips `garder` concernés : pour un dossier
+  entier, ceux qui seront aussi supprimés ; pour les clips jetés, ceux qui
+  restent conservés.
+- La suppression utilise uniquement la bibliothèque standard (`os`), sans
+  Corbeille ni nouvelle dépendance. Le navigateur n'envoie qu'une action, un
+  jeton opaque de dossier et un jeton d'aperçu ; le serveur reconstruit
+  l'inventaire et résout les chemins réels uniquement à l'intérieur de
+  `clips/`, sans accepter de chemin fourni par le client. Un élément inconnu,
+  un lien/jonction, un aperçu périmé (contenu ou `clips.csv` modifié, choix
+  changé) ou une suppression pendant une analyse en cours sont refusés
+  (`404`/`409`), sans rien supprimer. En cas d'échec, l'erreur s'affiche et
+  aucune suppression de secours n'est tentée ; la mise à jour de `clips.csv`
+  est préparée avant de supprimer les clips.
+- « Jeter » dans l'écran de tri continue de n'écrire que `choix.csv`.
+
 ## Notation Ollama (en pause)
 
 La notation automatique des clips par Ollama est **en pause**. Le code
@@ -374,8 +412,10 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `155 passed, 2 xfailed`. Les deux `xfailed` sont des limites
-connues documentées ci-dessous.
+Résultat attendu : `166 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+connues documentées ci-dessous. Les tests de la page Stockage
+(`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
+et ne suppriment aucun clip réel.
 
 ## Notes et limites
 
