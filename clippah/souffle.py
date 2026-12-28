@@ -73,7 +73,8 @@ def decode_analysis_audio(
         ]
     )
     attendu = 4 * SAMPLE_RATE * duration if duration is not None else 0
-    morceaux: list[bytes] = []
+    # La place est réservée d'un coup : assembler des morceaux la doublerait.
+    audio = np.empty(int(attendu) // 4 + SAMPLE_RATE, dtype="<f4")
     lus = 0
     # Les erreurs vont dans un fichier : un tuyau plein bloquerait FFmpeg.
     with tempfile.TemporaryFile() as erreurs:
@@ -85,9 +86,16 @@ def decode_analysis_audio(
             raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
         with process:
             assert process.stdout is not None
-            while morceau := process.stdout.read(1 << 20):
-                morceaux.append(morceau)
-                lus += len(morceau)
+            while True:
+                if lus == audio.nbytes:
+                    # Durée inconnue ou dépassée : on agrandit sur place.
+                    place = None
+                    audio.resize(audio.size * 5 // 4, refcheck=False)
+                place = memoryview(audio).cast("B")[lus : lus + (1 << 20)]
+                nombre = process.stdout.readinto(place)
+                if not nombre:
+                    break
+                lus += nombre
                 if progression and attendu:
                     progression(lus / attendu)
         if process.returncode != 0:
@@ -96,14 +104,12 @@ def decode_analysis_audio(
             raise MediaError(
                 f"Échec du décodage audio de {Path(video_path).name} : {error}"
             )
-    raw = b"".join(morceaux)
-    morceaux.clear()
-    if len(raw) % 4 != 0:
+    if lus % 4 != 0:
         raise MediaError(
             f"Flux PCM invalide pour {Path(video_path).name} : "
-            f"{len(raw)} octets"
+            f"{lus} octets"
         )
-    return np.frombuffer(raw, dtype="<f4").astype(np.float32, copy=True)
+    return audio[: lus // 4]
 
 
 def _normalise_window(window: np.ndarray) -> np.ndarray:
