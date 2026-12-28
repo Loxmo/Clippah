@@ -186,6 +186,7 @@ def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None
         assert attendu in html
     assert 'id="pres-pic" type="checkbox" checked' in html
     assert '<button id="btn-agrandir"' in html
+    assert 'controlsList="nofullscreen"' in html
     assert "http://" not in html
     assert "https://" not in html
 
@@ -217,6 +218,8 @@ def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None
     assert "touche === \"escape\"" in js_text
     assert "quitterPleinEcran" in js_text
     assert "fullscreenchange" in js_text
+    assert 'lecteur.addEventListener("dblclick"' in js_text
+    assert 'boutonAgrandir.addEventListener("click", basculerPleinEcran)' in js_text
     assert ":fullscreen" in css_text
     assert ".sous-titres" in css_text
 

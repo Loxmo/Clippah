@@ -289,7 +289,9 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   revenir sur un clip pour changer son choix.
 - **Agrandir** met en plein écran le conteneur vidéo avec ses sous-titres
   superposés (et non la vidéo seule), au format de l'écran ; `G`, `J` et `R`
-  continuent de fonctionner en plein écran.
+  continuent de fonctionner en plein écran. Un double-clic sur la vidéo fait de
+  même. Le bouton de plein écran natif du lecteur est désactivé
+  (`controlsList="nofullscreen"`).
 - Vitesse de lecture réglable (1×, 1,5×, 2×), conservée d'un clip à l'autre.
 - Option **Démarrer près du pic**, activée par défaut et mémorisée : la lecture
   commence 5 s avant l'instant réel du pic (`pic` de `clips.csv`), en tenant

@@ -381,6 +381,10 @@
   lecteur.addEventListener("loadedmetadata", appliquerPositionInitiale);
   lecteur.addEventListener("timeupdate", majSousTitres);
   lecteur.addEventListener("seeked", majSousTitres);
+  lecteur.addEventListener("dblclick", (evenement) => {
+    evenement.preventDefault();
+    basculerPleinEcran();
+  });
   boutonGarder.addEventListener("click", () => choisir("garder"));
   boutonJeter.addEventListener("click", () => choisir("jeter"));
   boutonAgrandir.addEventListener("click", basculerPleinEcran);

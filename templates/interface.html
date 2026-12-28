@@ -32,7 +32,13 @@
     <section class="panneau panneau-lecteur" aria-label="Lecteur vidéo">
       <h2 id="titre-clip">Choisis un clip</h2>
       <div id="zone-video" class="zone-video">
-        <video id="lecteur" controls playsinline preload="metadata"></video>
+        <video
+          id="lecteur"
+          controls
+          controlsList="nofullscreen"
+          playsinline
+          preload="metadata"
+        ></video>
         <div id="sous-titres" class="sous-titres" aria-live="off"></div>
       </div>
       <div class="options-lecture">
