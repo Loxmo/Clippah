@@ -19,16 +19,30 @@ Première fois sur un PC ? Suis [l'installation](docs/installation.md).
 
 ## Faire une vidéo
 
-1. **Nouvelle VOD** : choisis ta VOD avec **Parcourir…**, puis clique sur
-   **Générer**. Clippah découpe les clips, écrit les sous-titres et crée les vidéos
-   verticales. La page montre l'avancement.
-2. **Tri** : regarde chaque clip et choisis **Garder** ou **Jeter**.
-3. **Export** : corrige ce que tu veux (cadrage, sous-titres, titres, musique, début
-   et fin), puis clique sur **Refaire la vidéo**.
-4. Clique sur **Télécharger**, ou sur **Envoyer en privé** pour YouTube. Tu publies
-   ensuite toi-même dans YouTube Studio.
+Le menu à gauche mène à toutes les pages. Le bouton **Mode sombre**, en bas, change
+les couleurs.
 
-### Raccourcis du tri
+### 1. Nouvelle VOD : découper les clips
+
+Choisis ta VOD avec **Parcourir…**, puis clique sur **Générer**. Clippah repère les
+moments où le son monte, découpe un clip autour de chacun, écrit les sous-titres et
+crée les vidéos verticales. La page montre l'étape en cours, le pourcentage et le
+temps restant.
+
+Avant de lancer, tu peux aussi :
+
+- donner un **début** et une **fin** pour n'analyser qu'une partie de la VOD ;
+- changer le **nombre de clips** ;
+- **répartir les clips** sur toute la VOD, au lieu de prendre seulement les moments
+  les plus forts ;
+- **choisir aussi selon le texte**, pour garder les moments accrocheurs. C'est un peu
+  plus long et il faut Ollama.
+
+### 2. Tri : garder ou jeter
+
+Regarde chaque clip et choisis **Garder** ou **Jeter**. La lecture démarre 5 secondes
+avant le moment fort, et tu peux l'accélérer jusqu'à 2×. Si tu te trompes, **Annuler**
+revient au clip précédent. **Jeter** ne supprime aucun fichier.
 
 | Touche | Action |
 |---|---|
@@ -39,15 +53,45 @@ Première fois sur un PC ? Suis [l'installation](docs/installation.md).
 | `F` | Plein écran |
 | `Échap` | Quitter le plein écran |
 
-Dans **Export**, `Espace` lance ou arrête la lecture.
+### 3. Export : corriger la vidéo
+
+Les clips gardés arrivent ici, avec une vidéo verticale déjà montée. Si elle te plaît,
+tu n'as rien à changer. Sinon, chaque onglet règle une chose :
+
+| Onglet | Ce que tu peux faire |
+|---|---|
+| **Sous-titres** | Corriger le texte, en ajouter, changer leur hauteur |
+| **Cadrage** | Choisir ce qu'on voit à chaque moment : ta caméra, le jeu ou les deux |
+| **Titres** | Afficher un titre en haut de la vidéo |
+| **Coupes** | Revoir les passages retirés, les ajuster ou les remettre |
+| **Musique** | Ajouter un morceau et régler son volume |
+| **YouTube** | Préparer le titre et la description, puis envoyer la vidéo |
+
+La frise, en bas, montre tout le clip. Ses boutons **Commencer ici**, **Finir ici** et
+**Retirer un passage** servent à couper. `Espace` lance ou arrête la lecture.
+
+Tes corrections s'enregistrent toutes seules, mais la vidéo ne change qu'après un clic
+sur **Refaire la vidéo**. Le menu **⋯** permet de revenir au montage automatique.
+
+### 4. Publier
+
+- **Télécharger** te donne le fichier, par exemple pour TikTok.
+- **Envoyer en privé**, dans l'onglet **YouTube**, l'envoie sur ta chaîne sans la
+  rendre publique. Tu la publies ensuite toi-même dans YouTube Studio.
+
+**Proposer titres et description** demande des idées à l'IA de ton PC (Ollama). Elle se
+trompe parfois : relis toujours avant d'envoyer.
 
 ## Les autres pages
 
-- **Paramètres** : durée des clips, sensibilité, sous-titres, écran de fin et
-  connexion à YouTube. Tout s'enregistre tout seul.
-- **Stockage** : voir la place prise et supprimer des clips. La suppression est
-  définitive, mais elle ne touche jamais une VOD. **Jeter** dans le tri ne supprime
-  rien.
+- **Paramètres** : tout s'enregistre tout seul et sert aux prochaines vidéos. Tu y
+  règles la durée des clips, la sensibilité, la taille et la position des sous-titres,
+  l'écran de fin (logo et texte) et la connexion à YouTube. Pour appliquer un
+  changement aux vidéos déjà faites, utilise **Refaire toutes les vidéos** dans le menu
+  **⋯** d'**Export**.
+- **Stockage** : montre la place prise par chaque dossier de clips. Tu peux supprimer
+  les clips jetés ou un dossier entier. La suppression est définitive, mais elle ne
+  touche jamais une VOD.
 
 ## Où sont tes fichiers
 
