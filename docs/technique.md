@@ -165,7 +165,7 @@ Les étapes marquées « manuel » concernent les commandes lancées à la main.
 
    ```powershell
    ffmpeg -y -i clips\vod3\standard\clip_01.mp4 -vn -ac 1 -ar 16000 "$env:TEMP\clip_01.wav"
-   & "C:\Users\Bastien\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe" `
+   & "$env:USERPROFILE\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe" `
      -m models\ggml-large-v3-turbo.bin -f "$env:TEMP\clip_01.wav" `
      -l fr -ojf -otxt -of clips\vod3\standard\clip_01
    .\.venv\Scripts\python.exe clippah\sous_titres.py `

@@ -47,12 +47,11 @@ python -m pip install -r requirements-dev.txt
 ## whisper.cpp (sous-titres)
 
 La transcription est faite par `whisper-cli` de whisper.cpp compilé avec Vulkan
-(aucune dépendance CUDA). Sur ce PC, le dépôt est dans
-`C:\Users\Bastien\tools\whisper.cpp`, la compilation dans `build-vulkan` et
-l'exécutable est :
+(aucune dépendance CUDA). Clippah cherche l'exécutable dans la
+variable d'environnement `WHISPER_CLI`, puis dans le `PATH`, puis ici :
 
 ```text
-C:\Users\Bastien\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe
+%USERPROFILE%\tools\whisper.cpp\build-vulkan\bin\whisper-cli.exe
 ```
 
 Version essayée : whisper.cpp `1.9.6-dev` (commit `96ec4d9`), build `Release`,
@@ -62,8 +61,8 @@ Pour refaire l'installation (PowerShell, avec CMake, Ninja, Visual Studio C++
 et le Vulkan SDK dans le `PATH`) :
 
 ```powershell
-git clone https://github.com/ggml-org/whisper.cpp.git C:\Users\Bastien\tools\whisper.cpp
-Set-Location C:\Users\Bastien\tools\whisper.cpp
+git clone https://github.com/ggml-org/whisper.cpp.git $env:USERPROFILE\tools\whisper.cpp
+Set-Location $env:USERPROFILE\tools\whisper.cpp
 cmake -B build-vulkan -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON
 cmake --build build-vulkan --config Release
 ```

@@ -13,6 +13,16 @@ côté du dossier `Clippah-fichiers\` : il ne marche pas sans lui.
 FFmpeg et les outils de sous-titres ne sont pas dans le zip. Ils s'installent à part :
 suis [l'installation](docs/installation.md).
 
+### Mettre à jour
+
+1. Ferme Clippah.
+2. Dans ton dossier Clippah, supprime `Clippah.exe` et le dossier `Clippah-fichiers\`,
+   et rien d'autre.
+3. Mets à leur place ceux du nouveau zip.
+
+Tes clips, tes choix et tes réglages sont dans d'autres dossiers : ils restent là
+([voir la liste](#où-sont-tes-fichiers)).
+
 ## Lancer Clippah
 
 Double-clique sur `Clippah.exe`, dans le dossier extrait. Clippah s'ouvre dans sa
@@ -130,7 +140,6 @@ format du live. Rien n'est automatique : tu choisis les VOD qui le méritent.
 2. Clique sur un passage pour le lire : les suivants s'enchaînent.
 3. Retire, déplace, rallonge ou raccourcis les passages. **Ajouter un moment** propose
    le meilleur moment suivant, et **Annuler** revient en arrière.
-
 4. Dans les onglets **Intro** et **Outro**, compose ton écran : ajoute des textes, ton
    logo ou des images, glisse-les à la souris, choisis le fond, les animations et la
    musique. Sous l'image, les barres règlent le moment où chaque élément apparaît.
