@@ -1,9 +1,9 @@
 """Crée le zip complet à donner : Clippah, whisper-cli et le script d'installation.
 
     .\\.venv\\Scripts\\python.exe clippah\\outils\\construire_whisper.py
-    .\\.venv\\Scripts\\python.exe clippah\\outils\\construire_zip.py 3
+    .\\.venv\\Scripts\\python.exe clippah\\outils\\construire_zip.py 3.1
 
-Le zip va dans ``archives\\release-v3``, avec une copie d'``Installer.bat`` : publie les
+Le zip va dans ``archives\\release-v3.1``, avec une copie d'``Installer.bat`` : publie les
 deux dans la release, c'est à ça qu'un Installer.bat téléchargé seul reconnaît un zip
 qu'il sait installer. ``Clippah.exe`` à la racine du projet n'est pas touché. FFmpeg et
 les modèles de sous-titres ne sont pas dans le zip : Installer.bat les télécharge.
@@ -34,7 +34,7 @@ ATTENDUS = {
 INTERDITS = ("choix.csv", "jeton.json", "identifiants.json", "client_secret", "journal.txt")
 
 
-def assembler(dossier: Path, version: int) -> None:
+def assembler(dossier: Path, version: str) -> None:
     """Remplit ``dossier`` avec tout ce que contient le zip."""
     if not (WHISPER / "whisper-cli.exe").is_file():
         raise SystemExit("lance d'abord construire_whisper.py")
@@ -115,12 +115,14 @@ def compresser(dossier: Path, cible: Path) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Crée le zip complet de Clippah.")
-    parser.add_argument("version", type=int, help="numéro de version, ex. 3")
+    parser.add_argument("version", help="numéro de version, ex. 3.1")
     parser.add_argument(
         "--sortie", type=Path, help="autre dossier que archives\\release-v<version>"
     )
     options = parser.parse_args(argv)
     version = options.version
+    if not re.fullmatch(r"\d+(\.\d+)?", version):
+        parser.error("version attendue : 4 ou 3.1, par exemple")
     dossier = PROJET / "build" / "zip" / NOM
     assembler(dossier, version)
     problemes = controler(dossier)

@@ -512,8 +512,15 @@ function Invoke-Telechargements($Liste) {
 
 # --- Clippah ---------------------------------------------------------------
 
+function ConvertTo-Version([string]$Texte) {
+    # « v3.1 », « 3.1 » ou « v4 ».
+    if ($Texte -notmatch '^\s*v?(\d+)(?:\.(\d+))?') { return [version]'0.0' }
+    return [version]"$($Matches[1]).$(if ($Matches[2]) { $Matches[2] } else { 0 })"
+}
+
 function Get-Version([string]$Racine) {
-    try { return [int][IO.File]::ReadAllText((Join-Path $Racine 'version.txt')).Trim() } catch { return 0 }
+    try { return ConvertTo-Version ([IO.File]::ReadAllText((Join-Path $Racine 'version.txt'))) }
+    catch { return [version]'0.0' }
 }
 
 function Get-DerniereVersion {
@@ -523,7 +530,7 @@ function Get-DerniereVersion {
     if ($reponse.Code -ne 0) { return $null }
     try {
         $release = $reponse.Sortie | ConvertFrom-Json
-        $numero = if ($release.tag_name -match '^v(\d+)') { [int]$Matches[1] } else { 0 }
+        $numero = ConvertTo-Version $release.tag_name
         $zip = $release.assets | Where-Object { $_.name -match '^Clippah.*windows\.zip$' } | Select-Object -First 1
         # Installer.bat est publié à côté du zip : sans lui, le zip est d'avant cette méthode.
         $installeur = $release.assets | Where-Object { $_.name -eq 'Installer.bat' }

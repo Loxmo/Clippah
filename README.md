@@ -6,7 +6,7 @@ sont jamais modifiées.
 
 ## Installer
 
-**À partir de la version 4**, tout est automatique :
+**À partir de la version 3.1**, tout est automatique :
 
 1. Extrais tout le zip de Clippah.
 2. Double-clique sur `Installer.bat`, dans le dossier extrait.
@@ -245,6 +245,11 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
 - **L'IA ne propose pas de titres** : ouvre Ollama, puis réessaie.
 - **YouTube refuse la connexion** : refais les étapes de
   [la partie YouTube](docs/installation.md#youtube-facultatif).
+
+## Prochaine version
+
+La v4 apportera l'intégration de TikTok. En attendant, tu peux télécharger la vidéo et la
+publier toi-même sur TikTok.
 
 ## Pour aller plus loin
 

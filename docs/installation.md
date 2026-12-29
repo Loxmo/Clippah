@@ -1,6 +1,6 @@
 # Installer Clippah
 
-## Automatique (à partir de la version 4)
+## Automatique (à partir de la version 3.1)
 
 Double-clique sur `Installer.bat`. Il ne pose aucune question et ne demande pas de droits
 administrateur. Il :
@@ -138,15 +138,15 @@ ni Ollama : il faut toujours les installer.
 
 ```powershell
 .\.venv\Scripts\python.exe clippah\outils\construire_whisper.py
-.\.venv\Scripts\python.exe clippah\outils\construire_zip.py 4
+.\.venv\Scripts\python.exe clippah\outils\construire_zip.py 3.1
 ```
 
 La première commande compile un `whisper-cli` qui marche sur les autres PC ; elle n'est à
-refaire que si whisper.cpp change. La deuxième crée `archives\release-v4\`, après avoir
+refaire que si whisper.cpp change. La deuxième crée `archives\release-v3.1\`, après avoir
 vérifié que le zip ne contient ni donnée personnelle ni chemin de ce PC. Le `Clippah.exe`
 du projet n'est pas remplacé.
 
-Publie **les deux fichiers** dans la release, avec l'étiquette `v4` : le zip et
+Publie **les deux fichiers** dans la release, avec l'étiquette `v3.1` : le zip et
 `Installer.bat`. Sans `Installer.bat`, l'installation automatique refuse la release.
 
 La fenêtre utilise WebView2, un composant de Microsoft déjà présent sur Windows 11. S'il
