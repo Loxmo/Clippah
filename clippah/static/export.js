@@ -1201,9 +1201,15 @@
       : "";
   }
 
-  function texteFile({ file }) {
+  function texteFile({ file, tiktok: envoi }) {
     if (!file) {
-      return "";
+      if (envoi.en_cours) {
+        return "Envoi du brouillon sur TikTok…";
+      }
+      if (envoi.erreur) {
+        return `TikTok : ${envoi.erreur}`;
+      }
+      return envoi.brouillon?.arrive ? "Brouillon envoyé sur TikTok." : "";
     }
     const date = file.date
       ? new Date(file.date).toLocaleString("fr-FR", {
@@ -1325,6 +1331,22 @@
     }
   });
 
+  const aussiTiktok = () => fileTiktok.checked && !fileTiktok.closest("label").hidden;
+
+  element("btn-copier-textes").addEventListener("click", async (evenement) => {
+    const bouton = evenement.currentTarget;
+    const { titre, description } = textesYoutube();
+    const texte = [titre.trim(), description.trim()].filter(Boolean).join("\n\n");
+    let resultat = "Écris d'abord un titre";
+    if (texte) {
+      resultat = await navigator.clipboard.writeText(texte).then(() => "✓ Copié", () => "Copie impossible");
+    }
+    bouton.textContent = resultat;
+    window.setTimeout(() => {
+      bouton.textContent = "Copier titre et description";
+    }, 2000);
+  });
+
   boutonFile.addEventListener("click", async () => {
     const clip = clipActuel();
     const deja = Boolean(clip.youtube.video || clip.youtube.a_verifier);
@@ -1337,7 +1359,7 @@
     const corps = {
       ...textesYoutube(),
       renvoyer: deja,
-      tiktok: fileTiktok.checked && !fileTiktok.closest("label").hidden,
+      tiktok: aussiTiktok(),
     };
     boutonFile.disabled = true;
     try {
@@ -1468,11 +1490,19 @@
     ) {
       return;
     }
+    const tiktok = aussiTiktok();
+    if (tiktok && !etat.tiktokConnecte) {
+      erreurYoutube(clip, new Error("Connecte ton compte TikTok dans Paramètres, ou décoche « Envoyer aussi sur TikTok »."));
+      return;
+    }
     const corps = { ...textesYoutube(), renvoyer: deja };
     boutonEnvoyer.disabled = true;
     try {
       if (await enregistrer()) {
         remplacerClip(await demander(clip.youtube_url, { method: "POST", corps }));
+        if (tiktok) {
+          remplacerClip(await demander(clip.tiktok_url, { method: "POST", corps: {} }));
+        }
         programmerSuivi();
       }
       majYoutube();

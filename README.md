@@ -157,8 +157,9 @@ Rien ne part sans ta confirmation, et un clip ajouté ensuite attend un nouveau 
 annuler une sortie ou changer sa date, passe par YouTube Studio : Clippah suit le
 changement.
 
-**Aussi sur TikTok** dépose la même vidéo dans tes brouillons TikTok à l'heure où le Short
-sort ; tu la publies ensuite depuis ton téléphone. Clippah doit être ouvert à cette
+**Envoyer aussi sur TikTok** dépose la même vidéo dans tes brouillons TikTok à l'heure où le Short
+sort ; tu la publies ensuite depuis ton téléphone. TikTok ne reçoit pas de texte : un
+bouton copie le même titre et la même description, à coller. Clippah doit être ouvert à cette
 heure-là, sinon le brouillon part au prochain lancement. TikTok accepte 5 brouillons en
 attente par 24 heures : au-delà, Clippah réessaie toutes les heures.
 

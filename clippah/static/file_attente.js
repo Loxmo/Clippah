@@ -176,7 +176,7 @@
     const champ = document.createElement("input");
     champ.type = "checkbox";
     champ.checked = suivi?.etat === "prevu";
-    champ.setAttribute("aria-label", `Aussi sur TikTok : « ${clip.titre} »`);
+    champ.setAttribute("aria-label", `Envoyer aussi sur TikTok : « ${clip.titre} »`);
     champ.addEventListener("change", async () => {
       affiche = "";
       if (!(await agir("tiktok", { id: clip.id, voulu: champ.checked }))) {
@@ -184,7 +184,7 @@
         champ.checked = suivi?.etat === "prevu";
       }
     });
-    etiquette.append(champ, creer("span", "", actif ? "Aussi sur TikTok, en brouillon, à l'heure de sortie" : "Envoyer en brouillon sur TikTok"));
+    etiquette.append(champ, creer("span", "", actif ? "Envoyer aussi sur TikTok" : "Envoyer en brouillon sur TikTok"));
     bloc.append(etiquette);
     return bloc;
   }
@@ -217,6 +217,21 @@
     const tiktok = choixTiktok(clip);
     if (tiktok) {
       infos.append(tiktok);
+    }
+    if (clip.legende) {
+      const copier = creer("button", "lien-copier", "Copier le texte");
+      copier.type = "button";
+      copier.title = "Le même titre et la même description que sur YouTube, à coller dans TikTok";
+      copier.setAttribute("aria-label", `Copier le texte de « ${clip.titre} » pour TikTok`);
+      copier.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(clip.legende);
+          afficherMessage("Titre et description copiés. Colle-les dans TikTok.");
+        } catch {
+          afficherMessage("Copie impossible.", true);
+        }
+      });
+      infos.append(copier);
     }
     if (clip.etat === "envoi") {
       const barre = creer("div", "barre-progression");

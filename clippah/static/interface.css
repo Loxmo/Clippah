@@ -1777,6 +1777,21 @@ kbd {
   cursor: pointer;
 }
 
+.lien-copier {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--vert-texte);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.option-tiktok:not([hidden]) {
+  flex-basis: 100%;
+}
+
 .file-tiktok input {
   flex: none;
   width: 1rem;

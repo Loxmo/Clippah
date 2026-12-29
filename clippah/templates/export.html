@@ -186,14 +186,20 @@
             Avant la sortie, regarde la colonne «&nbsp;Restrictions&nbsp;» de YouTube Studio&nbsp;:
             elle montre si une musique est réclamée.
           </p>
-          <label class="option" for="file-tiktok">
-            <input id="file-tiktok" type="checkbox">
-            Dans la file, l'envoyer aussi en brouillon sur TikTok à l'heure de sortie
-          </label>
+          <p id="file-tiktok-aide" class="aide">
+            La même vidéo arrive en brouillon sur ton téléphone, à l'heure de sortie du Short, ou
+            tout de suite avec «&nbsp;Envoyer en privé&nbsp;». TikTok ne reçoit pas de texte&nbsp;:
+            copie le même titre et la même description, puis colle-les en publiant.
+          </p>
           <div class="onglet-bas">
+            <label class="option option-tiktok" for="file-tiktok">
+              <input id="file-tiktok" type="checkbox" aria-describedby="file-tiktok-aide">
+              Envoyer aussi sur TikTok
+            </label>
             <button id="btn-file" class="bouton action" type="button">Envoyer dans la file d'attente</button>
             <a id="lien-file" class="bouton action" href="{{ url_for('page_file_attente') }}" hidden>Voir la file d'attente</a>
             <button id="btn-youtube-envoyer" class="bouton secondaire" type="button">Envoyer en privé</button>
+            <button id="btn-copier-textes" class="bouton secondaire" type="button">Copier titre et description</button>
             <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
             <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio<span class="visuellement-cache"> (nouvel onglet)</span></a>
             <div class="youtube-suivi">

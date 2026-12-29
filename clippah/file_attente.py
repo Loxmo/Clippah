@@ -717,10 +717,13 @@ class FileAttente:
                 clip = clips.get(element["cle"])
                 en_envoi = element["id"] == self._envoi_id
                 titre, raison = element["titre"], None
+                description = element.get("description")
                 if element["etat"] == ATTENTE:
                     raison = self._raison(element, clips)
                     if clip is not None:
-                        titre = envoi_youtube.lire(clip.video)["titre"] or titre
+                        fiche = envoi_youtube.lire(clip.video)
+                        titre = fiche["titre"] or titre
+                        description = fiche["description"]
                 video = element.get("video")
                 return {
                     "id": element["id"],
@@ -732,6 +735,10 @@ class FileAttente:
                     "raison": raison,
                     "message": element.get("message"),
                     "tiktok": element.get("tiktok"),
+                    # TikTok ne reçoit aucun texte : la page propose de le copier.
+                    "legende": "\n\n".join(filter(None, (titre, description)))
+                    if element.get("tiktok")
+                    else None,
                     "tiktok_en_cours": self.tiktok is not None
                     and self.tiktok.envoi_id == element["id"],
                     "meme_jour": self._meme_jour(element)
