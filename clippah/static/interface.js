@@ -15,6 +15,7 @@
   const message = document.getElementById("message");
   const boutonGarder = document.getElementById("btn-garder");
   const boutonJeter = document.getElementById("btn-jeter");
+  const boutonAnnuler = document.getElementById("btn-annuler-choix");
   const boutonAgrandir = document.getElementById("btn-agrandir");
   const selectVitesse = document.getElementById("vitesse");
   const casePresPic = document.getElementById("pres-pic");
@@ -31,6 +32,8 @@
     index: -1,
     cues: [],
     envoiEnCours: false,
+    // Choix faits depuis l'ouverture de la page, pour pouvoir les annuler.
+    historique: [],
     vitesse: 1,
     presPic: true,
   };
@@ -82,7 +85,9 @@
   }
 
   function initiale(clip) {
-    return clip.vod_nom.charAt(0).toUpperCase();
+    // Le jour distingue mieux deux « VOD du … » que la même lettre V.
+    const jour = clip.vod_nom.match(/^VOD du (\d+)/);
+    return jour ? jour[1] : clip.vod_nom.charAt(0).toUpperCase();
   }
 
   // Une couleur par VOD, dans l'ordre d'apparition (purement visuel).
@@ -128,6 +133,7 @@
     const desactive = etat.envoiEnCours || etat.index < 0;
     boutonGarder.disabled = desactive;
     boutonJeter.disabled = desactive;
+    boutonAnnuler.disabled = etat.envoiEnCours || etat.historique.length === 0;
   }
 
   function afficherListe() {
@@ -176,6 +182,14 @@
     });
   }
 
+  function montrerDansListe(bouton) {
+    const haut = bouton.offsetTop - liste.offsetTop;
+    const bas = haut + bouton.offsetHeight - liste.clientHeight;
+    if (liste.scrollTop > haut || liste.scrollTop < bas) {
+      liste.scrollTop = haut - liste.clientHeight / 2;
+    }
+  }
+
   function majSelectionEtBadges() {
     liste.querySelectorAll(".clip-item").forEach((bouton) => {
       const index = Number(bouton.dataset.index);
@@ -184,6 +198,7 @@
       bouton.classList.toggle("selectionne", selectionne);
       if (selectionne) {
         bouton.setAttribute("aria-current", "true");
+        montrerDansListe(bouton);
       } else {
         bouton.removeAttribute("aria-current");
       }
@@ -234,10 +249,15 @@
   function lireClip() {
     const lecture = lecteur.play();
     if (lecture && typeof lecture.catch === "function") {
-      lecture.catch(() => {
-        afficherMessage(
-          "Lecture automatique bloquée : appuie sur Play pour lancer le clip."
-        );
+      lecture.catch((erreur) => {
+        // Changer de clip interrompt la lecture : ce n'est pas un blocage.
+        if (erreur.name === "NotAllowedError") {
+          afficherMessage(
+            "Lecture automatique bloquée : appuie sur Play pour lancer le clip."
+          );
+        } else if (erreur.name !== "AbortError") {
+          afficherMessage("Ce clip ne peut pas être lu.", true);
+        }
       });
     }
   }
@@ -362,33 +382,44 @@
     return -1;
   }
 
+  // Un choix vide (null) remet le clip à trier.
+  async function envoyerChoix(clip, choix) {
+    const reponse = await fetch(application.dataset.choixUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        vod: clip.vod,
+        debut: clip.debut,
+        fin: clip.fin,
+        choix,
+      }),
+    });
+    if (!reponse.ok) {
+      throw new Error(`HTTP ${reponse.status}`);
+    }
+    const donnees = await reponse.json();
+    clip.choix = donnees.choix;
+    majCompteur(donnees.tries, donnees.total);
+    return donnees;
+  }
+
   async function choisir(choix) {
     if (etat.envoiEnCours || etat.index < 0) {
       return;
     }
-    const clip = etat.clips[etat.index];
+    const index = etat.index;
+    const clip = etat.clips[index];
+    const avant = clip.choix;
     etat.envoiEnCours = true;
     majBoutons();
     try {
-      const reponse = await fetch(application.dataset.choixUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          vod: clip.vod,
-          debut: clip.debut,
-          fin: clip.fin,
-          choix,
-        }),
-      });
-      if (!reponse.ok) {
-        throw new Error(`HTTP ${reponse.status}`);
-      }
-      const donnees = await reponse.json();
-      clip.choix = donnees.choix;
-      majCompteur(donnees.tries, donnees.total);
+      const donnees = await envoyerChoix(clip, choix);
+      etat.historique.push({ index, avant });
       const suivant = prochainNonTrie();
       if (suivant >= 0) {
-        afficherMessage(choix === "garder" ? "Gardé." : "Jeté.");
+        afficherMessage(
+          `${nomLisible(clip)} ${choix === "garder" ? "gardé" : "jeté"}.`
+        );
         await selectionner(suivant, true);
       } else {
         majSelectionEtBadges();
@@ -398,6 +429,27 @@
       }
     } catch (erreur) {
       afficherMessage("Erreur : choix non enregistré.", true);
+    } finally {
+      etat.envoiEnCours = false;
+      majBoutons();
+    }
+  }
+
+  async function annulerChoix() {
+    if (etat.envoiEnCours || etat.historique.length === 0) {
+      return;
+    }
+    const { index, avant } = etat.historique[etat.historique.length - 1];
+    const clip = etat.clips[index];
+    etat.envoiEnCours = true;
+    majBoutons();
+    try {
+      await envoyerChoix(clip, avant);
+      etat.historique.pop();
+      afficherMessage(`Choix annulé pour ${nomLisible(clip)}.`);
+      await selectionner(index, true);
+    } catch (erreur) {
+      afficherMessage("Erreur : choix non annulé.", true);
     } finally {
       etat.envoiEnCours = false;
       majBoutons();
@@ -434,6 +486,7 @@
   });
   boutonGarder.addEventListener("click", () => choisir("garder"));
   boutonJeter.addEventListener("click", () => choisir("jeter"));
+  boutonAnnuler.addEventListener("click", annulerChoix);
   boutonAgrandir.addEventListener("click", basculerPleinEcran);
   document.addEventListener("fullscreenchange", majBoutonAgrandir);
   document.addEventListener("webkitfullscreenchange", majBoutonAgrandir);
@@ -491,6 +544,9 @@
     } else if (touche === "j") {
       evenement.preventDefault();
       choisir("jeter");
+    } else if (touche === "a") {
+      evenement.preventDefault();
+      annulerChoix();
     } else if (touche === "r") {
       evenement.preventDefault();
       relireDepuisDebut();

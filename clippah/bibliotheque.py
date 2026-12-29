@@ -428,6 +428,12 @@ class ChoiceStore:
             self._sauvegarder()
         return dict(entree)
 
+    def retirer(self, vod: str, debut: float, fin: float) -> None:
+        """Remet un clip à trier."""
+        with self._verrou:
+            if self._choix.pop(clip_key(vod, debut, fin), None) is not None:
+                self._sauvegarder()
+
     def _sauvegarder(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporaire = self.path.with_name(self.path.name + ".tmp")

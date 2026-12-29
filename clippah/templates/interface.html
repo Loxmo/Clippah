@@ -21,11 +21,28 @@
   >
     <h1 class="visuellement-cache">Tri des clips</h1>
     <section class="colonne" aria-label="Lecteur vidéo">
-      <div class="page-entete">
+      <div class="page-entete tri-entete">
         <span id="tuile-clip" class="tuile" aria-hidden="true"></span>
-        <div>
+        <div class="tri-nom">
           <h2 id="titre-clip" class="page-titre">Choisis un clip</h2>
           <p id="sous-titre-clip" class="page-sous-titre"></p>
+        </div>
+        <div class="options-lecture">
+          <label class="option" for="pres-pic">
+            <input id="pres-pic" type="checkbox" checked>
+            Démarrer près du pic (5 s avant)
+          </label>
+          <label class="option" for="vitesse">
+            Vitesse
+            <select id="vitesse">
+              <option value="1">1×</option>
+              <option value="1.5">1,5×</option>
+              <option value="2">2×</option>
+            </select>
+          </label>
+          <button id="btn-agrandir" class="bouton secondaire agrandir" type="button">
+            Agrandir <kbd>F</kbd>
+          </button>
         </div>
       </div>
 
@@ -46,31 +63,19 @@
         <button id="btn-garder" class="bouton garder grand" type="button" disabled>
           Garder <kbd>G</kbd>
         </button>
+        <button id="btn-annuler-choix" class="bouton secondaire grand" type="button" title="Revenir au clip précédent et reprendre ton choix" disabled>
+          Annuler <kbd>A</kbd>
+        </button>
         <button id="btn-jeter" class="bouton jeter grand" type="button" disabled>
           Jeter <kbd>J</kbd>
         </button>
       </div>
 
-      <div class="options-lecture">
-        <label class="option" for="vitesse">
-          Vitesse
-          <select id="vitesse">
-            <option value="1">1×</option>
-            <option value="1.5">1,5×</option>
-            <option value="2">2×</option>
-          </select>
-        </label>
-        <label class="option" for="pres-pic">
-          <input id="pres-pic" type="checkbox" checked>
-          Démarrer près du pic (5 s avant)
-        </label>
-        <button id="btn-agrandir" class="bouton secondaire agrandir" type="button">
-          Agrandir <kbd>F</kbd>
-        </button>
+      <div class="tri-bas">
+        <p id="message" class="message" role="status"></p>
         <span class="raccourci">R : relire depuis le début</span>
         <span class="raccourci">Échap : quitter le plein écran</span>
       </div>
-      <p id="message" class="message" role="status"></p>
     </section>
   </main>
 </body>

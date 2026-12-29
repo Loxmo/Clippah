@@ -697,7 +697,10 @@ def create_app(
         fin = _parse_nombre(donnees.get("fin"))
         if not isinstance(vod, str) or not vod.strip():
             return jsonify({"erreur": "vod manquante"}), 400
-        if choix not in CHOIX_AUTORISES:
+        # null remet le clip à trier (bouton Annuler).
+        if "choix" not in donnees or (
+            choix is not None and choix not in CHOIX_AUTORISES
+        ):
             return jsonify({"erreur": "choix invalide"}), 400
         if debut is None or fin is None or fin <= debut or debut < 0:
             return jsonify({"erreur": "bornes invalides"}), 400
@@ -706,7 +709,17 @@ def create_app(
         cle = clip_key(vod, debut, fin)
         if not any(clip.cle == cle for clip in clips):
             return jsonify({"erreur": "clip inconnu"}), 404
-        entree = store.set(vod, debut, fin, choix)
+        if choix is None:
+            store.retirer(vod, debut, fin)
+            entree = {
+                "vod": vod,
+                "debut": round(debut, 3),
+                "fin": round(fin, 3),
+                "choix": None,
+                "horodatage": None,
+            }
+        else:
+            entree = store.set(vod, debut, fin, choix)
         tries = sum(
             1
             for clip in clips

@@ -34,6 +34,7 @@ Première fois sur un PC ? Suis [l'installation](docs/installation.md).
 |---|---|
 | `G` | Garder |
 | `J` | Jeter |
+| `A` | Annuler le dernier choix |
 | `R` | Relire depuis le début |
 | `F` | Plein écran |
 | `Échap` | Quitter le plein écran |

@@ -584,14 +584,22 @@ kbd {
 /* Page Tri : la colonne grandit avec la hauteur de l'ecran, pour garder la
    video, Garder et Jeter visibles en meme temps. */
 
+.page-tri {
+  padding: 1.25rem 1.5rem;
+}
+
 .page-tri .colonne {
   width: 100%;
-  max-width: max(28rem, calc((100vh - 17.5rem) * 16 / 9));
+  max-width: max(28rem, calc((100vh - 13.5rem) * 16 / 9));
   margin: 0 auto;
 }
 
-.page-tri .page-entete {
-  margin-bottom: 1rem;
+.page-tri .tri-entete {
+  margin-bottom: 0.75rem;
+}
+
+.tri-nom {
+  flex: 1 1 auto;
 }
 
 .zone-video {
@@ -644,11 +652,12 @@ kbd {
   opacity: 1;
 }
 
+/* Annuler sépare Garder de Jeter. */
 .actions-tri {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   gap: 1.5rem;
-  margin-top: 1rem;
+  margin-top: 0.75rem;
 }
 
 .bouton.grand {
@@ -657,21 +666,33 @@ kbd {
   font-size: 1.05rem;
 }
 
+.bouton.secondaire.grand {
+  padding-inline: 1.5rem;
+  font-size: inherit;
+}
+
 .options-lecture {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem 1.25rem;
-  margin-top: 1rem;
+}
+
+.tri-bas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.5rem;
+}
+
+.tri-bas .message {
+  flex: 1 1 auto;
 }
 
 .raccourci {
   color: var(--second);
   font-size: 0.8rem;
-}
-
-.page-tri .message {
-  margin-top: 0.5rem;
 }
 
 /* Page Nouvelle VOD */
@@ -1865,6 +1886,10 @@ kbd {
 
 /* Fenêtre étroite, avant que tout passe sur une seule colonne. */
 @media (max-width: 1250px) {
+  .tri-entete {
+    flex-wrap: wrap;
+  }
+
   .editeur {
     --largeur-ecran: min(24vw, calc((100vh - 6.75rem) * 9 / 16));
     gap: 1.25rem;
@@ -1993,6 +2018,18 @@ kbd {
 
   .actions-tri {
     gap: 0.75rem;
+  }
+
+  .actions-tri .bouton {
+    padding-inline: 0.75rem;
+  }
+
+  .actions-tri kbd {
+    display: none;
+  }
+
+  .options-lecture {
+    flex: 1 1 100%;
   }
 
   .carte-actions,

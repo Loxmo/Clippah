@@ -430,6 +430,19 @@ def test_changer_de_choix_remplace_sans_doublon(arbre: dict[str, Path]) -> None:
     assert _url_clip(client, "vod2", 1057.5, 1087.5)["choix"] == "jeter"
 
 
+def test_annuler_remet_le_clip_a_trier(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    clip = {"vod": "vod1", "debut": 60, "fin": 90}
+    client.post("/api/choix", json={**clip, "choix": "jeter"})
+    reponse = client.post("/api/choix", json={**clip, "choix": None})
+
+    assert reponse.status_code == 200
+    assert reponse.get_json()["choix"] is None
+    assert reponse.get_json()["tries"] == 0
+    assert ChoiceStore(arbre["choix"]).choix_pour("vod1", 60.0, 90.0) is None
+    assert client.post("/api/choix", json=clip).status_code == 400
+
+
 def test_cle_distincte_par_vod_pour_memes_bornes(tmp_path: Path) -> None:
     store = ChoiceStore(tmp_path / "choix.csv")
     store.set("vod1", 60.0, 90.0, "garder")
