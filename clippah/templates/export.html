@@ -21,17 +21,7 @@
     data-media-musique-url="{{ url_for('media_musique', nom='') }}"
     data-manquantes-url="{{ url_for('api_export_manquantes') }}"
   >
-    <div class="page-entete export-entete">
-      <div>
-        <h1 id="export-titre" class="page-titre">Export</h1>
-        <p id="export-sous-titre" class="page-sous-titre">Tes clips gardés, en vidéos verticales.</p>
-      </div>
-      <div class="actions">
-        <button id="btn-manquantes" class="bouton secondaire" type="button" hidden></button>
-        <button id="btn-toutes" class="bouton secondaire" type="button" hidden>Refaire toutes les vidéos</button>
-      </div>
-    </div>
-
+    <h1 class="visuellement-cache">Export</h1>
     <p id="export-vide" class="aide" hidden>
       Aucun clip gardé pour le moment. Garde des clips dans
       <a href="{{ url_for('accueil') }}">Tri</a> : ils apparaîtront ici.
@@ -40,46 +30,59 @@
 
     <div id="editeur" class="editeur" hidden>
       <section class="editeur-image" aria-label="Aperçu de la vidéo verticale">
+        <div class="ecran-vertical">
+          <canvas id="apercu" width="720" height="1280" aria-label="Aperçu du montage"></canvas>
+          <video id="video-finale" controls playsinline preload="metadata" hidden></video>
+          <video id="video-source" playsinline preload="auto" hidden></video>
+        </div>
         <div class="bascule" role="group" aria-label="Image affichée">
           <button id="btn-apercu" type="button" aria-pressed="true">Aperçu</button>
           <button id="btn-final" type="button" aria-pressed="false">Vidéo créée</button>
         </div>
-        <div class="ecran-vertical">
-          <canvas id="apercu" width="540" height="960" aria-label="Aperçu du montage"></canvas>
-          <video id="video-finale" controls playsinline preload="metadata" hidden></video>
-          <video id="video-source" playsinline preload="auto" hidden></video>
-        </div>
-        <div id="commandes" class="commandes">
-          <button id="btn-lecture" class="bouton secondaire" type="button">Lire</button>
-          <input id="position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position dans le clip">
-          <output id="temps" class="temps">0:00,0</output>
-        </div>
       </section>
 
       <div class="editeur-reglages">
-        <div class="editeur-actions">
-          <button id="btn-creer" class="bouton action" type="button">Créer la vidéo</button>
-          <a id="lien-telecharger" class="bouton secondaire" hidden>Télécharger</a>
-          <button id="btn-automatique" class="bouton secondaire" type="button">Revenir au montage automatique</button>
-        </div>
-        <p id="export-message" class="message" role="status" aria-live="polite"></p>
-
-        <section class="panneau" aria-labelledby="titre-coupes">
-          <h2 id="titre-coupes">Couper</h2>
-          <p class="aide">Place la lecture au bon endroit, puis choisis. <span id="duree-finale"></span></p>
-          <div class="actions">
-            <button id="btn-commencer" class="bouton secondaire" type="button">Commencer ici</button>
-            <button id="btn-finir" class="bouton secondaire" type="button">Finir ici</button>
-            <button id="btn-retirer" class="bouton secondaire" type="button">Retirer un passage ici</button>
+        <header class="editeur-entete">
+          <div class="editeur-nom">
+            <h2 id="export-titre" class="page-titre"></h2>
+            <p id="export-sous-titre" class="page-sous-titre"></p>
           </div>
-          <ol id="liste-coupes" class="liste-coupes"></ol>
+          <p id="export-message" class="message" role="status" aria-live="polite"></p>
+          <div class="editeur-actions">
+            <a id="lien-telecharger" class="bouton secondaire" hidden>Télécharger</a>
+            <button id="btn-creer" class="bouton action" type="button">Créer la vidéo</button>
+            <details id="menu-plus" class="menu-plus">
+              <summary class="bouton" title="Autres actions" aria-label="Autres actions">⋯</summary>
+              <div class="menu-plus-liste">
+                <button id="btn-automatique" type="button">Revenir au montage automatique</button>
+                <button id="btn-toutes" type="button" hidden>Refaire toutes les vidéos</button>
+              </div>
+            </details>
+          </div>
+        </header>
+
+        <div class="onglets" role="tablist" aria-label="Réglages du clip">
+          <button id="onglet-textes" role="tab" type="button" aria-controls="panneau-textes" aria-selected="true">Sous-titres <span id="nombre-textes" class="onglet-nombre"></span></button>
+          <button id="onglet-cadrage" role="tab" type="button" aria-controls="panneau-cadrage" aria-selected="false" tabindex="-1">Cadrage</button>
+          <button id="onglet-titres" role="tab" type="button" aria-controls="panneau-titres" aria-selected="false" tabindex="-1">Titres <span id="nombre-titres" class="onglet-nombre"></span></button>
+          <button id="onglet-coupes" role="tab" type="button" aria-controls="panneau-coupes" aria-selected="false" tabindex="-1">Coupes <span id="nombre-coupes" class="onglet-nombre"></span></button>
+          <button id="onglet-musique" role="tab" type="button" aria-controls="panneau-musique" aria-selected="false" tabindex="-1">Musique</button>
+          <button id="onglet-youtube" role="tab" type="button" aria-controls="panneau-youtube" aria-selected="false" tabindex="-1">YouTube</button>
+        </div>
+
+        <section id="panneau-textes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-textes">
+          <ol id="liste-textes" class="liste-textes"></ol>
+          <div class="onglet-bas">
+            <button id="btn-ajouter-texte" class="bouton secondaire" type="button">Ajouter ici</button>
+            <label class="curseur-ligne" for="hauteur-texte">
+              Position, du haut vers le bas
+              <input id="hauteur-texte" type="range" step="10">
+            </label>
+          </div>
         </section>
 
-        <section class="panneau" aria-labelledby="titre-cadrage">
-          <h2 id="titre-cadrage">Cadrage</h2>
-          <div id="frise" class="frise" role="group" aria-label="Parties du clip"></div>
+        <section id="panneau-cadrage" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-cadrage" hidden>
           <ol id="liste-plans" class="liste-plans"></ol>
-          <button id="btn-couper" class="bouton secondaire" type="button">Changer de cadrage ici</button>
           <div class="curseurs">
             <label id="champ-centre-jeu" class="curseur" for="centre-jeu">
               Centre du jeu
@@ -90,29 +93,28 @@
               <input id="centre-camera" type="range" min="0" max="1" step="0.01">
             </label>
           </div>
-        </section>
-
-        <section class="panneau" aria-labelledby="titre-textes">
-          <h2 id="titre-textes">Sous-titres</h2>
-          <div class="curseurs">
-            <label class="curseur" for="hauteur-texte">
-              Position, du haut vers le bas
-              <input id="hauteur-texte" type="range" step="10">
-            </label>
+          <div class="onglet-bas">
+            <button id="btn-couper" class="bouton secondaire" type="button">Changer de cadrage ici</button>
           </div>
-          <ol id="liste-textes" class="liste-textes"></ol>
-          <button id="btn-ajouter-texte" class="bouton secondaire" type="button">Ajouter un sous-titre ici</button>
         </section>
 
-        <section class="panneau" aria-labelledby="titre-titres">
-          <h2 id="titre-titres">Titres</h2>
-          <p class="aide">Un titre s'affiche en haut, en noir sur fond blanc.</p>
+        <section id="panneau-titres" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-titres" hidden>
           <ol id="liste-titres" class="liste-textes"></ol>
-          <button id="btn-ajouter-titre" class="bouton secondaire" type="button">Ajouter un titre ici</button>
+          <p class="aide">Un titre s'affiche en haut de la vidéo, en noir sur fond blanc.</p>
+          <div class="onglet-bas">
+            <button id="btn-ajouter-titre" class="bouton secondaire" type="button">Ajouter ici</button>
+          </div>
         </section>
 
-        <section class="panneau" aria-labelledby="titre-musique">
-          <h2 id="titre-musique">Musique de fond</h2>
+        <section id="panneau-coupes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-coupes" hidden>
+          <p id="coupes-vide" class="aide">
+            Rien n'est coupé. Place la lecture au bon endroit, puis utilise les
+            boutons au-dessus de la frise.
+          </p>
+          <ol id="liste-coupes" class="liste-coupes"></ol>
+        </section>
+
+        <section id="panneau-musique" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-musique" hidden>
           <div class="curseurs">
             <label class="curseur" for="musique">
               Morceau
@@ -123,14 +125,15 @@
               <input id="volume-musique" type="range" min="0" max="0.6" step="0.01">
             </label>
           </div>
-          <input id="fichier-musique" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
-          <button id="btn-ajouter-musique" class="bouton secondaire" type="button">Ajouter un fichier…</button>
-          <p class="aide aide-musique">Prends une musique libre de droits : YouTube et TikTok peuvent bloquer les autres.</p>
+          <p class="aide">Prends une musique libre de droits : YouTube et TikTok peuvent bloquer les autres.</p>
+          <div class="onglet-bas">
+            <input id="fichier-musique" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
+            <button id="btn-ajouter-musique" class="bouton secondaire" type="button">Ajouter un fichier…</button>
+          </div>
           <audio id="lecteur-musique" loop preload="auto"></audio>
         </section>
 
-        <section class="panneau envoi-youtube" aria-labelledby="titre-youtube">
-          <h2 id="titre-youtube">YouTube</h2>
+        <section id="panneau-youtube" class="onglet-panneau envoi-youtube" role="tabpanel" aria-labelledby="onglet-youtube" hidden>
           <div class="propositions">
             <div class="champ">
               <label for="youtube-jeu">Jeu (facultatif)</label>
@@ -140,8 +143,10 @@
               <label for="youtube-contexte">Ce qui se passe (facultatif, mais aide beaucoup l'IA)</label>
               <input id="youtube-contexte" type="text" maxlength="200" autocomplete="off" placeholder="Mon pote n'a plus de papier toilette en vocal">
             </div>
-            <button id="btn-youtube-proposer" class="bouton secondaire" type="button">Proposer titres et description</button>
-            <p id="youtube-ia-etat" class="message" role="status" aria-live="polite"></p>
+            <div class="propositions-action">
+              <button id="btn-youtube-proposer" class="bouton secondaire" type="button">Proposer titres et description</button>
+              <p id="youtube-ia-etat" class="message" role="status" aria-live="polite"></p>
+            </div>
             <div id="youtube-propositions" hidden>
               <p id="youtube-choix" class="aide">Clique sur le titre que tu préfères :</p>
               <ul id="youtube-titres" class="liste-titres-ia" aria-labelledby="youtube-choix"></ul>
@@ -154,25 +159,51 @@
           </div>
           <div class="champ">
             <label for="youtube-description">Description (facultative)</label>
-            <textarea id="youtube-description" rows="4" maxlength="5000"></textarea>
+            <textarea id="youtube-description" rows="3" maxlength="5000"></textarea>
           </div>
           <p class="aide">
-            La vidéo part en privé : personne d'autre ne peut la voir. Elle est classée
-            dans «&nbsp;Jeux vidéo&nbsp;» et déclarée «&nbsp;non conçue pour les enfants&nbsp;». Relis-la,
-            change ce que tu veux et publie-la toi-même dans YouTube Studio.
+            La vidéo part en privé, classée dans «&nbsp;Jeux vidéo&nbsp;» et déclarée «&nbsp;non conçue
+            pour les enfants&nbsp;». Tu la publies toi-même dans YouTube Studio.
           </p>
-          <p id="youtube-connexion" class="aide" hidden>
-            Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
-          </p>
-          <div class="actions">
+          <div class="onglet-bas">
             <button id="btn-youtube-envoyer" class="bouton action" type="button">Envoyer en privé</button>
             <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
             <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio</a>
+            <div class="youtube-suivi">
+              <p id="youtube-connexion" class="aide" hidden>
+                Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
+              </p>
+              <p id="youtube-etat" class="message" role="status" aria-live="polite"></p>
+              <div id="youtube-barre" class="barre-progression" role="progressbar" aria-label="Avancement de l'envoi" aria-valuemin="0" aria-valuemax="100" hidden>
+                <span id="youtube-remplie" class="barre-progression-remplie"></span>
+              </div>
+            </div>
           </div>
-          <div id="youtube-barre" class="barre-progression" role="progressbar" aria-label="Avancement de l'envoi" aria-valuemin="0" aria-valuemax="100" hidden>
-            <span id="youtube-remplie" class="barre-progression-remplie"></span>
+        </section>
+
+        <section class="montage" aria-label="Frise du montage">
+          <div id="commandes" class="commandes">
+            <button id="btn-lecture" class="bouton lecture" type="button"><span id="lecture-libelle">Lire</span> <kbd>Espace</kbd></button>
+            <p class="temps"><output id="temps">0:00,0</output> <span id="duree-finale" class="duree-finale"></span></p>
+            <div class="commandes-coupe">
+              <button id="btn-commencer" class="bouton secondaire" type="button">Commencer ici</button>
+              <button id="btn-finir" class="bouton secondaire" type="button">Finir ici</button>
+              <button id="btn-retirer" class="bouton secondaire" type="button">Retirer un passage</button>
+            </div>
           </div>
-          <p id="youtube-etat" class="message" role="status" aria-live="polite"></p>
+          <div id="pistes" class="pistes">
+            <span></span>
+            <div class="piste-position">
+              <input id="position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position dans le clip">
+            </div>
+            <span class="piste-nom">Cadrage</span>
+            <div id="frise" class="piste frise" role="group" aria-label="Cadrages"></div>
+            <span class="piste-nom">Sous-titres</span>
+            <div id="piste-textes" class="piste" role="group" aria-label="Sous-titres"></div>
+            <span class="piste-nom">Titres</span>
+            <div id="piste-titres" class="piste" role="group" aria-label="Titres"></div>
+            <div class="pistes-dessus" aria-hidden="true"><span class="tete-lecture"></span></div>
+          </div>
         </section>
       </div>
     </div>

@@ -38,6 +38,8 @@ Première fois sur un PC ? Suis [l'installation](docs/installation.md).
 | `F` | Plein écran |
 | `Échap` | Quitter le plein écran |
 
+Dans **Export**, `Espace` lance ou arrête la lecture.
+
 ## Les autres pages
 
 - **Paramètres** : durée des clips, sensibilité, sous-titres, écran de fin et

@@ -35,6 +35,11 @@
   const boutonAjouterTexte = element("btn-ajouter-texte");
   const listeCoupes = element("liste-coupes");
   const dureeFinale = element("duree-finale");
+  const pistes = element("pistes");
+  const pisteTextes = element("piste-textes");
+  const pisteTitres = element("piste-titres");
+  const menuPlus = element("menu-plus");
+  const onglets = [...document.querySelectorAll(".onglets [role=tab]")];
   const listeTitres = element("liste-titres");
   const choixMusique = element("musique");
   const volumeMusique = element("volume-musique");
@@ -99,6 +104,7 @@
 
   const borner = (valeur, mini, maxi) => Math.min(maxi, Math.max(mini, valeur));
   const arrondir = (valeur) => Math.round(valeur * 1000) / 1000;
+  const pourcent = (instant) => `${(instant / etat.duree) * 100}%`;
   const clipActuel = () => etat.clips[etat.index];
   const nomLisible = (clip) => clip.clip.replace(/^clip_/, "Clip ");
 
@@ -132,6 +138,42 @@
     }
     return donnees;
   }
+
+  /* Onglets des réglages et menu des actions rares */
+
+  function ouvrirOnglet(nom) {
+    onglets.forEach((onglet) => {
+      const choisi = onglet.id === `onglet-${nom}`;
+      onglet.setAttribute("aria-selected", String(choisi));
+      onglet.tabIndex = choisi ? 0 : -1;
+      element(onglet.getAttribute("aria-controls")).hidden = !choisi;
+    });
+  }
+
+  onglets.forEach((onglet, index) => {
+    onglet.addEventListener("click", () => ouvrirOnglet(onglet.id.slice(7)));
+    onglet.addEventListener("keydown", (evenement) => {
+      const pas = { ArrowRight: 1, ArrowLeft: -1 }[evenement.key];
+      if (pas) {
+        evenement.preventDefault();
+        const voisin = onglets[(index + pas + onglets.length) % onglets.length];
+        ouvrirOnglet(voisin.id.slice(7));
+        voisin.focus();
+      }
+    });
+  });
+
+  document.addEventListener("click", (evenement) => {
+    if (!evenement.target.closest("#menu-plus summary")) {
+      menuPlus.open = false;
+    }
+  });
+  menuPlus.addEventListener("keydown", (evenement) => {
+    if (evenement.key === "Escape") {
+      menuPlus.open = false;
+      menuPlus.querySelector("summary").focus();
+    }
+  });
 
   /* Liste des clips gardés */
 
@@ -196,7 +238,7 @@
     boutonManquantes.hidden = nombre === 0;
     boutonToutes.hidden = !etat.clips.some((clip) => clip.etat === "prete");
     boutonManquantes.textContent =
-      nombre === 1 ? "Créer la vidéo restante" : `Créer les ${nombre} vidéos restantes`;
+      nombre === 1 ? "Créer la vidéo restante" : `Créer les ${nombre} restantes`;
   }
 
   function remplacerClip(donnees) {
@@ -224,7 +266,11 @@
     if (clip.etat === "erreur") {
       afficherMessage(`La vidéo n'a pas pu être créée : ${clip.erreur}`, true);
     } else if (clip.etat === "prete") {
-      afficherMessage("Vidéo prête.");
+      afficherMessage("✓ Vidéo prête");
+    } else if (clip.etat === "a-refaire") {
+      afficherMessage("Enregistré. Refais la vidéo pour l'appliquer.");
+    } else if (clip.etat === "absente") {
+      afficherMessage("Vidéo pas encore créée.");
     } else if (clip.etat === "en-cours") {
       afficherMessage("Création de la vidéo en cours…");
     } else if (clip.etat === "en-attente") {
@@ -281,7 +327,11 @@
         const donnees = await demander(clip.montage_url, { method: "PUT", corps });
         remplacerClip(donnees);
         if (clipActuel() === donnees && !etat.modifie) {
-          afficherMessage("Corrections enregistrées.");
+          if (donnees.etat === "a-refaire") {
+            annoncer(donnees);
+          } else {
+            afficherMessage("Corrections enregistrées.");
+          }
         }
         return true;
       } catch (erreur) {
@@ -374,10 +424,13 @@
       position.value = String(instant);
     }
     temps.textContent = formaterTemps(instant);
+    pistes.style.setProperty("--tete", pourcent(borner(instant, 0, etat.duree)));
     const actif = planA(instant);
     frise.querySelectorAll("button").forEach((bouton, index) => {
       bouton.classList.toggle("actif", index === actif);
     });
+    marquerTexte(etat.montage.sous_titres, listeTextes, pisteTextes, instant);
+    marquerTexte(etat.montage.titres, listeTitres, pisteTitres, instant);
     if (source.readyState < 2) {
       return;
     }
@@ -426,6 +479,24 @@
       .forEach((titre) => dessinerTitre(titre.texte, mesures.hauteur_titre[cadrage]));
   }
 
+  // Le texte affiché est mis en avant dans son onglet et sur la frise.
+  function marquerTexte(textes, conteneur, piste, instant) {
+    const courant = textes.findIndex(
+      (texte) => instant >= texte.debut && instant < texte.fin
+    );
+    [...piste.children].forEach((bloc, index) => {
+      bloc.classList.toggle("actif", index === courant);
+    });
+    [...conteneur.children].forEach((ligne, index) => {
+      const change = ligne.classList.toggle("courant", index === courant);
+      if (change && index === courant && !conteneur.contains(document.activeElement)) {
+        const haut = ligne.offsetTop - conteneur.offsetTop;
+        const bas = haut + ligne.offsetHeight - conteneur.clientHeight;
+        conteneur.scrollTop = borner(conteneur.scrollTop, bas, haut);
+      }
+    });
+  }
+
   function dessinerTitre(texte, milieu) {
     const { largeur, taille_titre: taille, caracteres_par_ligne_titre: maximum } =
       etat.geometrie;
@@ -470,13 +541,19 @@
   }
 
   function majDuree() {
-    dureeFinale.textContent = `Durée de la vidéo : ${formaterTemps(dureeRestante())}.`;
+    const restante = dureeRestante();
+    dureeFinale.textContent =
+      etat.duree - restante < 0.05
+        ? `/ ${formaterTemps(etat.duree)}`
+        : `/ ${formaterTemps(etat.duree)}, vidéo de ${formaterTemps(restante)}`;
+    element("nombre-coupes").textContent = etat.montage.coupes.length || "";
+    element("coupes-vide").hidden = etat.montage.coupes.length > 0;
     const morceaux = coupesFusionnees().map(({ debut, fin }) => {
       const a = (debut / etat.duree) * 100;
       const b = (fin / etat.duree) * 100;
       return `transparent ${a}%, var(--voile-coupe) ${a}%, var(--voile-coupe) ${b}%, transparent ${b}%`;
     });
-    frise.style.setProperty(
+    pistes.style.setProperty(
       "--coupes",
       morceaux.length
         ? `linear-gradient(to right, ${morceaux.join(", ")})`
@@ -553,6 +630,7 @@
     if (fin - debut < 0.05) {
       afficherMessage("La lecture est à la fin du clip.", true);
     } else if (essayerCoupe({ debut, fin })) {
+      ouvrirOnglet("coupes");
       const rang = etat.montage.coupes.findIndex((coupe) => coupe.debut === debut);
       listeCoupes.children[rang].querySelectorAll("input")[1].select();
     }
@@ -629,7 +707,10 @@
       partie.style.flexGrow = String(duree);
       partie.textContent = CADRAGES[plan.cadrage];
       partie.title = `${CADRAGES[plan.cadrage]}, ${formaterTemps(plan.debut)} à ${formaterTemps(finPlan(index))}`;
-      partie.addEventListener("click", () => allerA(plan.debut));
+      partie.addEventListener("click", () => {
+        allerA(plan.debut);
+        ouvrirOnglet("cadrage");
+      });
       frise.append(partie);
 
       const ligne = document.createElement("li");
@@ -713,6 +794,31 @@
   function afficherTextes() {
     remplirTextes(listeTextes, etat.montage.sous_titres, "sous-titre");
     remplirTextes(listeTitres, etat.montage.titres, "titre");
+    afficherBlocs();
+  }
+
+  function afficherBlocs() {
+    [
+      [pisteTextes, etat.montage.sous_titres, listeTextes, "textes", "sous-titre"],
+      [pisteTitres, etat.montage.titres, listeTitres, "titres", "titre"],
+    ].forEach(([piste, textes, conteneur, onglet, nom]) => {
+      piste.textContent = "";
+      element(`nombre-${onglet}`).textContent = textes.length || "";
+      textes.forEach((texte, index) => {
+        const bloc = document.createElement("button");
+        bloc.type = "button";
+        bloc.style.left = pourcent(texte.debut);
+        bloc.style.width = pourcent(texte.fin - texte.debut);
+        bloc.textContent = texte.texte;
+        bloc.title = `${formaterTemps(texte.debut)} : ${texte.texte}`;
+        bloc.setAttribute("aria-label", `Modifier le ${nom} ${index + 1} : ${texte.texte}`);
+        bloc.addEventListener("click", () => {
+          ouvrirOnglet(onglet);
+          conteneur.querySelectorAll("textarea")[index].focus();
+        });
+        piste.append(bloc);
+      });
+    });
   }
 
   function remplirTextes(conteneur, textes, nom) {
@@ -720,8 +826,11 @@
     textes.forEach((texte, index) => {
       const ligne = document.createElement("li");
       const numero = index + 1;
+      const debut = document.createElement("span");
+      debut.className = "debut-fixe";
+      debut.textContent = formaterTemps(texte.debut);
       const champ = document.createElement("textarea");
-      champ.rows = 2;
+      champ.rows = 1;
       champ.maxLength = 500;
       champ.value = texte.texte;
       champ.setAttribute("aria-label", `Texte du ${nom} ${numero}`);
@@ -733,6 +842,7 @@
       });
       champ.addEventListener("input", () => {
         texte.texte = champ.value;
+        afficherBlocs();
         modifier();
       });
       const temps = document.createElement("div");
@@ -749,8 +859,9 @@
         })
       );
       ligne.append(
-        temps,
+        debut,
         champ,
+        temps,
         boutonRetirer(`Retirer le ${nom} ${numero}`, () => {
           textes.splice(index, 1);
           afficherTextes();
@@ -1212,7 +1323,7 @@
     sousTitre.textContent = `${clip.vod_nom}, à ${clip.moment}`;
     majListe();
     afficherMessage("");
-    annoncer(clip.etat === "prete" ? {} : clip);
+    annoncer(clip);
     try {
       const donnees = await demander(clip.montage_url);
       if (etat.index !== index) {
@@ -1298,20 +1409,37 @@
   boutonApercu.addEventListener("click", () => montrerFinale(false));
   boutonFinal.addEventListener("click", () => montrerFinale(true));
 
-  boutonLecture.addEventListener("click", () => {
+  function basculerLecture() {
     if (source.paused) {
       source.play().catch(() => afficherMessage("Lecture impossible.", true));
     } else {
       source.pause();
     }
+  }
+
+  boutonLecture.addEventListener("click", basculerLecture);
+  document.addEventListener("keydown", (evenement) => {
+    const cible = evenement.target;
+    const saisie = cible.closest?.(
+      "textarea, select, summary, a, .bouton, .menu-lien, .bouton-retirer, .liste-clips button, .menu-plus button, .liste-titres-ia button, input:not([type=range])"
+    );
+    if (
+      evenement.key !== " " || evenement.repeat || evenement.ctrlKey ||
+      evenement.altKey || evenement.metaKey || saisie || !etat.montage || etat.final
+    ) {
+      return;
+    }
+    // Sans cela, Espace appuierait aussi sur l'onglet ou le bloc choisi.
+    evenement.preventDefault();
+    basculerLecture();
   });
   source.addEventListener("play", () => {
-    boutonLecture.textContent = "Pause";
+    element("lecture-libelle").textContent = "Pause";
     synchroniserMusique();
     animer();
   });
   source.addEventListener("pause", () => {
-    boutonLecture.textContent = "Lire";
+    element("lecture-libelle").textContent = "Lire";
     lecteurMusique.pause();
   });
   source.addEventListener("seeked", synchroniserMusique);
@@ -1319,6 +1447,15 @@
     source.addEventListener(nom, dessiner);
   });
   position.addEventListener("input", () => allerA(position.valueAsNumber));
+  // Un clic dans le vide d'une piste y place la lecture.
+  pistes.querySelectorAll(".piste").forEach((piste) => {
+    piste.addEventListener("click", (evenement) => {
+      if (evenement.target === piste) {
+        const { left, width } = piste.getBoundingClientRect();
+        allerA(((evenement.clientX - left) / width) * etat.duree);
+      }
+    });
+  });
 
   [
     [centreJeu, "centre_jeu"],

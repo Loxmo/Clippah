@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import threading
 import time
@@ -82,6 +83,18 @@ def test_seuls_les_clips_gardes_sont_listes(client) -> None:
     client.application.extensions["choice_store"].set("vod1", 60, 62, "jeter")
     assert client.get("/api/export").get_json()["clips"] == []
     assert client.get("/export").status_code == 200
+
+
+def test_page_avec_un_panneau_par_onglet(client) -> None:
+    html = client.get("/export").get_data(as_text=True)
+    onglets = re.findall(r'role="tab" type="button" aria-controls="([^"]+)"', html)
+    assert len(onglets) == 6
+    for panneau in onglets:
+        assert html.count(f'id="{panneau}"') == 1
+    # Tous les éléments demandés par export.js existent dans la page.
+    js = client.get("/static/export.js").get_data(as_text=True)
+    for identifiant in set(re.findall(r'element\("([^"]+)"\)', js)):
+        assert html.count(f'id="{identifiant}"') == 1, identifiant
 
 
 def test_corriger_puis_refaire_la_video(client, clip: Path) -> None:
