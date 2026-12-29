@@ -1,0 +1,420 @@
+(() => {
+  "use strict";
+
+  const element = (id) => document.getElementById(id);
+  const url = element("file").dataset.url;
+  const message = element("file-message");
+  const listeAttente = element("liste-attente");
+  const boutonProgrammer = element("btn-programmer");
+  const dialogue = element("dialogue-programmer");
+  const boutonConfirmer = element("btn-confirmer");
+  const casesJours = [...document.querySelectorAll("#rythme-jours input")];
+  const champHeure = element("rythme-heure");
+
+  const DELAI_ENVOI = 1500;
+  const DELAI_REPOS = 20000;
+  const DELAI_SUIVI = 5 * 60 * 1000;
+  const ETATS = {
+    confirme: ["a-trier", "va partir"],
+    envoi: ["a-trier", "envoi…"],
+    incertain: ["a-trier", "à vérifier"],
+    programme: ["garder", "✓ programmé"],
+    publie: ["garder", "✓ publié"],
+    annule: ["jeter", "sortie annulée"],
+    supprime: ["jeter", "plus sur YouTube"],
+    refuse: ["jeter", "refusé"],
+  };
+
+  let etat = null;
+  let affiche = "";
+  let minuteur = null;
+  let glisse = null;
+  let occupe = false;
+
+  const formatDate = new Intl.DateTimeFormat("fr-FR", {
+    weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+  });
+  const dateLisible = (date) => formatDate.format(new Date(date));
+  const compter = (nombre, mot) => `${nombre} ${mot}${nombre > 1 ? "s" : ""}`;
+
+  function creer(balise, classe, texte) {
+    const cree = document.createElement(balise);
+    cree.className = classe;
+    if (texte !== undefined) {
+      cree.textContent = texte;
+    }
+    return cree;
+  }
+
+  function afficherMessage(texte, erreur = false) {
+    message.textContent = texte;
+    message.classList.toggle("erreur", erreur);
+  }
+
+  async function demander(action, corps) {
+    const options = action
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(corps || {}),
+        }
+      : {};
+    let reponse;
+    try {
+      reponse = await fetch(action ? `${url}/${action}` : url, options);
+    } catch {
+      throw new Error("L'application ne répond pas.");
+    }
+    const donnees = await reponse.json().catch(() => ({}));
+    if (!reponse.ok) {
+      throw new Error(donnees.erreur || `Erreur HTTP ${reponse.status}`);
+    }
+    return donnees;
+  }
+
+  // Une seule action à la fois ; renvoie vrai si elle a marché.
+  async function agir(action, corps) {
+    if (occupe) {
+      return false;
+    }
+    occupe = true;
+    let reussi = true;
+    try {
+      afficher(await demander(action, corps));
+      afficherMessage("");
+    } catch (erreur) {
+      reussi = false;
+      afficherMessage(erreur.message, true);
+      await demander().then(afficher).catch(() => {});
+    }
+    occupe = false;
+    return reussi;
+  }
+
+  /* Aperçus : chargés seulement quand la ligne est visible. */
+
+  const observateur = new IntersectionObserver((entrees) => {
+    entrees.filter((entree) => entree.isIntersecting).forEach(({ target }) => {
+      target.src = target.dataset.src;
+      observateur.unobserve(target);
+    });
+  });
+
+  function apercu(clip) {
+    if (!clip.apercu_url) {
+      return creer("div", "file-apercu");
+    }
+    const video = creer("video", "file-apercu");
+    video.muted = true;
+    video.preload = "metadata";
+    video.tabIndex = -1;
+    video.setAttribute("aria-hidden", "true");
+    video.dataset.src = `${clip.apercu_url}#t=1`;
+    observateur.observe(video);
+    return video;
+  }
+
+  function boutonIcone(symbole, libelle, action, inactif = false) {
+    const bouton = creer("button", `bouton-retirer${symbole === "✕" ? "" : " fleche"}`, symbole);
+    bouton.type = "button";
+    bouton.title = libelle;
+    bouton.setAttribute("aria-label", libelle);
+    bouton.disabled = inactif;
+    bouton.addEventListener("click", action);
+    return bouton;
+  }
+
+  function lien(texte, adresse, externe) {
+    const cree = creer("a", "bouton secondaire", texte);
+    cree.href = adresse;
+    if (externe) {
+      cree.target = "_blank";
+      cree.rel = "noopener noreferrer";
+    }
+    return cree;
+  }
+
+  function texteDate(clip) {
+    if (clip.etat === "attente") {
+      return clip.date ? `Prévu ${dateLisible(clip.date)}` : clip.raison;
+    }
+    if (clip.etat === "publie") {
+      return `Sorti ${dateLisible(clip.date)}`;
+    }
+    if (["annule", "supprime", "refuse"].includes(clip.etat)) {
+      return `Était prévu ${dateLisible(clip.date)}`;
+    }
+    return `Sortie ${dateLisible(clip.date)}`;
+  }
+
+  function ligne(clip, index) {
+    const cree = creer("li", "file-ligne");
+    cree.dataset.id = clip.id;
+    // La section dit déjà « À programmer » : seul un problème mérite un badge.
+    const badge = clip.raison ? ["jeter", "à corriger"] : ETATS[clip.etat];
+    const infos = creer("div", "file-infos");
+    const date = creer("p", "file-date", texteDate(clip));
+    date.classList.toggle("erreur", Boolean(clip.raison));
+    infos.append(creer("p", "file-nom", clip.titre), date);
+    if (clip.vod_nom) {
+      infos.append(
+        creer("p", "aide", `${clip.vod_nom}, ${clip.clip.replace(/^clip_/, "clip ")}`)
+      );
+    }
+    if (clip.message) {
+      infos.append(creer("p", "file-note", clip.message));
+    }
+    if (clip.etat === "envoi") {
+      const barre = creer("div", "barre-progression");
+      const remplie = creer("span", "barre-progression-remplie");
+      remplie.style.width = `${clip.progression || 0}%`;
+      barre.setAttribute("role", "progressbar");
+      barre.setAttribute("aria-label", "Avancement de l'envoi");
+      barre.setAttribute("aria-valuenow", String(clip.progression || 0));
+      barre.append(remplie);
+      infos.append(barre);
+    }
+    const actions = creer("div", "file-actions");
+    if (clip.studio_url) {
+      actions.append(lien("YouTube Studio", clip.studio_url, true));
+    }
+    if (clip.etat === "attente") {
+      if (clip.export_url) {
+        actions.append(lien("Corriger", clip.export_url));
+      }
+      actions.append(
+        boutonIcone("↑", `Monter « ${clip.titre} »`, () => deplacer(index, index - 1), index === 0),
+        boutonIcone(
+          "↓", `Descendre « ${clip.titre} »`, () => deplacer(index, index + 1),
+          index === etat.attente.length - 1
+        )
+      );
+      cree.draggable = true;
+    }
+    if (!["envoi", "programme"].includes(clip.etat)) {
+      actions.append(boutonIcone("✕", `Retirer « ${clip.titre} » de la file`, () => retirer(clip)));
+    }
+    if (clip.etat === "attente") {
+      cree.append(creer("span", "file-rang", String(index + 1)));
+    }
+    cree.append(apercu(clip), infos);
+    if (badge) {
+      cree.append(creer("span", `badge ${badge[0]}`, badge[1]));
+    }
+    cree.append(actions);
+    return cree;
+  }
+
+  function remplir(nom, clips) {
+    const liste = element(`liste-${nom}`);
+    observateur.takeRecords();
+    liste.replaceChildren(...clips.map(ligne));
+    element(`section-${nom}`).hidden = clips.length === 0;
+  }
+
+  const prets = () => etat.attente.filter((clip) => clip.date);
+
+  function afficher(donnees) {
+    // Pas de nouveau dessin pendant un glisser, ni si rien n'a changé.
+    const contenu = JSON.stringify(donnees);
+    if (glisse || contenu === affiche) {
+      return;
+    }
+    if (etat?.a_envoyer > 0 && donnees.a_envoyer === 0) {
+      afficherMessage("Les envois sont finis. YouTube s'occupe des sorties.");
+    }
+    affiche = contenu;
+    etat = donnees;
+    casesJours.forEach((champ) => {
+      champ.checked = etat.rythme.jours.includes(Number(champ.value));
+    });
+    if (document.activeElement !== champHeure) {
+      champHeure.value = etat.rythme.heure;
+    }
+    remplir("attente", etat.attente);
+    remplir("partis", etat.partis);
+    remplir("termines", etat.termines);
+    const total = etat.attente.length + etat.partis.length;
+    element("file-vide").hidden = total > 0;
+    element("file-resume").textContent = etat.derniere
+      ? `${compter(total, "short")}, le dernier ${dateLisible(etat.derniere)}`
+      : "Prépare tes prochains shorts, YouTube les publie tout seul.";
+    boutonProgrammer.disabled = !etat.connecte || prets().length === 0;
+    element("btn-arreter").hidden = !etat.partis.some((clip) => clip.etat === "confirme");
+    element("file-connexion").hidden = etat.connecte || total === 0;
+    element("file-pause").hidden = !etat.pause;
+    element("file-pause-texte").textContent = etat.pause ? etat.pause.message : "";
+    element("btn-reprendre").hidden = !etat.connecte;
+    element("file-avertissement").hidden = !etat.avertissement;
+    element("file-avertissement").textContent = etat.avertissement || "";
+  }
+
+  /* Ordre : boutons et glisser-déposer */
+
+  async function ranger(ids) {
+    await agir("ordre", { ids });
+  }
+
+  async function deplacer(depuis, vers) {
+    const ids = etat.attente.map((clip) => clip.id);
+    const [ident] = ids.splice(depuis, 1);
+    ids.splice(vers, 0, ident);
+    await ranger(ids);
+    // Le bouton utilisé garde le focus, pour déplacer plusieurs fois de suite.
+    const boutons = listeAttente.children[vers]?.querySelectorAll(".fleche");
+    const choisi = boutons?.[vers < depuis ? 0 : 1];
+    (choisi?.disabled ? boutons[vers < depuis ? 1 : 0] : choisi)?.focus();
+  }
+
+  listeAttente.addEventListener("dragstart", (evenement) => {
+    const choisie = evenement.target.closest?.(".file-ligne");
+    if (!choisie || evenement.target !== choisie) {
+      // Un lien ou un bouton ne se glisse pas.
+      evenement.preventDefault();
+      return;
+    }
+    glisse = choisie;
+    evenement.dataTransfer.effectAllowed = "move";
+    evenement.dataTransfer.setData("text/plain", choisie.dataset.id);
+    // Après la capture de l'image glissée par le navigateur.
+    window.setTimeout(() => glisse?.classList.add("glissee"), 0);
+  });
+  function placer(evenement) {
+    if (!glisse) {
+      return;
+    }
+    evenement.preventDefault();
+    const cible = evenement.target.closest?.(".file-ligne");
+    if (cible && cible !== glisse) {
+      const { top, height } = cible.getBoundingClientRect();
+      const apres = evenement.clientY > top + height / 2;
+      const repere = apres ? cible.nextSibling : cible;
+      if (repere !== glisse && repere !== glisse.nextSibling) {
+        listeAttente.insertBefore(glisse, repere);
+      }
+    }
+  }
+  // Un geste rapide peut finir sans « dragover » sur la dernière ligne.
+  ["dragenter", "dragover", "drop"].forEach((nom) => {
+    listeAttente.addEventListener(nom, placer);
+  });
+  listeAttente.addEventListener("dragend", async (evenement) => {
+    const ligneGlissee = glisse;
+    glisse = null;
+    ligneGlissee?.classList.remove("glissee");
+    const ids = [...listeAttente.children].map((enfant) => enfant.dataset.id);
+    affiche = "";
+    if (
+      evenement.dataTransfer.dropEffect === "none" ||
+      ids.join() === etat.attente.map((clip) => clip.id).join()
+    ) {
+      // Échap ou lâché ailleurs : l'ordre d'avant revient.
+      afficher(etat);
+      return;
+    }
+    await ranger(ids);
+  });
+
+  function retirer(clip) {
+    const texte = {
+      incertain:
+        "Cette vidéo est peut-être déjà sur ta chaîne. Si tu retires le clip, l'application ne la cherchera plus. Continuer ?",
+      confirme: "Retirer ce clip ? Il ne sera pas envoyé.",
+    }[clip.etat];
+    if (!texte || window.confirm(texte)) {
+      agir("retirer", { id: clip.id });
+    }
+  }
+
+  /* Rythme */
+
+  function reglerRythme() {
+    const jours = casesJours.filter((champ) => champ.checked).map((champ) => Number(champ.value));
+    affiche = "";
+    agir("rythme", { jours, heure: champHeure.value });
+  }
+  casesJours.forEach((champ) => champ.addEventListener("change", reglerRythme));
+  champHeure.addEventListener("change", () => {
+    if (champHeure.value) {
+      reglerRythme();
+    }
+  });
+
+  /* Récapitulatif */
+
+  boutonProgrammer.addEventListener("click", async () => {
+    // Relu juste avant : les dates affichées sont celles qui seront confirmées.
+    try {
+      afficher(await demander());
+    } catch (erreur) {
+      afficherMessage(erreur.message, true);
+      return;
+    }
+    const clips = prets();
+    if (clips.length === 0) {
+      return;
+    }
+    const exclus = etat.attente.length - clips.length;
+    dialogue.dataset.jeton = etat.jeton;
+    element("titre-dialogue").textContent = `Programmer ${compter(clips.length, "short")} ?`;
+    element("recapitulatif").replaceChildren(
+      ...clips.map((clip) => {
+        const cree = document.createElement("li");
+        cree.append(creer("strong", "", clip.titre), creer("span", "", dateLisible(clip.date)));
+        return cree;
+      })
+    );
+    element("recapitulatif-exclus").hidden = exclus === 0;
+    element("recapitulatif-exclus").textContent =
+      exclus > 1
+        ? `${exclus} clips à corriger restent dans la file sans partir.`
+        : "1 clip à corriger reste dans la file sans partir.";
+    element("recapitulatif-chaine").textContent = etat.chaine ? ` sur « ${etat.chaine} »` : "";
+    boutonConfirmer.textContent =
+      clips.length > 1 ? `Programmer les ${clips.length} shorts` : "Programmer ce short";
+    dialogue.showModal();
+  });
+  element("btn-annuler").addEventListener("click", () => dialogue.close());
+  boutonConfirmer.addEventListener("click", async () => {
+    dialogue.close();
+    if (await agir("programmer", { jeton: dialogue.dataset.jeton })) {
+      afficherMessage("C'est confirmé. Laisse l'application ouverte jusqu'à la fin des envois.");
+    }
+    programmerLecture();
+  });
+  element("btn-arreter").addEventListener("click", () => agir("arreter"));
+  element("btn-reprendre").addEventListener("click", () => agir("reprendre"));
+
+  /* Mise à jour */
+
+  function programmerLecture() {
+    window.clearTimeout(minuteur);
+    const actif = etat && etat.a_envoyer > 0 && !etat.pause;
+    minuteur = window.setTimeout(async () => {
+      if (!occupe) {
+        await demander().then(afficher).catch((erreur) => afficherMessage(erreur.message, true));
+      }
+      programmerLecture();
+    }, actif ? DELAI_ENVOI : DELAI_REPOS);
+  }
+
+  async function suivre() {
+    if (etat.connecte && !occupe && etat.partis.concat(etat.termines).some((clip) => clip.studio_url)) {
+      await demander("suivre")
+        .then(afficher)
+        .catch((erreur) => afficherMessage(`Suivi YouTube impossible : ${erreur.message}`, true));
+    }
+    window.setTimeout(suivre, DELAI_SUIVI);
+  }
+
+  demander()
+    .then((donnees) => {
+      afficher(donnees);
+      suivre();
+    })
+    .catch((erreur) => {
+      element("file-resume").textContent = "";
+      afficherMessage(erreur.message, true);
+    })
+    .finally(programmerLecture);
+})();

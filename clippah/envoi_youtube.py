@@ -1,5 +1,8 @@
 """Envoi d'une vidéo verticale sur YouTube, toujours en privé.
 
+Un envoi de la file d'attente porte en plus une date de sortie : YouTube rend
+alors la vidéo visible tout seul à cette date.
+
 L'envoi suit le protocole « resumable » de Google : la vidéo part par morceaux
 et reprend après une coupure. Le titre, la description et le lien de la vidéo
 envoyée sont gardés à côté du clip, dans ``clip_XX.youtube.json``.
@@ -47,12 +50,20 @@ class EnvoiRefuse(RuntimeError):
     """L'envoi ne peut pas commencer ; le message est destiné à l'utilisateur."""
 
 
+class EnvoiOccupe(EnvoiRefuse):
+    """Un autre envoi est déjà en cours."""
+
+
 class EnvoiAnnule(Exception):
     """L'utilisateur a arrêté l'envoi."""
 
 
 class EnvoiIncertain(YouTubeErreur):
     """Toute la vidéo est partie, mais YouTube n'a pas confirmé."""
+
+
+def _maintenant() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 def chemin(clip: Path) -> Path:
@@ -108,8 +119,11 @@ def verifier_textes(titre: Any, description: Any) -> tuple[str, str]:
     return titre, description
 
 
-def metadonnees(titre: str, description: str) -> dict[str, Any]:
-    return {
+def metadonnees(
+    titre: str, description: str, sortie: str | None = None
+) -> dict[str, Any]:
+    """Fiche envoyée à YouTube ; ``sortie`` est une date UTC, « ...Z »."""
+    donnees: dict[str, Any] = {
         "snippet": {
             "title": titre,
             "description": description,
@@ -118,6 +132,9 @@ def metadonnees(titre: str, description: str) -> dict[str, Any]:
         # Sans ce réglage, YouTube rend la vidéo publique.
         "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False},
     }
+    if sortie is not None:
+        donnees["status"]["publishAt"] = sortie
+    return donnees
 
 
 class _SansRedirection(urllib.request.HTTPRedirectHandler):
@@ -255,7 +272,7 @@ class _Transfert:
         if self._echecs >= len(ATTENTES):
             if self.fin_partie:
                 raise EnvoiIncertain(INCERTAIN)
-            raise YouTubeErreur(
+            raise youtube.PanneYouTube(
                 "YouTube ne répond plus. La vidéo n'est pas arrivée : réessaie plus tard."
             )
         duree = ATTENTES[self._echecs]
@@ -314,18 +331,69 @@ class Envois:
         renvoyer: bool = False,
     ) -> None:
         """Commence l'envoi ; ``renvoyer`` accepte un clip déjà envoyé."""
+        travail = self._commencer(cle, clip, video, titre, description, renvoyer)
+        threading.Thread(target=self._travailler, args=travail, daemon=True).start()
+
+    def envoyer_programme(
+        self,
+        cle: str,
+        clip: Path,
+        video: Path,
+        titre: str,
+        description: str,
+        *,
+        sortie: str,
+        version: int,
+    ) -> dict[str, Any]:
+        """Envoie maintenant, avec une date de sortie, et attend la fin.
+
+        Lève l'erreur rencontrée ; ``lire(clip)["a_verifier"]`` dit alors si la
+        vidéo a pu arriver quand même.
+        """
+        *travail, _doute = self._commencer(
+            cle, clip, video, titre, description, True, version
+        )
+        envoyee, erreur = self._travailler(*travail, False, sortie)
+        if envoyee is None:
+            raise erreur or YouTubeErreur("Envoi interrompu.")
+        return envoyee
+
+    def noter_verification(
+        self, clip: Path, video: dict[str, Any] | None, version: int
+    ) -> None:
+        """Fin d'un doute : la vidéo retrouvée sur la chaîne, ou aucune."""
+        with self._verrou:
+            fiche = {**lire(clip), "a_verifier": False}
+            if video is not None:
+                fiche["video"] = {**video, "version": version, "date": _maintenant()}
+            _ecrire(clip, fiche)
+            self._erreurs.clear()
+
+    def _commencer(
+        self,
+        cle: str,
+        clip: Path,
+        video: Path,
+        titre: Any,
+        description: Any,
+        renvoyer: bool,
+        version_attendue: int | None = None,
+    ) -> tuple[Any, ...]:
+        """Réserve l'envoi et lit la vidéo ; renvoie de quoi le faire."""
         titre, description = verifier_textes(titre, description)
         if not titre:
             raise ValueError("Écris d'abord un titre.")
         with self._verrou:
             if self._cle is not None:
-                raise EnvoiRefuse("Un envoi est déjà en cours. Attends qu'il se termine.")
+                raise EnvoiOccupe("Un envoi est déjà en cours. Attends qu'il se termine.")
             fiche = {**lire(clip), "titre": titre, "description": description}
             if (fiche["video"] or fiche["a_verifier"]) and not renvoyer:
                 raise EnvoiRefuse("Ce clip a déjà été envoyé sur YouTube.")
             if not self._connexion.etat()["connecte"]:
                 raise EnvoiRefuse("Connecte d'abord ta chaîne YouTube dans Paramètres.")
             version = video.stat().st_mtime_ns
+            if version_attendue not in (None, version):
+                raise EnvoiRefuse("La vidéo vient de changer.")
             # Lue d'un coup : la vidéo peut être refaite pendant l'envoi.
             contenu = video.read_bytes()
             if not contenu:
@@ -335,11 +403,7 @@ class Envois:
             self._cle, self._progression = cle, 0
             self._arret = threading.Event()
             self._erreurs.pop(cle, None)
-            threading.Thread(
-                target=self._travailler,
-                args=(cle, clip, contenu, version, titre, description, fiche["a_verifier"]),
-                daemon=True,
-            ).start()
+            return cle, clip, contenu, version, titre, description, fiche["a_verifier"]
 
     def _travailler(
         self,
@@ -350,28 +414,33 @@ class Envois:
         titre: str,
         description: str,
         doute: bool,
-    ) -> None:
+        sortie: str | None = None,
+    ) -> tuple[dict[str, Any] | None, Exception | None]:
         def avancer(recus: int) -> None:
             self._progression = recus * 100 // len(contenu)
 
         transfert = _Transfert(
             contenu, self._connexion.jeton_acces, avancer, self._arret
         )
-        video, erreur = None, None
+        video, erreur, exception = None, None, None
         try:
-            video = transfert.executer(metadonnees(titre, description))
+            video = transfert.executer(metadonnees(titre, description, sortie))
             if video["visibilite"] != "private":
                 erreur = (
                     "Attention : YouTube n'a pas mis la vidéo en privé. "
                     "Change sa visibilité tout de suite dans YouTube Studio."
                 )
-        except EnvoiAnnule:
+        except EnvoiAnnule as exc:
+            exception = exc
             erreur = INCERTAIN if transfert.fin_partie else "Envoi annulé."
-        except youtube.ConnexionExpiree:
+        except youtube.ConnexionExpiree as exc:
+            exception = exc
             erreur = "L'autorisation YouTube n'est plus valable. Reconnecte-toi dans Paramètres."
         except YouTubeErreur as exc:
+            exception = exc
             erreur = str(exc)
         except Exception as exc:  # Le bouton ne doit jamais rester bloqué.
+            exception = exc
             erreur = f"Envoi interrompu ({type(exc).__name__})."
         with self._verrou:
             fiche = lire(clip)
@@ -379,7 +448,7 @@ class Envois:
                 fiche["video"] = {
                     **video,
                     "version": version,
-                    "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "date": _maintenant(),
                 }
             fiche["a_verifier"] = video is None and (doute or transfert.fin_partie)
             try:
@@ -393,6 +462,7 @@ class Envois:
             if erreur is not None:
                 self._erreurs[cle] = erreur
             self._cle = None
+        return video, exception
 
     def annuler(self, cle: str) -> None:
         with self._verrou:
@@ -403,7 +473,7 @@ class Envois:
         """Exécute ``action`` sans qu'un envoi puisse commencer pendant."""
         with self._verrou:
             if self._cle is not None:
-                raise EnvoiRefuse("Une vidéo est en cours d'envoi sur YouTube.")
+                raise EnvoiOccupe("Une vidéo est en cours d'envoi sur YouTube.")
             return action()
 
     def etat(self, cle: str, clip: Path, version: int | None) -> dict[str, Any]:

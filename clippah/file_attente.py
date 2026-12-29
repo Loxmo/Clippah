@@ -1,0 +1,846 @@
+"""File d'attente des shorts : un par jour choisi, à heure fixe, sur YouTube.
+
+Un clip ajouté attend. « Tout programmer » confirme les clips prêts avec leurs
+dates : Clippah les envoie alors un par un, en privé, avec une date de sortie, et
+YouTube les publie tout seul. Rien ne part sans cette confirmation.
+
+La file est enregistrée dans ``parametres/file_attente.json``, que Git ignore : un
+envoi confirmé reprend au prochain lancement.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Iterator
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
+import hashlib
+import json
+import os
+from pathlib import Path
+import threading
+import traceback
+from typing import Any
+import uuid
+
+from bibliotheque import ClipEntry
+import envoi_youtube
+from montage_fichier import chemin_vertical
+import youtube
+
+# États d'un élément de la file.
+ATTENTE = "attente"  # ajouté, pas encore confirmé
+CONFIRME = "confirme"  # confirmé, partira tout seul
+INCERTAIN = "incertain"  # envoi coupé à la fin : à chercher sur la chaîne
+PROGRAMME = "programme"  # sur YouTube, avec sa date de sortie
+PUBLIE = "publie"
+ANNULE = "annule"  # sortie annulée dans YouTube Studio
+SUPPRIME = "supprime"  # plus sur la chaîne
+REFUSE = "refuse"  # refusé par YouTube après l'envoi
+ETATS = (ATTENTE, CONFIRME, INCERTAIN, PROGRAMME, PUBLIE, ANNULE, SUPPRIME, REFUSE)
+A_ENVOYER = (ATTENTE, CONFIRME, INCERTAIN)
+ACTIFS = (*A_ENVOYER, PROGRAMME)
+# Une vidéo annulée ou absente peut revenir : elle reste suivie.
+SUIVIS = (PROGRAMME, ANNULE, SUPPRIME)
+
+RYTHME_DEFAUT = {"jours": [0, 1, 2, 3, 4, 5, 6], "heure": "18:00"}
+# YouTube publie tout de suite si la date est passée à la fin de l'envoi.
+MARGE = timedelta(minutes=30)
+DELAI_VERIFICATION = timedelta(minutes=10)
+DELAI_PANNE = timedelta(minutes=10)
+REPOS = 30.0
+TERMINES_AFFICHES = 20
+
+CHANGE = "Tu as changé {} depuis ta confirmation. Relis, puis programme-le à nouveau."
+
+
+class FileRefus(ValueError):
+    """Action impossible ; le message est destiné à l'utilisateur."""
+
+
+# Dates
+
+
+def iso(instant: datetime) -> str:
+    """Date UTC au format de YouTube."""
+    return instant.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def lire_date(texte: Any) -> datetime | None:
+    try:
+        instant = datetime.fromisoformat(texte)
+    except (TypeError, ValueError):
+        return None
+    return instant.astimezone(timezone.utc) if instant.tzinfo else None
+
+
+def verifier_rythme(donnees: Any) -> dict[str, Any]:
+    donnees = donnees if isinstance(donnees, dict) else {}
+    jours, heure = donnees.get("jours"), donnees.get("heure")
+    if not isinstance(jours, list) or not all(
+        type(jour) is int and 0 <= jour <= 6 for jour in jours
+    ):
+        raise FileRefus("Jours invalides.")
+    if not jours:
+        raise FileRefus("Choisis au moins un jour.")
+    try:
+        heure = datetime.strptime(heure, "%H:%M").strftime("%H:%M")
+    except (TypeError, ValueError):
+        raise FileRefus("Heure invalide.") from None
+    return {"jours": sorted(set(jours)), "heure": heure}
+
+
+def creneaux(
+    rythme: dict[str, Any],
+    depuis: datetime,
+    pris: Iterable[datetime] = (),
+    fuseau: tzinfo | None = None,
+) -> Iterator[datetime]:
+    """Prochains créneaux libres, en UTC : un seul short par jour.
+
+    L'heure est celle du PC. Sans ``fuseau``, Windows donne le décalage de chaque
+    date, donc l'heure d'été et d'hiver (zoneinfo n'a pas ses données sous Windows).
+    """
+    jours_pris = {instant.astimezone(fuseau).date() for instant in pris}
+    heure = time.fromisoformat(rythme["heure"])
+    jour: date = depuis.astimezone(fuseau).date()
+    while True:
+        if jour.weekday() in rythme["jours"] and jour not in jours_pris:
+            local = datetime.combine(jour, heure, tzinfo=fuseau)
+            instant = local.astimezone(timezone.utc)
+            if instant >= depuis:
+                yield instant
+        jour += timedelta(days=1)
+
+
+def demain_youtube(maintenant: datetime) -> datetime:
+    """Prochaine remise à zéro du quota : minuit en Californie, 8 h UTC au plus."""
+    reprise = maintenant.astimezone(timezone.utc).replace(
+        hour=8, minute=10, second=0, microsecond=0
+    )
+    return reprise if reprise > maintenant else reprise + timedelta(days=1)
+
+
+# Fichier
+
+
+def _element_valide(element: Any) -> bool:
+    return (
+        isinstance(element, dict)
+        and all(isinstance(element.get(nom), str) for nom in ("id", "cle", "titre"))
+        and element.get("etat") in ETATS
+        and (element["etat"] in (ATTENTE,) or lire_date(element.get("date")) is not None)
+        and (element["etat"] not in SUIVIS or isinstance(element.get("video"), str))
+        and (
+            element["etat"] not in (CONFIRME, INCERTAIN)
+            or isinstance(element.get("description"), str)
+            and type(element.get("version")) is int
+        )
+    )
+
+
+class FileAttente:
+    """Liste ordonnée des clips, et fil d'exécution qui envoie ceux confirmés."""
+
+    def __init__(
+        self,
+        chemin: Path,
+        envois: envoi_youtube.Envois,
+        connexion: Any,
+        gardes: Callable[[], Iterable[ClipEntry]],
+        etat_video: Callable[[ClipEntry], str],
+        *,
+        horloge: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        fuseau: tzinfo | None = None,
+        automatique: bool = True,
+    ) -> None:
+        """``gardes`` liste les clips gardés dans Tri ; ``etat_video`` donne l'état
+        d'une vidéo verticale. ``automatique`` à faux laisse les tests avancer."""
+        self._chemin = chemin
+        self._envois = envois
+        self._connexion = connexion
+        self._gardes = gardes
+        self._etat_video = etat_video
+        self._maintenant = horloge
+        self._fuseau = fuseau
+        self._automatique = automatique
+        self._verrou = threading.RLock()
+        self._suivi = threading.Lock()
+        self._reveil = threading.Event()
+        self._fil: threading.Thread | None = None
+        self._envoi_id: str | None = None
+        self._illisible = False
+        self.avertissement: str | None = None
+        self._charger()
+        self._demarrer()
+
+    def _charger(self) -> None:
+        self._rythme = dict(RYTHME_DEFAUT)
+        self._elements: list[dict[str, Any]] = []
+        self._pause: dict[str, Any] | None = None
+        self._chaine: str | None = None
+        try:
+            donnees = json.loads(self._chemin.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return
+        except OSError:
+            self._illisible = True
+            self.avertissement = (
+                "La file d'attente ne peut pas être lue. Ferme Clippah, puis relance-le."
+            )
+            return
+        except ValueError:
+            donnees = None
+        abime = not isinstance(donnees, dict)
+        donnees = {} if abime else donnees
+        try:
+            self._rythme = verifier_rythme(donnees.get("rythme"))
+        except FileRefus:
+            abime = True
+        elements = donnees.get("elements")
+        elements = elements if isinstance(elements, list) else [None]
+        self._elements = [e for e in elements if _element_valide(e)]
+        abime = abime or len(self._elements) != len(elements)
+        pause = donnees.get("pause")
+        if isinstance(pause, dict) and isinstance(pause.get("message"), str):
+            self._pause = pause
+        if isinstance(donnees.get("chaine"), str):
+            self._chaine = donnees["chaine"]
+        if abime:
+            self._mettre_de_cote()
+
+    def _mettre_de_cote(self) -> None:
+        """Garde le fichier abîmé tel quel avant toute écriture."""
+        copie = self._chemin.with_name(
+            f"{self._chemin.name}.abime-{self._maintenant():%Y%m%d-%H%M%S}"
+        )
+        try:
+            copie.write_bytes(self._chemin.read_bytes())
+        except OSError:
+            self._illisible = True
+        # Une partie de la file manque : rien ne part sans une nouvelle confirmation.
+        for element in self._elements:
+            if element["etat"] == CONFIRME and not element.get("tentative"):
+                element["etat"] = ATTENTE
+        self.avertissement = (
+            "Le fichier de la file d'attente était abîmé. J'ai gardé ce qui était "
+            f"lisible, et l'original est dans {copie.name}. Vérifie la liste."
+        )
+
+    def _enregistrer(self) -> None:
+        if self._illisible:
+            raise FileRefus(self.avertissement or "File d'attente illisible.")
+        self._chemin.parent.mkdir(parents=True, exist_ok=True)
+        provisoire = self._chemin.with_name(self._chemin.name + ".tmp")
+        provisoire.write_text(
+            json.dumps(
+                {
+                    "rythme": self._rythme,
+                    "chaine": self._chaine,
+                    "pause": self._pause,
+                    "elements": self._elements,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        os.replace(provisoire, self._chemin)
+
+    # Actions de la page
+
+    def _de(self, *etats: str) -> list[dict[str, Any]]:
+        """Éléments dans ces états ; ceux qui ont une date, dans l'ordre des dates."""
+        choisis = [e for e in self._elements if e["etat"] in etats]
+        if ATTENTE in etats:
+            return choisis
+        return sorted(choisis, key=lambda e: e["date"])
+
+    def _clips(self) -> dict[str, ClipEntry]:
+        return {clip.cle: clip for clip in self._gardes()}
+
+    def par_clip(self) -> dict[str, dict[str, Any]]:
+        """Ce que la page Export affiche : l'élément actif d'un clip, ou le dernier."""
+        with self._verrou:
+            if not self._elements:
+                return {}
+            plan = self._plan(self._clips())
+            resume: dict[str, dict[str, Any]] = {}
+            for element in self._elements:
+                deja = resume.get(element["cle"])
+                if deja is not None and deja["actif"]:
+                    continue
+                attend = element["etat"] == ATTENTE
+                resume[element["cle"]] = {
+                    "etat": element["etat"],
+                    "date": plan.get(element["id"]) if attend else element["date"],
+                    "actif": element["etat"] in ACTIFS,
+                    "message": element.get("message"),
+                }
+            return resume
+
+    def retient(self, cle: str) -> bool:
+        """Vrai si la file doit encore envoyer ce clip."""
+        return cle in self.cles_a_envoyer()
+
+    def cles_a_envoyer(self) -> dict[str, str]:
+        """Clips qui n'ont pas fini de partir, avec leur titre."""
+        with self._verrou:
+            return {e["cle"]: e["titre"] for e in self._de(*A_ENVOYER)}
+
+    def ajouter(self, clip: ClipEntry, *, renvoyer: bool = False) -> None:
+        with self._verrou:
+            if any(e["cle"] == clip.cle and e["etat"] in ACTIFS for e in self._elements):
+                raise FileRefus("Ce clip est déjà dans la file d'attente.")
+            if clip.cle not in self._clips():
+                raise FileRefus("Garde d'abord ce clip dans Tri.")
+            fiche = envoi_youtube.lire(clip.video)
+            raison = self._pas_pret(clip, fiche)
+            if raison:
+                raise FileRefus(raison)
+            if (fiche["video"] or fiche["a_verifier"]) and not renvoyer:
+                raise FileRefus("Ce clip a déjà été envoyé sur YouTube.")
+            self._elements.append(
+                {
+                    "id": uuid.uuid4().hex,
+                    "cle": clip.cle,
+                    "titre": fiche["titre"],
+                    "etat": ATTENTE,
+                }
+            )
+            self._enregistrer()
+
+    def retirer(self, ident: str) -> None:
+        with self._verrou:
+            element = self._par_id(ident)
+            if ident == self._envoi_id:
+                raise FileRefus("Ce clip est en cours d'envoi.")
+            if element["etat"] == PROGRAMME:
+                raise FileRefus(
+                    "Cette vidéo est déjà sur YouTube. Annule sa sortie dans YouTube Studio."
+                )
+            self._elements.remove(element)
+            self._enregistrer()
+
+    def ordonner(self, idents: Any) -> None:
+        """Nouvel ordre des clips pas encore confirmés."""
+        with self._verrou:
+            attente = {e["id"]: e for e in self._de(ATTENTE)}
+            if (
+                not isinstance(idents, list)
+                or not all(isinstance(ident, str) for ident in idents)
+                or sorted(idents) != sorted(attente)
+            ):
+                raise FileRefus("La file a changé. Recommence.")
+            autres = [e for e in self._elements if e["etat"] != ATTENTE]
+            self._elements = autres + [attente[ident] for ident in idents]
+            self._enregistrer()
+
+    def regler(self, donnees: Any) -> None:
+        with self._verrou:
+            self._rythme = verifier_rythme(donnees)
+            self._enregistrer()
+
+    def programmer(self, jeton: Any) -> None:
+        """Confirme les clips du récapitulatif ; ``jeton`` prouve qu'il est à jour."""
+        with self._verrou:
+            etat = self._connexion.etat()
+            if not etat["connecte"]:
+                raise FileRefus("Connecte d'abord ta chaîne YouTube dans Paramètres.")
+            clips = self._clips()
+            plan = self._plan(clips)
+            if not plan:
+                raise FileRefus("Aucun clip n'est prêt à programmer.")
+            if jeton != self._jeton(plan, clips):
+                raise FileRefus("La file a changé. Relis le récapitulatif.")
+            for element in self._elements:
+                if element["id"] not in plan:
+                    continue
+                clip = clips[element["cle"]]
+                fiche = envoi_youtube.lire(clip.video)
+                element.update(
+                    etat=CONFIRME,
+                    date=plan[element["id"]],
+                    titre=fiche["titre"],
+                    description=fiche["description"],
+                    version=chemin_vertical(clip.video).stat().st_mtime_ns,
+                    message=None,
+                    tentative=None,
+                )
+            self._chaine = etat["chaine"]
+            self._pause = None
+            self._enregistrer()
+        self._demarrer()
+
+    def arreter(self) -> None:
+        """Les clips confirmés pas encore partis attendent un nouveau clic."""
+        with self._verrou:
+            for element in self._de(CONFIRME):
+                # Une tentative en cours ou coupée doit d'abord aller à son terme.
+                if element["id"] != self._envoi_id and not element.get("tentative"):
+                    element["etat"] = ATTENTE
+            self._enregistrer()
+
+    def reprendre(self) -> None:
+        with self._verrou:
+            self._pause = None
+            self._enregistrer()
+        self._demarrer()
+
+    def _par_id(self, ident: Any) -> dict[str, Any]:
+        for element in self._elements:
+            if element["id"] == ident:
+                return element
+        raise FileRefus("Ce clip n'est plus dans la file.")
+
+    # Dates prévues
+
+    def _pas_pret(self, clip: ClipEntry | None, fiche: dict[str, Any]) -> str | None:
+        """Ce qui empêche un clip de partir."""
+        if clip is None:
+            return "Ce clip a été supprimé, ou n'est plus gardé dans Tri."
+        if self._etat_video(clip) != "prete":
+            return "Crée ou refais d'abord la vidéo."
+        if not fiche["titre"]:
+            return "Écris d'abord un titre."
+        return None
+
+    def _raison(self, element: dict[str, Any], clips: dict[str, ClipEntry]) -> str | None:
+        clip = clips.get(element["cle"])
+        return self._pas_pret(clip, {} if clip is None else envoi_youtube.lire(clip.video))
+
+    def _pris(self, *etats: str) -> list[datetime]:
+        dates = (lire_date(e.get("date")) for e in self._elements if e["etat"] in etats)
+        return [instant for instant in dates if instant is not None]
+
+    def _plan(self, clips: dict[str, ClipEntry]) -> dict[str, str]:
+        """Date de sortie prévue de chaque clip prêt, par identifiant."""
+        prets = [e for e in self._de(ATTENTE) if self._raison(e, clips) is None]
+        libres = creneaux(
+            self._rythme,
+            self._maintenant() + MARGE,
+            self._pris(CONFIRME, INCERTAIN, PROGRAMME, PUBLIE),
+            self._fuseau,
+        )
+        return {e["id"]: iso(instant) for e, instant in zip(prets, libres)}
+
+    def _jeton(self, plan: dict[str, str], clips: dict[str, ClipEntry]) -> str:
+        """Change dès qu'une date, un texte ou une vidéo du récapitulatif change."""
+        contenu: list[Any] = [self._connexion.etat()["chaine"]]
+        for element in self._de(ATTENTE):
+            if element["id"] in plan:
+                clip = clips[element["cle"]]
+                fiche = envoi_youtube.lire(clip.video)
+                contenu.append(
+                    [
+                        element["id"],
+                        plan[element["id"]],
+                        fiche["titre"],
+                        fiche["description"],
+                        chemin_vertical(clip.video).stat().st_mtime_ns,
+                    ]
+                )
+        return hashlib.sha256(json.dumps(contenu).encode("utf-8")).hexdigest()
+
+    def etat(self, decrire: Callable[[ClipEntry], dict[str, Any]]) -> dict[str, Any]:
+        """Tout ce que la page affiche ; ``decrire`` ajoute les adresses d'un clip."""
+        with self._verrou:
+            clips = self._clips()
+            plan = self._plan(clips)
+
+            def public(element: dict[str, Any]) -> dict[str, Any]:
+                clip = clips.get(element["cle"])
+                en_envoi = element["id"] == self._envoi_id
+                titre, raison = element["titre"], None
+                if element["etat"] == ATTENTE:
+                    raison = self._raison(element, clips)
+                    if clip is not None:
+                        titre = envoi_youtube.lire(clip.video)["titre"] or titre
+                video = element.get("video")
+                return {
+                    "id": element["id"],
+                    "etat": "envoi" if en_envoi else element["etat"],
+                    "titre": titre,
+                    "date": plan.get(element["id"])
+                    if element["etat"] == ATTENTE
+                    else element["date"],
+                    "raison": raison,
+                    "message": element.get("message"),
+                    "studio_url": envoi_youtube.URL_STUDIO.format(video) if video else None,
+                    **({} if clip is None else decrire(clip)),
+                }
+
+            connexion = self._connexion.etat()
+            partis = self._de(CONFIRME, INCERTAIN, PROGRAMME)
+            a_envoyer = len(self._de(CONFIRME, INCERTAIN))
+            return {
+                "rythme": self._rythme,
+                "partis": [public(e) for e in partis],
+                "attente": [public(e) for e in self._de(ATTENTE)],
+                "termines": [
+                    public(e)
+                    for e in self._de(PUBLIE, ANNULE, SUPPRIME, REFUSE)[::-1][
+                        :TERMINES_AFFICHES
+                    ]
+                ],
+                "jeton": self._jeton(plan, clips),
+                "derniere": max([*plan.values(), *(e["date"] for e in partis)], default=None),
+                "a_envoyer": a_envoyer,
+                "pause": self._pause if a_envoyer else None,
+                "connecte": connexion["connecte"],
+                "chaine": connexion["chaine"],
+                "avertissement": self.avertissement,
+            }
+
+    # Envoi
+
+    def _demarrer(self) -> None:
+        """Lance le fil d'envoi s'il y a quelque chose de confirmé."""
+        with self._verrou:
+            self._reveil.set()
+            if (
+                self._automatique
+                and self._fil is None
+                and not self._illisible
+                and self._de(CONFIRME, INCERTAIN)
+            ):
+                self._fil = threading.Thread(target=self._travailler, daemon=True)
+                self._fil.start()
+
+    def _travailler(self) -> None:
+        while True:
+            self._reveil.clear()
+            try:
+                delai = self.avancer()
+            except Exception:
+                traceback.print_exc()
+                delai = REPOS
+            with self._verrou:
+                # Décidé sous le verrou : une confirmation ne peut pas se perdre.
+                if delai is None and not self._de(CONFIRME, INCERTAIN):
+                    self._fil = None
+                    return
+            self._reveil.wait(REPOS if delai is None else delai)
+
+    def avancer(self) -> float | None:
+        """Fait une seule chose ; renvoie l'attente avant la suivante, ou ``None``."""
+        with self._verrou:
+            if not self._de(CONFIRME, INCERTAIN):
+                return None
+            maintenant = self._maintenant()
+            etat = self._connexion.etat()
+            if self._pause is not None:
+                jusqua = lire_date(self._pause.get("jusqu_a"))
+                if not etat["connecte"] or (jusqua is not None and maintenant < jusqua):
+                    return REPOS
+                self._pause = None
+                self._enregistrer()
+            if not etat["connecte"]:
+                self._suspendre(
+                    "Ta chaîne n'est plus connectée. Reconnecte-la dans Paramètres : "
+                    "les envois reprendront tout seuls."
+                )
+                return REPOS
+            if self._chaine and not etat["chaine"]:
+                # Reconnexion pas encore vérifiée : la chaîne doit être la bonne.
+                try:
+                    self._connexion.verifier()
+                except youtube.YouTubeErreur as exc:
+                    if not self._suspendre_pour(exc):
+                        self._suspendre(str(exc), maintenant + DELAI_PANNE)
+                    return REPOS
+                etat = self._connexion.etat()
+            if self._chaine and etat["chaine"] != self._chaine:
+                self._changer_de_chaine(etat["chaine"])
+                return 0
+            element = next(
+                (
+                    e
+                    for e in self._de(CONFIRME, INCERTAIN)
+                    if e["etat"] == CONFIRME
+                    or (lire_date(e.get("verifier_apres")) or maintenant) <= maintenant
+                ),
+                None,
+            )
+            if element is None:
+                return REPOS
+            if element["etat"] == CONFIRME and element.get("tentative"):
+                self._reprendre_tentative(element)
+                return 0
+        if element["etat"] == INCERTAIN:
+            self._verifier(element)
+            return 0
+        return self._envoyer(element)
+
+    def _changer_de_chaine(self, nouvelle: str) -> None:
+        for element in self._de(CONFIRME, INCERTAIN):
+            element["message"] = (
+                f"Confirmé pour la chaîne « {self._chaine} », mais « {nouvelle} » est "
+                "connectée maintenant. Vérifie, puis programme-le à nouveau."
+            )
+            if element["etat"] == INCERTAIN or element.get("tentative"):
+                element["message"] += " Regarde aussi si la vidéo est déjà arrivée."
+            element.update(etat=ATTENTE, tentative=None)
+        self._enregistrer()
+
+    def _suspendre(self, message: str, jusqu_a: datetime | None = None) -> None:
+        self._pause = {
+            "message": message,
+            "jusqu_a": None if jusqu_a is None else iso(jusqu_a),
+        }
+        self._enregistrer()
+
+    def _suspendre_pour(self, erreur: youtube.YouTubeErreur) -> bool:
+        """Met la file en pause si l'erreur touche tous les clips."""
+        maintenant = self._maintenant()
+        if isinstance(erreur, youtube.ConnexionExpiree):
+            try:
+                # Oublie le jeton s'il est vraiment mort : l'état devient « déconnecté ».
+                self._connexion.verifier()
+            except youtube.YouTubeErreur:
+                pass
+            if self._connexion.etat()["connecte"]:
+                self._suspendre(str(erreur), maintenant + DELAI_PANNE)
+            else:
+                self._suspendre(
+                    "L'autorisation YouTube a expiré. Reconnecte ta chaîne dans "
+                    "Paramètres : les envois reprendront tout seuls."
+                )
+        elif isinstance(erreur, youtube.LimiteAtteinte):
+            self._suspendre(
+                "La limite d'envois de YouTube est atteinte. Les envois reprendront "
+                "demain si Clippah est ouvert.",
+                demain_youtube(maintenant),
+            )
+        elif isinstance(erreur, youtube.CompteRefuse):
+            self._suspendre(str(erreur), maintenant + timedelta(hours=1))
+        elif isinstance(erreur, youtube.PanneYouTube):
+            self._suspendre(
+                f"{erreur} Nouvel essai dans quelques minutes.", maintenant + DELAI_PANNE
+            )
+        else:
+            return False
+        return True
+
+    def _change(self, element: dict[str, Any], clip: ClipEntry | None) -> str | None:
+        """Pourquoi un clip confirmé ne doit plus partir tel quel."""
+        fiche = {} if clip is None else envoi_youtube.lire(clip.video)
+        raison = self._pas_pret(clip, fiche)
+        if raison:
+            return raison
+        if fiche["titre"] != element["titre"]:
+            return CHANGE.format("le titre")
+        if fiche["description"] != element["description"]:
+            return CHANGE.format("la description")
+        if chemin_vertical(clip.video).stat().st_mtime_ns != element["version"]:
+            return CHANGE.format("la vidéo")
+        return None
+
+    def _remettre_en_attente(self, element: dict[str, Any], message: str) -> None:
+        element.update(etat=ATTENTE, message=message, tentative=None)
+        self._enregistrer()
+
+    def _decaler(self) -> None:
+        """Un créneau trop proche ou déjà pris passe au suivant, et la suite avec."""
+        limite = self._maintenant() + MARGE
+        pris = self._pris(INCERTAIN, PROGRAMME, PUBLIE)
+        for element in self._de(CONFIRME):
+            prevue = lire_date(element["date"])
+            jour = prevue.astimezone(self._fuseau).date()
+            if prevue < limite or jour in {
+                autre.astimezone(self._fuseau).date() for autre in pris
+            }:
+                # Jamais plus tôt que la date confirmée.
+                prevue = next(
+                    creneaux(self._rythme, max(limite, prevue), pris, self._fuseau)
+                )
+                element["date"] = iso(prevue)
+                element["message"] = (
+                    "Sortie décalée : le créneau prévu était trop proche ou déjà pris."
+                )
+            pris.append(prevue)
+
+    def _envoyer(self, element: dict[str, Any]) -> float:
+        with self._verrou:
+            if element not in self._elements or element["etat"] != CONFIRME:
+                return 0
+            clip = self._clips().get(element["cle"])
+            raison = self._change(element, clip)
+            if raison:
+                self._remettre_en_attente(element, raison)
+                return 0
+            self._decaler()
+            element["tentative"] = iso(self._maintenant())
+            # Noté avant l'envoi : après une coupure, le doute reste visible.
+            self._enregistrer()
+            self._envoi_id = element["id"]
+        video, erreur = None, None
+        try:
+            video = self._envois.envoyer_programme(
+                element["cle"],
+                clip.video,
+                chemin_vertical(clip.video),
+                element["titre"],
+                element["description"],
+                sortie=element["date"],
+                version=element["version"],
+            )
+        except Exception as exc:
+            erreur = exc
+        with self._verrou:
+            self._envoi_id = None
+            if erreur is not None:
+                return self._echec(element, clip, erreur)
+            element.update(etat=PROGRAMME, video=video["id"], tentative=None)
+            if video["visibilite"] != "private":
+                element["message"] = (
+                    "YouTube n'a pas mis la vidéo en privé. Regarde dans YouTube Studio."
+                )
+            self._enregistrer()
+        return 0
+
+    def _echec(self, element: dict[str, Any], clip: ClipEntry, erreur: Exception) -> float:
+        refus = isinstance(erreur, envoi_youtube.EnvoiRefuse)
+        if isinstance(erreur, envoi_youtube.EnvoiOccupe):
+            element["tentative"] = None
+            self._enregistrer()
+            return 5
+        if not refus and envoi_youtube.lire(clip.video)["a_verifier"]:
+            self._douter(element)
+        elif isinstance(erreur, youtube.YouTubeErreur) and self._suspendre_pour(erreur):
+            element["tentative"] = None
+            self._enregistrer()
+        elif isinstance(erreur, envoi_youtube.EnvoiAnnule):
+            self._remettre_en_attente(element, "Envoi annulé.")
+        else:
+            self._remettre_en_attente(element, f"L'envoi n'a pas marché : {erreur}")
+        return 0
+
+    # Envoi incertain
+
+    def _douter(self, element: dict[str, Any]) -> None:
+        element.update(
+            etat=INCERTAIN,
+            premiere_verification=None,
+            verifier_apres=None,
+            message="La connexion a coupé à la toute fin : je cherche la vidéo sur ta chaîne.",
+        )
+        self._enregistrer()
+
+    def _reprendre_tentative(self, element: dict[str, Any]) -> None:
+        """Clippah s'est arrêté pendant l'envoi de ce clip."""
+        clip = self._clips().get(element["cle"])
+        fiche = envoi_youtube.lire(clip.video) if clip else {"video": None, "a_verifier": True}
+        video = fiche["video"]
+        envoyee = lire_date(video.get("date")) if video else None
+        if fiche["a_verifier"]:
+            self._douter(element)
+        elif envoyee is not None and envoyee >= lire_date(element["tentative"]):
+            element.update(etat=PROGRAMME, video=str(video["id"]), tentative=None)
+            self._enregistrer()
+        else:
+            element["tentative"] = None
+            self._enregistrer()
+
+    def _verifier(self, element: dict[str, Any]) -> None:
+        """Cherche sur la chaîne une vidéo dont l'arrivée n'est pas sûre."""
+        try:
+            videos = self._connexion.derniers_envois()
+        except youtube.YouTubeErreur as exc:
+            with self._verrou:
+                # Sans lecture possible, la vidéo n'est surtout pas renvoyée.
+                element["verifier_apres"] = iso(self._maintenant() + DELAI_VERIFICATION)
+                if not self._suspendre_pour(exc):
+                    self._enregistrer()
+            return
+        with self._verrou:
+            if element not in self._elements or element["etat"] != INCERTAIN:
+                return
+            maintenant = self._maintenant()
+            connues = {e.get("video") for e in self._elements}
+            debut = (lire_date(element.get("tentative")) or maintenant) - timedelta(minutes=5)
+
+            def correspond(video: dict[str, Any]) -> bool:
+                if video["titre"] != element["titre"]:
+                    return False
+                arrivee = lire_date(video["arrivee"])
+                return lire_date(video["sortie"]) == lire_date(element["date"]) or (
+                    # La date a pu être changée entre-temps dans YouTube Studio.
+                    arrivee is not None and arrivee >= debut
+                )
+
+            trouvee = next(
+                (i for i, v in videos.items() if i not in connues and correspond(v)), None
+            )
+            clip = self._clips().get(element["cle"])
+            if trouvee is not None:
+                video = videos[trouvee]
+                if clip is not None:
+                    self._envois.noter_verification(
+                        clip.video,
+                        {"id": trouvee, "visibilite": str(video["visibilite"])},
+                        element["version"],
+                    )
+                element.update(etat=PROGRAMME, video=trouvee, tentative=None, message=None)
+                self._appliquer_suivi(element, video)
+            else:
+                premiere = lire_date(element.get("premiere_verification"))
+                if premiere is None or maintenant - premiere < DELAI_VERIFICATION:
+                    premiere = premiere or maintenant
+                    element["premiere_verification"] = iso(premiere)
+                    # Une seconde de plus : les dates sont gardées sans les fractions.
+                    element["verifier_apres"] = iso(
+                        premiere + DELAI_VERIFICATION + timedelta(seconds=1)
+                    )
+                else:
+                    if clip is not None:
+                        self._envois.noter_verification(clip.video, None, element["version"])
+                    element.update(etat=CONFIRME, tentative=None, message=None)
+            self._enregistrer()
+
+    # Suivi des vidéos programmées
+
+    def suivre(self) -> None:
+        """Relit sur YouTube les vidéos programmées ; ne change rien sur la chaîne."""
+        if not self._suivi.acquire(blocking=False):
+            return
+        try:
+            with self._verrou:
+                suivis = {e["id"]: e["video"] for e in self._de(*SUIVIS)}
+            if not suivis or not self._connexion.etat()["connecte"]:
+                return
+            try:
+                videos = self._connexion.videos(list(dict.fromkeys(suivis.values())))
+            except youtube.ConnexionExpiree:
+                # Oublie un jeton mort : les pages proposent alors de se reconnecter.
+                self._connexion.verifier()
+                raise
+            with self._verrou:
+                for element in self._elements:
+                    if element["id"] in suivis:
+                        self._appliquer_suivi(element, videos.get(element["video"]))
+                self._enregistrer()
+        finally:
+            self._suivi.release()
+
+    @staticmethod
+    def _appliquer_suivi(element: dict[str, Any], video: dict[str, Any] | None) -> None:
+        if video is None:
+            element.update(etat=SUPPRIME, message=None)
+            return
+        sortie = lire_date(video["sortie"])
+        if video["traitement"] in ("rejected", "failed"):
+            motif = f" ({video['motif']})" if video["motif"] else ""
+            element.update(etat=REFUSE, message=f"YouTube a refusé la vidéo{motif}.")
+        elif video["visibilite"] == "public":
+            publiee = lire_date(video["publiee"])
+            element.update(
+                etat=PUBLIE,
+                date=element["date"] if publiee is None else iso(publiee),
+                message=None,
+            )
+        elif sortie is not None:
+            if iso(sortie) != element["date"]:
+                element["message"] = "Date changée dans YouTube Studio."
+            element.update(etat=PROGRAMME, date=iso(sortie))
+        else:
+            element.update(etat=ANNULE, message=None)

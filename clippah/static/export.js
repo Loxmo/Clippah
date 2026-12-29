@@ -49,6 +49,8 @@
   const titreYoutube = element("youtube-titre");
   const descriptionYoutube = element("youtube-description");
   const boutonEnvoyer = element("btn-youtube-envoyer");
+  const boutonFile = element("btn-file");
+  const etatFile = element("file-etat");
   const boutonAnnulerEnvoi = element("btn-youtube-annuler");
   const lienStudio = element("youtube-studio");
   const barreYoutube = element("youtube-barre");
@@ -216,6 +218,12 @@
     if (clip.youtube.en_cours) {
       return ["a-trier", "envoi…"];
     }
+    if (clip.file?.actif) {
+      return clip.file.etat === "programme" ? ["garder", "✓ programmée"] : ["a-trier", "en file"];
+    }
+    if (clip.file?.etat === "publie" && clip.etat === "prete" && clip.youtube.video?.actuelle) {
+      return ["garder", "✓ publiée"];
+    }
     const envoyee = clip.etat === "prete" && clip.youtube.video?.actuelle;
     return envoyee ? ["garder", "✓ envoyée"] : BADGES[clip.etat];
   }
@@ -282,7 +290,10 @@
     if (
       suivi === null &&
       etat.clips.some(
-        (clip) => clip.youtube.en_cours || ["en-attente", "en-cours"].includes(clip.etat)
+        (clip) =>
+          clip.youtube.en_cours ||
+          ["confirme", "incertain"].includes(clip.file?.etat) ||
+          ["en-attente", "en-cours"].includes(clip.etat)
       )
     ) {
       suivi = window.setTimeout(suivre, DELAI_SUIVI);
@@ -1065,12 +1076,15 @@
     if (aVerifier) {
       return "Un envoi a été interrompu. Regarde dans YouTube Studio si la vidéo est arrivée avant de la renvoyer.";
     }
+    if (video && clip.file?.actif) {
+      return "";
+    }
     if (video) {
       const date = new Date(video.date).toLocaleString("fr-FR", {
         dateStyle: "long",
         timeStyle: "short",
       });
-      return `Envoyée en privé le ${date}.${
+      return `Envoyée le ${date}.${
         video.actuelle ? "" : " Tu as changé la vidéo depuis : YouTube garde l'ancienne."
       }`;
     }
@@ -1088,12 +1102,55 @@
       : "";
   }
 
+  function texteFile({ file }) {
+    if (!file) {
+      return "";
+    }
+    const date = file.date
+      ? new Date(file.date).toLocaleString("fr-FR", {
+          weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+        })
+      : "";
+    const texte = {
+      attente: date
+        ? `Dans la file, sortie prévue ${date}. À confirmer dans File d'attente.`
+        : "Dans la file, mais pas prêt à partir : refais la vidéo ou écris un titre.",
+      confirme: `Confirmé, va partir tout seul. Sortie ${date}.`,
+      incertain: `Envoi à vérifier. Sortie prévue ${date}.`,
+      programme: `Programmé sur YouTube. Sortie ${date}.`,
+      publie: `Publié ${date}.`,
+      annule: "Sortie annulée dans YouTube Studio.",
+      supprime: "La vidéo n'est plus sur YouTube.",
+      refuse: "YouTube a refusé la vidéo.",
+    }[file.etat];
+    return file.actif && file.message ? `${texte} ${file.message}` : texte;
+  }
+
+  function majFile(clip) {
+    const dedans = Boolean(clip.file?.actif);
+    boutonFile.hidden = dedans;
+    boutonFile.disabled =
+      clip.etat !== "prete" || clip.youtube.en_cours || !titreYoutube.value.trim();
+    boutonFile.title = boutonFile.disabled
+      ? "Il faut une vidéo à jour et un titre."
+      : "";
+    element("lien-file").hidden = !dedans;
+    const texte = texteFile(clip);
+    if (etatFile.textContent !== texte) {
+      etatFile.textContent = texte;
+    }
+  }
+
   function majYoutube() {
     const clip = clipActuel();
+    majFile(clip);
     const { en_cours: enCours, progression, erreur, a_verifier: aVerifier, video } =
       clip.youtube;
     const occupe = etat.clips.some((autre) => autre.youtube.en_cours);
-    boutonEnvoyer.disabled = occupe || !etat.youtubeConnecte || clip.etat !== "prete";
+    const enFile = clip.file?.actif && clip.file.etat !== "programme";
+    boutonEnvoyer.disabled =
+      occupe || enFile || !etat.youtubeConnecte || clip.etat !== "prete";
+    boutonEnvoyer.title = enFile ? "Retire d'abord ce clip de la file d'attente." : "";
     boutonEnvoyer.textContent = video || aVerifier ? "Renvoyer en privé" : "Envoyer en privé";
     boutonAnnulerEnvoi.hidden = !enCours;
     element("youtube-connexion").hidden = etat.youtubeConnecte;
@@ -1138,6 +1195,29 @@
   [titreYoutube, descriptionYoutube].forEach((champ) => {
     champ.addEventListener("change", garderTextes);
   });
+  titreYoutube.addEventListener("input", () => majFile(clipActuel()));
+
+  boutonFile.addEventListener("click", async () => {
+    const clip = clipActuel();
+    const deja = Boolean(clip.youtube.video || clip.youtube.a_verifier);
+    if (
+      deja &&
+      !window.confirm("Ce clip a déjà été envoyé. Le programmer créera une deuxième vidéo sur ta chaîne. Continuer ?")
+    ) {
+      return;
+    }
+    const corps = { ...textesYoutube(), renvoyer: deja };
+    boutonFile.disabled = true;
+    try {
+      if (await enregistrer()) {
+        remplacerClip(await demander(clip.file_url, { method: "POST", corps }));
+      }
+      majYoutube();
+    } catch (erreur) {
+      majYoutube();
+      erreurYoutube(clip, erreur);
+    }
+  });
 
   /* Propositions de l'IA locale */
 
@@ -1156,6 +1236,7 @@
 
   function choisirTitre(titreChoisi) {
     titreYoutube.value = titreChoisi;
+    majFile(clipActuel());
     textesIA.titre = titreChoisi;
   }
 
@@ -1489,7 +1570,13 @@
       afficherListe();
       programmerSuivi();
       if (etat.clips.length > 0) {
-        await ouvrir(0);
+        // Lien « Corriger » de la file d'attente : ouvre directement ce clip.
+        const cle = decodeURIComponent(window.location.hash.slice(1));
+        const demande = etat.clips.findIndex((clip) => clip.cle === cle);
+        await ouvrir(Math.max(0, demande));
+        if (demande >= 0) {
+          ouvrirOnglet("youtube");
+        }
       } else {
         chargement.hidden = true;
         vide.hidden = false;

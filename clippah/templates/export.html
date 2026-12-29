@@ -162,17 +162,22 @@
             <textarea id="youtube-description" rows="3" maxlength="5000"></textarea>
           </div>
           <p class="aide">
-            La vidéo part en privé, classée dans «&nbsp;Jeux vidéo&nbsp;» et déclarée «&nbsp;non conçue
-            pour les enfants&nbsp;». Tu la publies toi-même dans YouTube Studio.
+            La <a href="{{ url_for('page_file_attente') }}">file d'attente</a> publie tes shorts tout
+            seuls, un par jour choisi, après ta confirmation. «&nbsp;Envoyer en privé&nbsp;» envoie la
+            vidéo tout de suite, et tu la publies toi-même dans YouTube Studio. Elle est classée dans
+            «&nbsp;Jeux vidéo&nbsp;» et déclarée «&nbsp;non conçue pour les enfants&nbsp;».
           </p>
           <div class="onglet-bas">
-            <button id="btn-youtube-envoyer" class="bouton action" type="button">Envoyer en privé</button>
+            <button id="btn-file" class="bouton action" type="button">Envoyer dans la file d'attente</button>
+            <a id="lien-file" class="bouton action" href="{{ url_for('page_file_attente') }}" hidden>Voir la file d'attente</a>
+            <button id="btn-youtube-envoyer" class="bouton secondaire" type="button">Envoyer en privé</button>
             <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
             <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio</a>
             <div class="youtube-suivi">
               <p id="youtube-connexion" class="aide" hidden>
                 Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
               </p>
+              <p id="file-etat" class="message" role="status" aria-live="polite"></p>
               <p id="youtube-etat" class="message" role="status" aria-live="polite"></p>
               <div id="youtube-barre" class="barre-progression" role="progressbar" aria-label="Avancement de l'envoi" aria-valuemin="0" aria-valuemax="100" hidden>
                 <span id="youtube-remplie" class="barre-progression-remplie"></span>

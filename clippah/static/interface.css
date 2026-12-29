@@ -1217,6 +1217,205 @@ kbd {
   margin-right: auto;
 }
 
+/* Page File d'attente */
+
+.file-attente > :is(section, p, div) {
+  max-width: 64rem;
+}
+
+.file-attente .page-entete {
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.file-attente .page-entete .bouton,
+.file-pause .bouton {
+  flex: none;
+}
+
+.file-attente > .dialogue-avertissement,
+.file-pause,
+#file-connexion {
+  margin-bottom: 1rem;
+}
+
+.file-pause {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem;
+  border-radius: 8px;
+  background: var(--rouge-doux);
+}
+
+.rythme {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin-bottom: 0.75rem;
+  padding: 0.875rem 1.25rem;
+}
+
+.rythme h2 {
+  margin: 0;
+}
+
+.rythme-jours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.rythme-jours input {
+  position: absolute;
+  opacity: 0;
+}
+
+.rythme-jours span {
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  min-height: 2.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  color: var(--second);
+  cursor: pointer;
+}
+
+.rythme-jours input:checked + span {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--sur-couleur);
+  font-weight: 600;
+}
+
+.rythme-jours input:focus-visible + span {
+  outline: 2px solid var(--vert-texte);
+  outline-offset: 2px;
+}
+
+.rythme-heure input {
+  min-height: 2.25rem;
+  margin-left: 0.35rem;
+  padding: 0 0.6rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: var(--panneau);
+  color: var(--texte);
+  font: inherit;
+}
+
+.file-titre {
+  margin: 1.25rem 0 0.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.file-section-entete {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.liste-file {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-ligne {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0.875rem;
+  border: 1px solid var(--bord);
+  border-radius: 12px;
+  background: var(--carte);
+}
+
+.file-ligne[draggable="true"] {
+  cursor: grab;
+}
+
+.file-ligne.glissee {
+  border-style: dashed;
+  border-color: var(--vert-texte);
+  opacity: 0.5;
+}
+
+.file-rang {
+  min-width: 1.25rem;
+  color: var(--second);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.file-apercu {
+  flex: none;
+  width: 2.8125rem;
+  height: 5rem;
+  border-radius: 6px;
+  background: var(--creux);
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.file-infos {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.file-nom {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.file-date.erreur,
+.file-note {
+  color: var(--rouge-texte);
+}
+
+.file-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.file-actions .fleche {
+  color: var(--texte);
+}
+
+.file-actions .fleche:hover {
+  background: var(--survol);
+}
+
+.file-actions .bouton-retirer:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.recapitulatif {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 45vh;
+  margin: 0;
+  padding-left: 1.5rem;
+  overflow-y: auto;
+}
+
+.recapitulatif span {
+  display: block;
+  color: var(--second);
+}
+
 .dialogue {
   width: min(40rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
@@ -2029,6 +2228,14 @@ kbd {
 }
 
 @media (max-width: 620px) {
+  .file-ligne {
+    flex-wrap: wrap;
+  }
+
+  .file-infos {
+    flex-basis: 55%;
+  }
+
   .reglages-outro {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -37,6 +37,7 @@ from bibliotheque import (
 )
 import envoi_youtube
 import export
+import file_attente
 from generation import (
     _valider_generation,
     GenerationManager,
@@ -125,6 +126,21 @@ def create_app(
     file_export = export.FileExport(parametres)
     connexion_youtube = youtube.Connexion(dossier_youtube)
     envois = envoi_youtube.Envois(connexion_youtube)
+
+    def clips_gardes() -> list[ClipEntry]:
+        return [
+            clip
+            for clip in discover_clips(racine_clips)
+            if store.choix_pour(clip.vod, clip.debut, clip.fin) == "garder"
+        ]
+
+    file_youtube = file_attente.FileAttente(
+        Path(choix_csv).resolve().parent / "parametres" / "file_attente.json",
+        envois,
+        connexion_youtube,
+        clips_gardes,
+        lambda clip: file_export.etat(clip.cle, clip.video)["etat"],
+    )
     # Une seule demande à l'IA à la fois : elle occupe la carte graphique.
     verrou_titres = threading.Lock()
     app.config["CLIPS_DIR"] = str(racine_clips)
@@ -133,6 +149,7 @@ def create_app(
     app.extensions["generation_manager"] = manager
     app.extensions["file_export"] = file_export
     app.extensions["envois"] = envois
+    app.extensions["file_youtube"] = file_youtube
 
     @app.context_processor
     def injecter_nom() -> dict[str, str]:
@@ -187,6 +204,10 @@ def create_app(
     @app.get("/export")
     def page_export() -> str:
         return render_template("export.html")
+
+    @app.get("/file-attente")
+    def page_file_attente() -> str:
+        return render_template("file_attente.html")
 
     @app.get("/stockage")
     def page_stockage() -> str:
@@ -342,7 +363,11 @@ def create_app(
                 lambda: file_export.executer_si_inactive(
                     lambda: envois.executer_si_inactif(
                         lambda: _construire_plan_suppression(
-                            action, jeton, racine_clips, store
+                            action,
+                            jeton,
+                            racine_clips,
+                            store,
+                            file_youtube.cles_a_envoyer(),
                         )
                     )
                 )
@@ -376,7 +401,7 @@ def create_app(
 
             def executer() -> dict[str, Any]:
                 plan = _construire_plan_suppression(
-                    action, jeton, racine_clips, store
+                    action, jeton, racine_clips, store, file_youtube.cles_a_envoyer()
                 )
                 if plan["jeton_apercu"] != jeton_apercu:
                     raise StockageErreur(
@@ -489,8 +514,12 @@ def create_app(
         return clip
 
     def etat_export(
-        clip: ClipEntry, noms: dict[str, str] | None = None
+        clip: ClipEntry,
+        noms: dict[str, str] | None = None,
+        en_file: dict[str, dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
+        en_file = file_youtube.par_clip() if en_file is None else en_file
+
         def url(route: str, **valeurs: Any) -> str:
             return url_for(
                 route,
@@ -503,6 +532,7 @@ def create_app(
         etat = file_export.etat(clip.cle, clip.video)
         version = etat.pop("version")
         return {
+            "cle": clip.cle,
             "vod": clip.vod,
             "serie": clip.serie,
             "clip": clip.clip,
@@ -517,24 +547,20 @@ def create_app(
             "creer_url": url("api_export_creer"),
             "youtube_url": url("api_export_youtube"),
             "youtube": envois.etat(clip.cle, clip.video, version),
+            "file_url": url("api_export_file"),
+            "file": en_file.get(clip.cle),
             "vertical_url": (
                 url("media_vertical", v=version) if version is not None else None
             ),
         }
 
-    def clips_gardes() -> list[ClipEntry]:
-        return [
-            clip
-            for clip in discover_clips(racine_clips)
-            if store.choix_pour(clip.vod, clip.debut, clip.fin) == "garder"
-        ]
-
     @app.get("/api/export")
     def api_export():
         noms = noms_series(racine_clips)
+        en_file = file_youtube.par_clip()
         return jsonify(
             {
-                "clips": [etat_export(clip, noms) for clip in clips_gardes()],
+                "clips": [etat_export(clip, noms, en_file) for clip in clips_gardes()],
                 "youtube_connecte": connexion_youtube.etat()["connecte"],
             }
         )
@@ -604,6 +630,8 @@ def create_app(
         donnees = donnees if isinstance(donnees, dict) else {}
         if file_export.etat(clip.cle, clip.video)["etat"] != "prete":
             return jsonify({"erreur": "Crée ou refais d'abord la vidéo."}), 409
+        if file_youtube.retient(clip.cle):
+            return jsonify({"erreur": "Retire d'abord ce clip de la file d'attente."}), 409
         try:
             envois.envoyer(
                 clip.cle,
@@ -658,6 +686,74 @@ def create_app(
         finally:
             verrou_titres.release()
         return jsonify({**propositions, "clip": etat_export(clip)})
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/file")
+    def api_export_file(vod: str, debut: str, fin: str):
+        """Garde les textes et ajoute le clip à la file ; rien n'est envoyé."""
+        clip = clip_demande(vod, debut, fin)
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        try:
+            envois.enregistrer_textes(
+                clip.video, donnees.get("titre"), donnees.get("description")
+            )
+            file_youtube.ajouter(clip, renvoyer=donnees.get("renvoyer") is True)
+        except file_attente.FileRefus as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except OSError:
+            return jsonify({"erreur": "File d'attente non enregistrée."}), 500
+        return jsonify(etat_export(clip))
+
+    def etat_file() -> dict[str, Any]:
+        noms = noms_series(racine_clips)
+
+        def decrire(clip: ClipEntry) -> dict[str, Any]:
+            position = {
+                "vod": clip.vod, "debut": f"{clip.debut:.3f}", "fin": f"{clip.fin:.3f}"
+            }
+            version = file_export.etat(clip.cle, clip.video)["version"]
+            return {
+                "vod_nom": noms.get(clip.serie, clip.serie),
+                "clip": clip.clip,
+                "progression": envois.etat(clip.cle, clip.video, version)["progression"],
+                "apercu_url": None
+                if version is None
+                else url_for("media_vertical", **position, v=version),
+                "export_url": url_for("page_export", _anchor=clip.cle),
+            }
+
+        return file_youtube.etat(decrire)
+
+    @app.get("/api/file")
+    def api_file():
+        return jsonify(etat_file())
+
+    @app.post("/api/file/<action>")
+    def api_file_action(action: str):
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        actions = {
+            "ordre": lambda: file_youtube.ordonner(donnees.get("ids")),
+            "rythme": lambda: file_youtube.regler(donnees),
+            "retirer": lambda: file_youtube.retirer(donnees.get("id")),
+            "programmer": lambda: file_youtube.programmer(donnees.get("jeton")),
+            "arreter": file_youtube.arreter,
+            "reprendre": file_youtube.reprendre,
+            "suivre": file_youtube.suivre,
+        }
+        if action not in actions:
+            abort(404)
+        try:
+            actions[action]()
+        except file_attente.FileRefus as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except youtube.YouTubeErreur as exc:
+            return jsonify({"erreur": str(exc)}), 502
+        except OSError:
+            return jsonify({"erreur": "File d'attente non enregistrée."}), 500
+        return jsonify(etat_file())
 
     @app.post("/api/export/<vod>/<debut>/<fin>/youtube/annuler")
     def api_export_youtube_annuler(vod: str, debut: str, fin: str):

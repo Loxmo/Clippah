@@ -233,6 +233,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         "stockage.html",
         "parametres.html",
         "export.html",
+        "file_attente.html",
     ):
         source = (dossier_templates / nom).read_text(encoding="utf-8")
         assert '{% include "_menu.html" %}' in source
@@ -245,6 +246,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         ("/stockage", "stockage"),
         ("/parametres", "parametres"),
         ("/export", "export"),
+        ("/file-attente", "file_attente"),
     ):
         html = client.get(url).get_data(as_text=True)
         assert html.count('<nav class="menu-principal"') == 1
@@ -254,6 +256,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
             ("Stockage", 'href="/stockage"'),
             ("Paramètres", 'href="/parametres"'),
             ("Export", 'href="/export"'),
+            ("File d'attente", 'href="/file-attente"'),
         ):
             assert libelle in html
             assert lien in html
@@ -303,6 +306,7 @@ def test_nom_defini_a_un_seul_endroit(
         ("/stockage", "Stockage"),
         ("/parametres", "Paramètres"),
         ("/export", "Export"),
+        ("/file-attente", "File d'attente"),
     ):
         html = client.get(url).get_data(as_text=True)
         assert f"<title>{page} · Autre nom</title>" in html

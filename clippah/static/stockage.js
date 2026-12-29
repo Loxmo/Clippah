@@ -221,6 +221,16 @@
       corpsDialogue,
       `${Number(apercu.fichiers) || 0} fichier(s) — ${formaterTaille(apercu.taille)} (${Number(apercu.taille) || 0} octets).`
     );
+    if (apercu.clips_file?.length) {
+      ajouterTexte(
+        corpsDialogue,
+        "Attention : ces clips attendent dans la file d'attente YouTube et ne partiront pas :",
+        "dialogue-alerte"
+      );
+      const ul = creerElement("ul", "dialogue-liste dialogue-alerte");
+      apercu.clips_file.forEach((nom) => ul.appendChild(creerElement("li", "", nom)));
+      corpsDialogue.appendChild(ul);
+    }
     if (apercu.action === "dossier") {
       if (Array.isArray(apercu.clips_garder) && apercu.clips_garder.length) {
         ajouterTexte(

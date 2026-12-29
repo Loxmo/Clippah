@@ -31,6 +31,9 @@ URL_AUTORISATION = "https://accounts.google.com/o/oauth2/v2/auth"
 URL_JETON = "https://oauth2.googleapis.com/token"
 URL_REVOCATION = "https://oauth2.googleapis.com/revoke"
 URL_CHAINE = "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
+URL_API = "https://www.googleapis.com/youtube/v3/"
+# Nombre de vidéos que YouTube accepte dans une seule demande.
+PAR_APPEL = 50
 URL_ACTIVATION = (
     "https://console.developers.google.com/apis/api/youtube.googleapis.com/overview"
 )
@@ -59,6 +62,18 @@ class ConnexionExpiree(YouTubeErreur):
     """L'autorisation n'est plus valable : il faut se reconnecter."""
 
 
+class LimiteAtteinte(YouTubeErreur):
+    """Quota ou nombre d'envois du jour dépassé : rien ne passe avant demain."""
+
+
+class PanneYouTube(YouTubeErreur):
+    """Coupure ou panne passagère : il suffit de réessayer plus tard."""
+
+
+class CompteRefuse(YouTubeErreur):
+    """Le compte ou le projet Google bloque toutes les demandes."""
+
+
 def dossier_defaut() -> Path:
     local = os.environ.get("LOCALAPPDATA")
     if local:
@@ -84,7 +99,7 @@ def _appeler(
         with exc:
             raise erreur_google(exc.code, exc.read()) from None
     except OSError:
-        raise YouTubeErreur(
+        raise PanneYouTube(
             "Google ne répond pas. Vérifie ta connexion Internet."
         ) from None
     try:
@@ -100,21 +115,23 @@ def erreur_google(code: int, contenu: bytes) -> YouTubeErreur:
     """Erreur en français ; ``contenu`` est la réponse de Google."""
     texte = contenu.decode("utf-8", errors="replace")
     if "youtubeSignupRequired" in texte:
-        return YouTubeErreur("Ce compte Google n'a pas de chaîne YouTube.")
+        return CompteRefuse("Ce compte Google n'a pas de chaîne YouTube.")
     if "invalid_grant" in texte or code == 401 and "invalid_client" not in texte:
         return ConnexionExpiree("L'autorisation YouTube n'est plus valable. Reconnecte-toi.")
     if "invalid_client" in texte or "deleted_client" in texte:
-        return YouTubeErreur(
+        return CompteRefuse(
             "Google ne reconnaît pas ces identifiants. Télécharge à nouveau le fichier."
         )
     if "accessNotConfigured" in texte or "SERVICE_DISABLED" in texte:
-        return YouTubeErreur(API_INACTIVE)
+        return CompteRefuse(API_INACTIVE)
     if "quotaExceeded" in texte:
-        return YouTubeErreur("La limite YouTube du jour est atteinte. Réessaie demain.")
+        return LimiteAtteinte("La limite YouTube du jour est atteinte. Réessaie demain.")
     if "uploadLimitExceeded" in texte:
-        return YouTubeErreur(
+        return LimiteAtteinte(
             "Ta chaîne a atteint sa limite d'envois. Réessaie dans 24 heures."
         )
+    if "ateLimitExceeded" in texte or code >= 500:
+        return PanneYouTube("YouTube est trop occupé. Réessaie plus tard.")
     # Le motif de Google est un simple mot, utile pour comprendre le problème.
     motif = re.search(r'"reason":\s*"(\w+)"', texte)
     detail = f", {motif[1]}" if motif else ""
@@ -325,6 +342,51 @@ class Connexion:
             nouveau = {**enregistre, **_acces(reponse)}
             self._ecrire(self._jeton, nouveau)
             return nouveau["acces"]
+
+    def videos(self, identifiants: list[str]) -> dict[str, dict[str, Any]]:
+        """État des vidéos demandées ; celles qui n'existent plus sont absentes."""
+        trouvees: dict[str, dict[str, Any]] = {}
+        for debut in range(0, len(identifiants), PAR_APPEL):
+            groupe = identifiants[debut : debut + PAR_APPEL]
+            reponse = self._lire_api("videos", part="status,snippet", id=",".join(groupe))
+            for video in reponse:
+                statut, infos = video.get("status") or {}, video.get("snippet") or {}
+                trouvees[str(video.get("id"))] = {
+                    "titre": infos.get("title"),
+                    "visibilite": statut.get("privacyStatus"),
+                    "sortie": statut.get("publishAt"),
+                    "publiee": infos.get("publishedAt"),
+                    "traitement": statut.get("uploadStatus"),
+                    "motif": statut.get("rejectionReason") or statut.get("failureReason"),
+                }
+        return trouvees
+
+    def derniers_envois(self) -> dict[str, dict[str, Any]]:
+        """Les 50 dernières vidéos de la chaîne, avec leur date d'arrivée."""
+        chaines = self._lire_api("channels", part="contentDetails", mine="true")
+        try:
+            liste = chaines[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        except (IndexError, KeyError, TypeError):
+            raise YouTubeErreur("Réponse de YouTube illisible.") from None
+        arrivees = {
+            str(element["snippet"]["resourceId"]["videoId"]): element["snippet"].get(
+                "publishedAt"
+            )
+            for element in self._lire_api(
+                "playlistItems", part="snippet", playlistId=liste, maxResults=str(PAR_APPEL)
+            )
+        }
+        return {
+            ident: {**video, "arrivee": arrivees.get(ident)}
+            for ident, video in self.videos(list(arrivees)).items()
+        }
+
+    def _lire_api(self, ressource: str, **parametres: str) -> list[dict[str, Any]]:
+        url = f"{URL_API}{ressource}?{urllib.parse.urlencode(parametres)}"
+        elements = _appeler(url, jeton=self.jeton_acces()).get("items", [])
+        if not isinstance(elements, list):
+            raise YouTubeErreur("Réponse de YouTube illisible.")
+        return elements
 
     def deconnecter(self) -> bool:
         """Oublie le jeton ; faux si Google n'a pas confirmé le retrait."""

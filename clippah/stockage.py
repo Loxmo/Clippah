@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 import csv
 import hashlib
 import json
@@ -295,7 +296,9 @@ def _construire_plan_suppression(
     jeton: Any,
     racine_clips: Path,
     store: ChoiceStore,
+    en_file: Collection[str] = (),
 ) -> dict[str, Any]:
+    """``en_file`` : clés des clips qui attendent leur envoi sur YouTube."""
     if action not in ("dossier", "clips_jetes"):
         raise StockageErreur("Action inconnue.", 400)
     if not isinstance(jeton, str) or not jeton.strip():
@@ -469,6 +472,20 @@ def _construire_plan_suppression(
         titre = "Supprimer les clips jetés"
         nombre_clips = len(cibles)
 
+    concernes = {os.path.normcase(os.path.abspath(cible)) for cible in cibles}
+    clips_file = sorted(
+        {
+            f"{info['serie']}/{clip['clip_id']}"
+            for info in infos
+            for clip in info["clips"]
+            if clip["cle"] in en_file
+            and any(
+                os.path.normcase(os.path.abspath(dossier)) in concernes
+                for dossier in (clip["dossier"], info["chemin"])
+            )
+        }
+    )
+    empreinte["clips_file"] = clips_file
     empreinte["noms"] = noms
     empreinte["clips_garder"] = clips_garder
     empreinte["clips_garder_conserves"] = clips_garder_conserves
@@ -484,6 +501,7 @@ def _construire_plan_suppression(
         "noms": noms,
         "clips": nombre_clips,
         "clips_garder": clips_garder,
+        "clips_file": clips_file,
         "clips_garder_conserves": clips_garder_conserves,
         "clips_non_tries": clips_non_tries,
         "clips_non_tries_conserves": clips_non_tries_conserves,
@@ -505,6 +523,7 @@ def _apercu_public(plan: dict[str, Any]) -> dict[str, Any]:
         "noms": plan["noms"],
         "clips": plan["clips"],
         "clips_garder": plan["clips_garder"],
+        "clips_file": plan["clips_file"],
         "clips_garder_conserves": plan["clips_garder_conserves"],
         "clips_non_tries": plan["clips_non_tries"],
         "clips_non_tries_conserves": plan["clips_non_tries_conserves"],

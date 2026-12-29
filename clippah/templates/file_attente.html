@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File d'attente · {{ nom_application }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='file_attente.js') }}" defer></script>
+</head>
+<body class="clippah">
+  {% set page_active = "file_attente" %}
+  {% include "_menu.html" %}
+
+  <main class="contenu file-attente" id="file" data-url="{{ url_for('api_file') }}">
+    <div class="page-entete">
+      <div>
+        <h1 class="page-titre">File d'attente</h1>
+        <p id="file-resume" class="page-sous-titre" aria-live="polite">Chargement…</p>
+      </div>
+      <button id="btn-programmer" class="bouton action" type="button" disabled>Tout programmer</button>
+    </div>
+
+    <p id="file-avertissement" class="dialogue-avertissement" role="alert" hidden></p>
+    <div id="file-pause" class="file-pause" role="status" hidden>
+      <p id="file-pause-texte"></p>
+      <button id="btn-reprendre" class="bouton secondaire" type="button">Réessayer maintenant</button>
+    </div>
+    <p id="file-connexion" class="aide" hidden>
+      Pour programmer tes shorts, connecte d'abord ta chaîne dans
+      <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
+    </p>
+
+    <section class="panneau rythme" aria-labelledby="titre-rythme">
+      <h2 id="titre-rythme">Un short par jour choisi</h2>
+      <div id="rythme-jours" class="rythme-jours" role="group" aria-label="Jours de sortie">
+        {% for jour in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}
+        <label><input type="checkbox" value="{{ loop.index0 }}"><span>{{ jour }}</span></label>
+        {% endfor %}
+      </div>
+      <label class="rythme-heure" for="rythme-heure">à <input id="rythme-heure" type="time" required></label>
+    </section>
+
+    <p id="file-message" class="message" role="status" aria-live="polite"></p>
+
+    <p id="file-vide" class="aide" hidden>
+      La file est vide. Dans <a href="{{ url_for('page_export') }}">Export</a>, ouvre l'onglet
+      YouTube d'un clip et clique sur «&nbsp;Envoyer dans la file d'attente&nbsp;».
+    </p>
+
+    <section id="section-attente" aria-labelledby="titre-attente" hidden>
+      <h2 id="titre-attente" class="file-titre">À programmer</h2>
+      <p class="aide">Glisse les clips pour changer l'ordre. Rien ne part tant que tu n'as pas confirmé.</p>
+      <ol id="liste-attente" class="liste-file"></ol>
+    </section>
+
+    <section id="section-partis" aria-labelledby="titre-partis" hidden>
+      <div class="file-section-entete">
+        <h2 id="titre-partis" class="file-titre">Programmés</h2>
+        <button id="btn-arreter" class="bouton secondaire" type="button" hidden>Arrêter les envois restants</button>
+      </div>
+      <ol id="liste-partis" class="liste-file"></ol>
+    </section>
+
+    <section id="section-termines" aria-labelledby="titre-termines" hidden>
+      <h2 id="titre-termines" class="file-titre">Terminés</h2>
+      <ol id="liste-termines" class="liste-file"></ol>
+    </section>
+  </main>
+
+  <dialog id="dialogue-programmer" class="dialogue" aria-labelledby="titre-dialogue">
+    <div class="dialogue-contenu">
+      <h2 id="titre-dialogue"></h2>
+      <ol id="recapitulatif" class="recapitulatif"></ol>
+      <p id="recapitulatif-exclus" class="aide" hidden></p>
+      <p class="dialogue-avertissement">
+        Ces vidéos deviendront publiques toutes seules à ces dates<span id="recapitulatif-chaine"></span>.
+      </p>
+      <p class="aide">Laisse {{ nom_application }} ouvert jusqu'à la fin des envois. Ensuite, tu peux éteindre ton PC.</p>
+      <div class="actions dialogue-actions">
+        <button id="btn-annuler" class="bouton secondaire" type="button">Annuler</button>
+        <button id="btn-confirmer" class="bouton action" type="button"></button>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>
