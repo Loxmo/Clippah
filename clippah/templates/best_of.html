@@ -8,6 +8,7 @@
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
   <script src="{{ url_for('static', filename='best_of.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='best_of_ecrans.js') }}" defer></script>
 </head>
 <body class="clippah">
   {% set page_active = "best_of" %}
@@ -18,6 +19,11 @@
     id="best-of"
     data-url="{{ url_for('api_best_of') }}"
     data-parcourir-url="{{ url_for('api_nouvelle_vod_parcourir') }}"
+    data-images-url="{{ url_for('api_best_of_images') }}"
+    data-media-image-url="{{ url_for('media_best_of_image', nom='') }}"
+    data-logo-url="{{ url_for('api_parametres_logo') }}"
+    data-musiques-url="{{ url_for('api_musiques') }}"
+    data-media-musique-url="{{ url_for('media_musique', nom='') }}"
     data-duree-max="{{ duree_max }}"
     data-duree-min="{{ duree_min }}"
   >
@@ -49,10 +55,16 @@
       </div>
     </section>
 
+    <div id="vues" class="onglets vues-best-of" role="tablist" aria-label="Parties du best of" hidden>
+      <button id="vue-montage" role="tab" type="button" aria-controls="atelier" aria-selected="true">Montage</button>
+      <button id="vue-intro" role="tab" type="button" aria-controls="editeur-ecran" aria-selected="false" tabindex="-1" data-ecran="intro">Intro</button>
+      <button id="vue-outro" role="tab" type="button" aria-controls="editeur-ecran" aria-selected="false" tabindex="-1" data-ecran="outro">Outro</button>
+    </div>
+
     <div id="atelier" class="atelier" hidden>
       <section class="atelier-image" aria-label="Aperçu">
         <div class="bascule" role="group" aria-label="Vidéo affichée">
-          <button id="btn-voir-montage" type="button" aria-pressed="true">Montage</button>
+          <button id="btn-voir-montage" type="button" aria-pressed="true">Passages</button>
           <button id="btn-voir-video" type="button" aria-pressed="false" disabled>Vidéo créée</button>
         </div>
         <div class="zone-video">
@@ -104,7 +116,6 @@
 
         <div class="onglets" role="tablist" aria-label="Montage">
           <button id="onglet-passages" role="tab" type="button" aria-controls="panneau-passages" aria-selected="true">Passages</button>
-          <button id="onglet-ecrans" role="tab" type="button" aria-controls="panneau-ecrans" aria-selected="false" tabindex="-1">Intro et outro</button>
           <button id="onglet-youtube" role="tab" type="button" aria-controls="panneau-youtube" aria-selected="false" tabindex="-1">YouTube</button>
         </div>
 
@@ -117,40 +128,6 @@
           <button id="btn-refaire" class="bouton secondaire" type="button">Tout refaire…</button>
         </div>
         <ol id="liste-passages" class="liste-file"></ol>
-        </div>
-
-        <div id="panneau-ecrans" class="reglages-best-of" role="tabpanel" aria-labelledby="onglet-ecrans" hidden>
-          {% for nom, libelle in [("intro", "Intro"), ("outro", "Outro")] %}
-          <fieldset class="ecran-best-of" data-ecran="{{ nom }}">
-            <legend>{{ libelle }}</legend>
-            <div class="champ">
-              <label for="{{ nom }}-type">{{ "Au début" if nom == "intro" else "À la fin" }} de la vidéo</label>
-              <select id="{{ nom }}-type">
-                <option value="aucun">Rien</option>
-                <option value="ecran">Logo et texte, comme sur les clips</option>
-                <option value="video">Ma propre vidéo</option>
-              </select>
-            </div>
-            <div id="{{ nom }}-options-ecran" class="ecran-options">
-              <div class="champ">
-                <label for="{{ nom }}-texte">Texte</label>
-                <input id="{{ nom }}-texte" type="text" maxlength="{{ texte_max }}" autocomplete="off" placeholder="{{ "Best of du live" if nom == "intro" else "En live sur Twitch" }}">
-              </div>
-              <label class="option" for="{{ nom }}-duree">
-                Durée
-                <input id="{{ nom }}-duree" type="number" min="{{ ecran_min }}" max="{{ ecran_max }}" step="0.5">
-                secondes
-              </label>
-              <p id="{{ nom }}-logo" class="aide">Le logo se choisit dans <a href="{{ url_for('page_parametres') }}">Paramètres</a>.</p>
-            </div>
-            <div id="{{ nom }}-options-video" class="ecran-options">
-              <button id="{{ nom }}-choisir" class="bouton secondaire" type="button">Choisir la vidéo…</button>
-              <p id="{{ nom }}-fichier" class="aide"></p>
-            </div>
-            <img id="{{ nom }}-apercu" class="ecran-apercu" alt="Aperçu de l'{{ nom }}" hidden>
-            <p id="{{ nom }}-message" class="message" role="status" aria-live="polite"></p>
-          </fieldset>
-          {% endfor %}
         </div>
 
         <div id="panneau-youtube" class="reglages-best-of" role="tabpanel" aria-labelledby="onglet-youtube" hidden>
@@ -187,6 +164,134 @@
           </div>
         </div>
       </section>
+    </div>
+
+    <div id="editeur-ecran" class="editeur-ecran" hidden>
+      <div id="ecran-vide" class="panneau ecran-vide" hidden>
+        <h2 id="ecran-vide-titre"></h2>
+        <p class="aide">Un petit écran animé que tu composes toi-même : textes, logo, images, vidéo et musique.</p>
+        <button id="btn-ecran-ajouter" class="bouton action" type="button"></button>
+      </div>
+
+      <div id="ecran-atelier" class="atelier" hidden>
+        <section class="atelier-image" aria-label="Aperçu">
+          <div id="scene" class="scene" tabindex="0" aria-label="Écran : glisse un élément pour le déplacer, ou utilise les flèches du clavier">
+            <div id="scene-fond" class="scene-fond"><img id="fond-image" alt="" hidden><video id="fond-video" playsinline preload="auto" hidden></video></div>
+            <div id="scene-elements"></div>
+            <div id="scene-noir" class="scene-noir"></div>
+            <span id="guide-x" class="guide guide-x" hidden></span>
+            <span id="guide-y" class="guide guide-y" hidden></span>
+          </div>
+          <audio id="ecran-son" loop preload="auto"></audio>
+          <div class="atelier-commandes">
+            <button id="btn-ecran-lire" class="bouton action" type="button">Lire</button>
+            <output id="ecran-temps"></output>
+            <button id="btn-ecran-annuler" class="bouton secondaire" type="button" disabled>Annuler</button>
+            <p id="ecran-message" class="message" role="status" aria-live="polite"></p>
+          </div>
+          <div class="pistes-ecran">
+            <span></span>
+            <input id="ecran-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position dans l'écran">
+            <div id="pistes-elements" class="pistes-elements"></div>
+          </div>
+          <p class="aide">Glisse une barre pour changer le moment où l'élément apparaît, ou ses bords pour sa durée.</p>
+        </section>
+
+        <section class="reglages-best-of" aria-label="Réglages de l'écran">
+          <div class="actions">
+            <button class="bouton secondaire" type="button" data-ajouter="texte">+ Texte</button>
+            <button class="bouton secondaire" type="button" data-ajouter="logo">+ Logo</button>
+            <button class="bouton secondaire" type="button" data-ajouter="image">+ Image</button>
+            <input id="fichier-element" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+          </div>
+
+          <fieldset id="reglages-element" class="ecran-bloc" hidden>
+            <legend id="element-nom"></legend>
+            <div class="champ" data-pour="texte">
+              <label for="element-texte">Texte</label>
+              <textarea id="element-texte" rows="2" maxlength="{{ texte_max }}"></textarea>
+            </div>
+            <label class="curseur" for="element-taille">Taille <input id="element-taille" type="range" min="20" max="600" step="2"></label>
+            <div class="ecran-rangee" data-pour="texte">
+              <label class="option" for="element-couleur">Couleur <input id="element-couleur" type="color"></label>
+              <label class="option" for="element-style">Style
+                <select id="element-style">
+                  <option value="contour">Avec contour</option>
+                  <option value="bande">Sur une bande</option>
+                  <option value="simple">Simple</option>
+                </select>
+              </label>
+              <label id="element-couleur2-champ" class="option" for="element-couleur2"><span id="element-couleur2-nom"></span> <input id="element-couleur2" type="color"></label>
+            </div>
+            <label class="option" for="element-animation">Animation
+              <select id="element-animation">
+                <option value="aucune">Aucune</option>
+                <option value="fondu">Fondu</option>
+                <option value="monte">Monte</option>
+                <option value="glisse">Glisse depuis la gauche</option>
+                <option value="zoom">Zoom</option>
+              </select>
+            </label>
+            <p id="element-logo-aide" class="aide" hidden>Aucun logo : choisis-le dans <a href="{{ url_for('page_parametres') }}">Paramètres</a>.</p>
+            <div class="actions">
+              <button id="btn-element-devant" class="bouton secondaire" type="button">Mettre devant</button>
+              <button id="btn-element-copier" class="bouton secondaire" type="button">Dupliquer</button>
+              <button id="btn-element-retirer" class="bouton jeter" type="button">Supprimer</button>
+            </div>
+          </fieldset>
+
+          <fieldset class="ecran-bloc">
+            <legend>Fond</legend>
+            <label class="option" for="fond-type">Fond
+              <select id="fond-type">
+                <option value="vod">Image de la VOD</option>
+                <option value="couleur">Couleur</option>
+                <option value="image">Mon image…</option>
+                <option value="video">Ma vidéo…</option>
+              </select>
+            </label>
+            <label id="fond-couleur-champ" class="option" for="fond-couleur">Couleur <input id="fond-couleur" type="color"></label>
+            <div id="fond-fichier-champ" class="ecran-rangee">
+              <button id="btn-fond-fichier" class="bouton secondaire" type="button">Changer de fichier…</button>
+              <span id="fond-fichier-nom" class="aide"></span>
+              <input id="fichier-fond" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+            </div>
+            <div id="fond-effets" class="ecran-bloc-interne">
+              <label class="option" for="fond-flou"><input id="fond-flou" type="checkbox"> Flou</label>
+              <label class="curseur" for="fond-sombre">Assombrir <input id="fond-sombre" type="range" min="0" max="1" step="0.05"></label>
+            </div>
+            <label id="fond-volume-champ" class="curseur" for="fond-volume">Volume de la vidéo <input id="fond-volume" type="range" min="0" max="1" step="0.05"></label>
+            <label class="option" for="ecran-noir"><input id="ecran-noir" type="checkbox"> <span id="ecran-noir-nom"></span></label>
+          </fieldset>
+
+          <fieldset class="ecran-bloc">
+            <legend>Durée et musique</legend>
+            <label class="option" for="ecran-duree">Durée <input id="ecran-duree" type="number" min="1" step="0.5"> secondes</label>
+            <label class="option" for="ecran-musique">Musique <select id="ecran-musique"></select></label>
+            <label id="ecran-volume-champ" class="curseur" for="ecran-volume">Volume de la musique <input id="ecran-volume" type="range" min="0" max="1" step="0.02"></label>
+            <input id="fichier-musique" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
+            <button id="btn-musique" class="bouton secondaire" type="button">Ajouter une musique…</button>
+            <p class="aide">Prends une musique libre de droits : YouTube peut bloquer les autres.</p>
+          </fieldset>
+
+          <fieldset class="ecran-bloc">
+            <legend>Modèles</legend>
+            <label class="option" for="ecran-modele">Partir d'un modèle
+              <select id="ecran-modele">
+                <option value="">Choisir…</option>
+                <option value="classique">Logo et texte</option>
+                <option value="titre">Gros titre</option>
+                <option value="bande">Bande de couleur</option>
+                <option value="couleur">Fond de couleur</option>
+              </select>
+            </label>
+            <div class="actions">
+              <button id="btn-ecran-modele" class="bouton secondaire" type="button">Reprendre pour mes prochains best of</button>
+              <button id="btn-ecran-retirer" class="bouton jeter" type="button"></button>
+            </div>
+          </fieldset>
+        </section>
+      </div>
     </div>
   </main>
 </body>

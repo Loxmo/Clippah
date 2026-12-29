@@ -101,7 +101,8 @@
     const { en_cours: enCours, pourcentage, erreur } = etat.preparation;
     const visible = enCours || refaire || !etat.passages || !etat.vod_presente;
     element("preparer").hidden = !visible;
-    element("atelier").hidden = visible;
+    element("vues").hidden = visible;
+    afficherVue();
     placerChoixVod(visible);
     if (!visible) {
       return;
@@ -233,6 +234,7 @@
         video.currentTime = passages[rangCourant()].debut;
       }
       remplirMontage();
+      page.dispatchEvent(new CustomEvent("best-of:recu"));
       afficherListe();
       afficherMontage();
     } else {
@@ -505,35 +507,56 @@
     element("frise-best-of").replaceChildren(...blocs);
   }
 
-  const onglets = [...document.querySelectorAll(".onglets [role=tab]")];
-
-  function ouvrirOnglet(choisi) {
-    onglets.forEach((onglet) => {
-      onglet.setAttribute("aria-selected", String(onglet === choisi));
-      onglet.tabIndex = onglet === choisi ? 0 : -1;
-      element(onglet.getAttribute("aria-controls")).hidden = onglet !== choisi;
+  function preparerOnglets(onglets, ouvrir) {
+    const ouvrirOnglet = (choisi) => {
+      onglets.forEach((onglet) => {
+        onglet.setAttribute("aria-selected", String(onglet === choisi));
+        onglet.tabIndex = onglet === choisi ? 0 : -1;
+      });
+      ouvrir(choisi);
+    };
+    onglets.forEach((onglet, rang) => {
+      onglet.addEventListener("click", () => ouvrirOnglet(onglet));
+      onglet.addEventListener("keydown", (evenement) => {
+        const pas = { ArrowLeft: -1, ArrowRight: 1 }[evenement.key];
+        if (pas) {
+          const voisin = onglets[(rang + pas + onglets.length) % onglets.length];
+          ouvrirOnglet(voisin);
+          voisin.focus();
+        }
+      });
     });
   }
 
-  onglets.forEach((onglet, rang) => {
-    onglet.addEventListener("click", () => ouvrirOnglet(onglet));
-    onglet.addEventListener("keydown", (evenement) => {
-      const pas = { ArrowLeft: -1, ArrowRight: 1 }[evenement.key];
-      if (pas) {
-        const voisin = onglets[(rang + pas + onglets.length) % onglets.length];
-        ouvrirOnglet(voisin);
-        voisin.focus();
-      }
+  const panneaux = [...document.querySelectorAll("#atelier [role=tab]")];
+  preparerOnglets(panneaux, (choisi) => {
+    panneaux.forEach((onglet) => {
+      element(onglet.getAttribute("aria-controls")).hidden = onglet !== choisi;
     });
   });
 
-  /* Intro, outro, création de la vidéo et YouTube */
+  // Trois vues : le montage, l'intro et l'outro (best_of_ecrans.js).
+  let vue = "";
+
+  function afficherVue() {
+    const cache = element("vues").hidden;
+    element("atelier").hidden = cache || Boolean(vue);
+    if (cache || vue) {
+      video.pause();
+      videoCreee.pause();
+    }
+    page.dispatchEvent(new CustomEvent("best-of:vue", { detail: cache ? "" : vue }));
+  }
+  preparerOnglets([...document.querySelectorAll("#vues [role=tab]")], (choisi) => {
+    vue = choisi.dataset.ecran || "";
+    afficherVue();
+  });
+
+  /* Création de la vidéo et YouTube */
 
   const videoCreee = element("video-creee");
   const boutonCreer = element("btn-creer");
   const boutonEnvoyer = element("btn-youtube-envoyer");
-  const ECRANS = ["intro", "outro"];
-  const apercus = { intro: "", outro: "" }; // réglages de l'image affichée
   let suiviMontage = null;
 
   function montrerCreee(creee) {
@@ -558,33 +581,10 @@
   }
 
   function remplirMontage() {
-    ECRANS.forEach((nom) => {
-      const { type, texte, duree: secondes } = etat.montage[nom];
-      element(`${nom}-type`).value = type;
-      element(`${nom}-texte`).value = texte;
-      element(`${nom}-duree`).value = secondes;
-      element(`${nom}-message`).textContent = "";
-    });
     const { titre, description, chapitres } = etat.montage.youtube;
     element("youtube-titre").value = titre;
     element("youtube-description").value = description;
     element("youtube-chapitres").checked = chapitres;
-  }
-
-  function afficherApercu(nom) {
-    const { type, texte, duree: secondes, chemin } = etat.montage[nom];
-    const image = element(`${nom}-apercu`);
-    const borne = nom === "intro" ? passages[0].debut : passages[passages.length - 1].fin;
-    const cle =
-      type === "aucun" ? "" : [vod.id, type, type === "ecran" ? [texte, borne, etat.logo] : chemin].join();
-    if (cle === apercus[nom]) {
-      return;
-    }
-    apercus[nom] = cle;
-    image.hidden = true;
-    if (cle && (type === "video" || texte || etat.logo)) {
-      image.src = `${vod.url}/ecran/${nom}?v=${encodeURIComponent(`${cle},${secondes}`)}`;
-    }
   }
 
   function barre(nom, enCours, pourcentage) {
@@ -622,16 +622,6 @@
 
   function afficherMontage() {
     const { creation, video: creee, youtube, montage } = etat;
-    ECRANS.forEach((nom) => {
-      const { type, chemin, duree_video: secondes } = montage[nom];
-      element(`${nom}-options-ecran`).hidden = type !== "ecran";
-      element(`${nom}-options-video`).hidden = type !== "video";
-      element(`${nom}-logo`).hidden = etat.logo;
-      element(`${nom}-fichier`).textContent = chemin
-        ? `${chemin.split(/[\\/]/).pop()}, ${duree(secondes)}`
-        : "60 secondes au plus.";
-      afficherApercu(nom);
-    });
     boutonCreer.hidden = creation.en_cours;
     boutonCreer.disabled = false;
     boutonCreer.textContent = creee ? "Refaire la vidéo" : "Créer la vidéo";
@@ -697,13 +687,6 @@
     }
   }
 
-  const lireEcran = (nom) => ({
-    ...etat.montage[nom],
-    type: element(`${nom}-type`).value,
-    texte: element(`${nom}-texte`).value,
-    duree: Number(element(`${nom}-duree`).value),
-  });
-
   // Même file que les passages : la vidéo est créée avec tout ce qui est affiché.
   function reglerMontage(partie, contenu, idMessage) {
     const { id, url } = vod;
@@ -725,39 +708,13 @@
     return enregistrement;
   }
 
-  async function choisirVideo(nom) {
-    const bouton = element(`${nom}-choisir`);
-    const { id } = vod;
-    bouton.disabled = true;
-    try {
-      const { chemin } = await demander(page.dataset.parcourirUrl, "POST");
-      if (chemin && vod.id === id) {
-        await reglerMontage(nom, { ...lireEcran(nom), type: "video", chemin }, `${nom}-message`);
-      }
-    } catch (erreur) {
-      ecrire(`${nom}-message`, erreur.message, true);
-    }
-    bouton.disabled = false;
-  }
-
-  ECRANS.forEach((nom) => {
-    ["type", "texte", "duree"].forEach((champ) => {
-      element(`${nom}-${champ}`).addEventListener("change", () => {
-        const contenu = lireEcran(nom);
-        if (contenu.type === "video" && !contenu.chemin) {
-          // Rien à enregistrer tant que la vidéo n'est pas choisie.
-          element(`${nom}-options-ecran`).hidden = true;
-          element(`${nom}-options-video`).hidden = false;
-          return;
-        }
-        reglerMontage(nom, contenu, `${nom}-message`);
-      });
-    });
-    element(`${nom}-choisir`).addEventListener("click", () => choisirVideo(nom));
-    const image = element(`${nom}-apercu`);
-    image.addEventListener("load", () => { image.hidden = false; });
-    image.addEventListener("error", () => { image.hidden = true; });
-  });
+  // Ce dont l'éditeur d'intro et d'outro a besoin.
+  window.bestOf = {
+    demander,
+    etat: () => etat,
+    url: () => vod.url,
+    regler: (nom, ecran) => reglerMontage(nom, ecran, "ecran-message"),
+  };
 
   const enregistrerTextes = () =>
     reglerMontage(
@@ -945,6 +902,7 @@
     window.clearTimeout(minuteur);
     window.clearTimeout(suiviMontage);
     montrerCreee(false);
+    page.dispatchEvent(new CustomEvent("best-of:quitter"));
     vod = vods.find((connue) => connue.id === id);
     refaire = false;
     historique = [];

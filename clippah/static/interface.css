@@ -1764,34 +1764,11 @@ kbd {
   gap: 1rem;
 }
 
-.ecran-best-of,
-.ecran-options:not([hidden]) {
-  display: grid;
-  justify-items: start;
-  gap: 0.75rem;
-  min-width: 0;
-  margin: 0;
-}
-
-.ecran-best-of {
-  padding: 0.875rem;
-  border: 1px solid var(--bord);
-  border-radius: 12px;
-}
-
-.ecran-best-of legend {
-  padding: 0 0.35rem;
-  font-weight: 600;
-}
-
-.ecran-best-of .champ,
-.ecran-options,
-.bornes .champ {
+.reglages-best-of textarea {
   width: 100%;
 }
 
-.ecran-best-of select,
-.reglages-best-of textarea {
+.bornes .champ {
   width: 100%;
 }
 
@@ -1805,18 +1782,280 @@ kbd {
   resize: vertical;
 }
 
-.ecran-apercu {
-  width: 100%;
-  border-radius: 8px;
-}
-
-.reglages-best-of p,
-.ecran-best-of p {
+.reglages-best-of p {
   margin: 0;
 }
 
 .reglages-best-of .message:empty {
   display: none;
+}
+
+.vues-best-of:not([hidden]) {
+  margin: 0 0 1.25rem;
+}
+
+.vues-best-of button {
+  font-size: 1rem;
+}
+
+.vues-best-of[hidden],
+.editeur-ecran [hidden] {
+  display: none;
+}
+
+.ecran-vide {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  max-width: 40rem;
+}
+
+.ecran-vide h2,
+.ecran-vide p {
+  margin: 0;
+}
+
+.scene {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #000000;
+  touch-action: none;
+  user-select: none;
+}
+
+.scene:focus-visible {
+  outline: 2px solid var(--vert-texte);
+  outline-offset: 2px;
+}
+
+.scene-fond,
+.scene-fond img,
+.scene-fond video,
+.scene-noir {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.scene-fond video {
+  object-fit: contain;
+}
+
+.scene-noir {
+  background: #000000;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.scene-element {
+  position: absolute;
+  width: max-content;
+  cursor: move;
+}
+
+.scene-element img {
+  display: block;
+}
+
+/* Un texte vide ou un logo absent n'est pas dans la vidéo. */
+.scene-element.vide {
+  border: 2px dashed #ffffff;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+.scene-element.vide[data-type="logo"]::before {
+  content: "Aucun logo choisi";
+  display: block;
+  padding: 0.5rem 0.75rem;
+  color: #ffffff;
+  font-size: 0.875rem;
+}
+
+.scene-element.vide img {
+  display: none;
+}
+
+.scene-element:hover,
+.scene-element.choisi {
+  outline: 2px solid var(--accent-vif);
+  outline-offset: 4px;
+}
+
+.scene-element .poignee {
+  display: none;
+}
+
+.scene-element.choisi .poignee {
+  position: absolute;
+  right: -12px;
+  bottom: -12px;
+  display: block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #232424;
+  border-radius: 50%;
+  background: #b0ec9c;
+  cursor: nwse-resize;
+}
+
+.scene-texte {
+  display: block;
+  font-family: "Inter video", sans-serif;
+  font-weight: 800;
+  line-height: 1.21;
+  text-align: center;
+  white-space: pre;
+  paint-order: stroke fill;
+}
+
+.guide {
+  position: absolute;
+  background: var(--accent-vif);
+  pointer-events: none;
+}
+
+.guide-x {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+}
+
+.guide-y {
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 1px;
+}
+
+.pistes-ecran {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.35rem 0.6rem;
+}
+
+.pistes-ecran > input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--vert-texte);
+}
+
+.pistes-elements {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.35rem;
+}
+
+.piste-element {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.piste-element > button {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.piste-rail {
+  position: relative;
+  height: 1.75rem;
+  border-radius: 6px;
+  background: var(--creux);
+}
+
+.piste-barre {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 6px;
+  background: var(--teinte-3);
+  cursor: grab;
+  touch-action: none;
+}
+
+.piste-barre.choisi {
+  background: var(--accent-vif);
+}
+
+.piste-barre .prise {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  cursor: ew-resize;
+}
+
+.piste-barre .debut {
+  left: 0;
+}
+
+.piste-barre .fin {
+  right: 0;
+}
+
+.ecran-bloc,
+.ecran-bloc-interne {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.ecran-bloc {
+  padding: 0.875rem;
+  border: 1px solid var(--bord);
+  border-radius: 12px;
+}
+
+.ecran-bloc > * {
+  justify-self: start;
+}
+
+.ecran-bloc > .champ,
+.ecran-bloc > .curseur,
+.ecran-bloc-interne {
+  justify-self: stretch;
+}
+
+.ecran-bloc legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+}
+
+.ecran-bloc .actions {
+  margin: 0;
+}
+
+.ecran-bloc input[type="color"] {
+  width: 2.75rem;
+  height: 2.25rem;
+  padding: 2px;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: var(--carte);
+  cursor: pointer;
+}
+
+.ecran-rangee {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
 }
 
 .chapitres {
@@ -2128,6 +2367,7 @@ kbd {
   color: var(--second);
 }
 
+.reglages-best-of input[type="range"],
 .page-export input[type="range"] {
   accent-color: var(--vert-texte);
   cursor: pointer;

@@ -19,6 +19,7 @@ clippah/            tout le code
   musique.py        alertes « musique possible » à côté des clips
   best_of.py        passages du best of de chaque VOD
   modeles/          modèle YAMNet, livré avec Clippah
+  ecran_best_of.py  réglages et rendu de l'intro et de l'outro du best of
   montage_best_of.py  vidéo 16:9 du best of : intro, passages, outro
   static/ templates/
   outils/           construire_exe.py, diagnostic.py et notation.py
@@ -348,8 +349,12 @@ publication : le PC peut être éteint.
 - **Vidéo** : 1920 x 1080, à la cadence de la VOD, 12 Mbit/s avec `h264_amf`. Chaque
   passage est encodé à part avec un son brut de la même durée exacte, puis tout est
   assemblé sans réencoder l'image. L'image et le son ne se décalent donc pas.
-- **Intro et outro** : un logo et un texte sur l'image voisine floutée, ou une vidéo de
-  60 secondes au plus. L'outro reprend au départ l'écran de fin des clips.
+- **Intro et outro** : `ecran_best_of.py` pose des textes, le logo et des images (12 au
+  plus) sur l'image voisine de la VOD, une couleur, une image ou une vidéo de 60 secondes
+  au plus. `best_of_ecrans.js` dessine le même écran dans la page : les deux fichiers
+  doivent changer ensemble. L'outro reprend au départ l'écran de fin des clips, sauf si un
+  modèle est gardé dans `parametres/best_of_modeles.json`. Les images ajoutées sont dans
+  `parametres/best_of/images/`.
 - **Nom du fichier** : chaque création a un nouveau nom, puis l'ancienne vidéo est
   effacée. Windows refuse de remplacer un fichier en cours de lecture ou d'envoi.
 - **Chapitres** : seulement si au moins 3 passages nommés font 10 secondes ou plus,

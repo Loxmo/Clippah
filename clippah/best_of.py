@@ -193,11 +193,21 @@ def _titre(valeur: Any) -> str:
     return titre
 
 
+def _ecrire_json(fichier: Path, donnees: dict[str, Any]) -> None:
+    fichier.parent.mkdir(parents=True, exist_ok=True)
+    provisoire = fichier.with_name(fichier.name + ".tmp")
+    provisoire.write_text(
+        json.dumps(donnees, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
+    )
+    os.replace(provisoire, fichier)
+
+
 class BestOfs:
     """Best of enregistrés, et préparation en arrière-plan, une à la fois."""
 
     def __init__(self, dossier: Path) -> None:
         self._dossier = dossier
+        self._modeles = dossier.with_name("best_of_modeles.json")
         self._verrou = threading.Lock()
         self._en_cours: str | None = None
         self._part = 0.0
@@ -222,13 +232,7 @@ class BestOfs:
         return {ident: fiche for ident, fiche in fiches.items() if fiche is not None}
 
     def _ecrire(self, ident: str, fiche: dict[str, Any]) -> None:
-        self._dossier.mkdir(parents=True, exist_ok=True)
-        fichier = self._fichier(ident)
-        provisoire = fichier.with_name(fichier.name + ".tmp")
-        provisoire.write_text(
-            json.dumps(fiche, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
-        )
-        os.replace(provisoire, fichier)
+        _ecrire_json(self._fichier(ident), fiche)
 
     def est_en_cours(self) -> bool:
         with self._verrou:
@@ -360,6 +364,18 @@ class BestOfs:
             fiche["passages"] = passages
             fiche["retires"] = list(connus.values())
             self._ecrire(ident, fiche)
+
+    def lire_modeles(self) -> dict[str, Any]:
+        """Intro et outro reprises par les prochains best of."""
+        try:
+            modeles = json.loads(self._modeles.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return modeles if isinstance(modeles, dict) else {}
+
+    def garder_modele(self, nom: str, ecran: dict[str, Any]) -> None:
+        with self._verrou:
+            _ecrire_json(self._modeles, {**self.lire_modeles(), nom: ecran})
 
     def noter(self, ident: str, cle: str, valeur: Any) -> None:
         """Garde les réglages du montage (``montage``) ou la vidéo (``video``)."""

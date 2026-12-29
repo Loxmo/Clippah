@@ -22,7 +22,8 @@ import threading
 import time
 from typing import Any
 
-from bibliotheque import _parse_nombre
+import ecran_best_of
+from ecran_best_of import CADRE, NOMS, MontageErreur, Ressources
 from envoi_youtube import verifier_textes
 from media import (
     FFmpegTools,
@@ -32,28 +33,15 @@ from media import (
     oublier_encodeur,
     probe_media,
 )
-from vertical import POLICE, POLICE_NOM, _lignes, _temps_ass, _texte_ass
 
-LARGEUR, HAUTEUR = 1920, 1080
 CADENCES = tuple(
     Fraction(texte)
     for texte in ("24000/1001", "24", "25", "30000/1001", "30", "50", "60000/1001", "60")
 )
-TYPES = ("aucun", "ecran", "video")
-TEXTE_MAX = 60
-DUREE_ECRAN_MIN, DUREE_ECRAN_MAX = 1.0, 10.0
-DUREE_VIDEO_MAX = 60.0
 DEBIT = 12  # Mbit/s, conseillé par YouTube pour du 1080p à 60 images par seconde
-TAILLE_TEXTE, LETTRES_PAR_LIGNE = 96, 28
-LOGO_LARGEUR, LOGO_HAUTEUR = 900, 480
-LOGO_BAS, TEXTE_HAUT = 640, 690
 # Règles de YouTube pour les chapitres.
 CHAPITRES_MIN, CHAPITRE_DUREE_MIN = 3, 10.0
 PREFIXE_PROVISOIRE = "en-cours_"
-
-
-class MontageErreur(ValueError):
-    """Demande refusée, avec un message pour la page."""
 
 
 class CreationAnnulee(Exception):
@@ -62,67 +50,34 @@ class CreationAnnulee(Exception):
 
 @dataclass(frozen=True)
 class Morceau:
-    """Un extrait de ``source``, ou un écran posé sur son image à ``debut``."""
+    """Un extrait de ``source``, ou un écran fait à partir de son image à ``debut``."""
 
     source: Path
     debut: float
     duree: float
-    ecran: bool = False
-    texte: str = ""
+    ecran: dict[str, Any] | None = None
+    nom: str = ""
 
 
 # Réglages du montage
 
 
-def reglages_defaut(parametres: dict[str, Any]) -> dict[str, Any]:
-    """Pas d'intro ; l'outro reprend l'écran de fin des clips s'il est activé."""
-    ecran = {
-        "type": "aucun",
-        "texte": parametres["texte"],
-        "duree": parametres["duree"],
-        "chemin": "",
-        "duree_video": 0.0,
+def reglages_defaut(
+    parametres: dict[str, Any], modeles: dict[str, Any]
+) -> dict[str, Any]:
+    """Écrans gardés comme modèles ; sinon l'outro reprend l'écran de fin des clips."""
+    ecrans = {
+        "intro": ecran_best_of.defaut("Best of du live", 3.0, False),
+        "outro": ecran_best_of.defaut(
+            parametres["texte"], parametres["duree"], parametres["active"]
+        ),
     }
-    return {
-        "intro": ecran,
-        "outro": {**ecran, "type": "ecran" if parametres["active"] else "aucun"},
-        "youtube": {"titre": "", "description": "", "chapitres": True},
-    }
-
-
-def _valider_ecran(nom: str, donnees: Any, ancien: dict[str, Any]) -> dict[str, Any]:
-    if not isinstance(donnees, dict) or donnees.get("type") not in TYPES:
-        raise MontageErreur(f"Réglages de l'{nom} attendus.")
-    texte, chemin = donnees.get("texte"), donnees.get("chemin")
-    duree = _parse_nombre(donnees.get("duree"))
-    if not isinstance(texte, str) or not isinstance(chemin, str):
-        raise MontageErreur(f"Réglages de l'{nom} attendus.")
-    texte = " ".join(texte.split())
-    if len(texte) > TEXTE_MAX:
-        raise MontageErreur(f"Le texte de l'{nom} dépasse {TEXTE_MAX} caractères.")
-    if duree is None or not DUREE_ECRAN_MIN <= duree <= DUREE_ECRAN_MAX:
-        raise MontageErreur(
-            f"L'{nom} dure entre {DUREE_ECRAN_MIN:g} et {DUREE_ECRAN_MAX:g} secondes."
-        )
-    duree_video = ancien["duree_video"]
-    if chemin and chemin != ancien["chemin"]:
+    for nom in NOMS:
         try:
-            duree_video = _duree_video(Path(chemin))
-        except MediaError as exc:
-            raise MontageErreur(f"Vidéo d'{nom} illisible : {exc}") from exc
-        if duree_video > DUREE_VIDEO_MAX:
-            raise MontageErreur(
-                f"La vidéo d'{nom} dépasse {DUREE_VIDEO_MAX:g} secondes."
-            )
-    if donnees["type"] == "video" and not chemin:
-        raise MontageErreur(f"Choisis d'abord la vidéo d'{nom}.")
-    return {
-        "type": donnees["type"],
-        "texte": texte,
-        "duree": duree,
-        "chemin": chemin,
-        "duree_video": duree_video if chemin else 0.0,
-    }
+            ecrans[nom] = ecran_best_of.valider(modeles[nom], modeles[nom])
+        except (KeyError, TypeError, ValueError):
+            pass
+    return {**ecrans, "youtube": {"titre": "", "description": "", "chapitres": True}}
 
 
 def valider_reglages(donnees: Any, anciens: dict[str, Any]) -> dict[str, Any]:
@@ -141,8 +96,8 @@ def valider_reglages(donnees: Any, anciens: dict[str, Any]) -> dict[str, Any]:
         raise MontageErreur(str(exc)) from exc
     return {
         **{
-            nom: _valider_ecran(nom, donnees[nom], anciens[nom])
-            for nom in ("intro", "outro")
+            nom: ecran_best_of.valider(donnees[nom], anciens[nom])
+            for nom in NOMS
         },
         "youtube": {
             "titre": titre,
@@ -152,7 +107,9 @@ def valider_reglages(donnees: Any, anciens: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def lire_reglages(fiche: dict[str, Any], parametres: dict[str, Any]) -> dict[str, Any]:
+def lire_reglages(
+    fiche: dict[str, Any], parametres: dict[str, Any], modeles: dict[str, Any]
+) -> dict[str, Any]:
     """Réglages enregistrés du best of, ou ceux par défaut."""
     enregistres = fiche.get("montage")
     if enregistres is not None:
@@ -160,25 +117,22 @@ def lire_reglages(fiche: dict[str, Any], parametres: dict[str, Any]) -> dict[str
             return valider_reglages(enregistres, enregistres)
         except (KeyError, TypeError, ValueError):
             pass
-    return reglages_defaut(parametres)
+    return reglages_defaut(parametres, modeles)
 
 
 def duree_ecran(ecran: dict[str, Any]) -> float:
-    if ecran["type"] == "aucun":
-        return 0.0
-    return ecran["duree"] if ecran["type"] == "ecran" else ecran["duree_video"]
+    return ecran["duree"] if ecran["actif"] else 0.0
 
 
 def signature(fiche: dict[str, Any], reglages: dict[str, Any], logo: Path) -> str:
     """Change dès que la vidéo créée ne correspond plus au montage."""
 
     def ecran(donnees: dict[str, Any]) -> list[Any]:
-        if donnees["type"] == "aucun":
+        if not donnees["actif"]:
             return []
-        if donnees["type"] == "video":
-            return [donnees["chemin"], donnees["duree_video"]]
-        date = logo.stat().st_mtime_ns if logo.is_file() else None
-        return [donnees["texte"], donnees["duree"], date]
+        avec_logo = any(element["type"] == "logo" for element in donnees["elements"])
+        date = logo.stat().st_mtime_ns if avec_logo and logo.is_file() else None
+        return [donnees, date]
 
     contenu = [
         [[p["debut"], p["fin"]] for p in fiche["passages"]],
@@ -231,13 +185,6 @@ def _sonder_image(chemin: Path, tools: FFmpegTools) -> dict[str, Any]:
         raise MediaError("ce fichier n'a pas d'image") from exc
 
 
-def _duree_video(chemin: Path) -> float:
-    tools = find_ffmpeg_tools()
-    duree = probe_media(chemin, tools).duration
-    _sonder_image(chemin, tools)
-    return round(duree, 3)
-
-
 def cadence(chemin: Path, tools: FFmpegTools) -> Fraction:
     """Images par seconde de la VOD, ramenées à une valeur normale."""
     try:
@@ -248,133 +195,44 @@ def cadence(chemin: Path, tools: FFmpegTools) -> Fraction:
 
 
 def morceaux(
-    fiche: dict[str, Any], reglages: dict[str, Any], logo: Path
+    fiche: dict[str, Any], reglages: dict[str, Any], ressources: Ressources
 ) -> list[Morceau]:
     vod = Path(fiche["chemin"])
     passages = fiche["passages"]
 
-    def bord(nom: str, instant: float) -> list[Morceau]:
+    def bord(nom: str) -> list[Morceau]:
         ecran = reglages[nom]
-        if ecran["type"] == "aucun":
+        if not ecran["actif"]:
             return []
-        if ecran["type"] == "video":
-            if not Path(ecran["chemin"]).is_file():
-                raise MontageErreur(f"La vidéo d'{nom} n'est plus à sa place.")
-            return [Morceau(Path(ecran["chemin"]), 0.0, ecran["duree_video"])]
-        if not ecran["texte"] and not logo.is_file():
-            raise MontageErreur(
-                f"L'{nom} est vide : écris un texte, ou ajoute un logo dans Paramètres."
-            )
-        return [Morceau(vod, instant, ecran["duree"], True, ecran["texte"])]
+        absent = ecran_best_of.fichiers_absents(ecran, ressources)
+        if absent:
+            raise MontageErreur(f"Dans l'{nom}, {absent}.")
+        return [Morceau(vod, instant_fond(fiche, nom), ecran["duree"], ecran, nom)]
 
-    dernier = passages[-1]
     return [
-        *bord("intro", passages[0]["debut"]),
+        *bord("intro"),
         *(Morceau(vod, p["debut"], p["fin"] - p["debut"]) for p in passages),
-        *bord("outro", max(dernier["debut"], dernier["fin"] - 0.2)),
+        *bord("outro"),
     ]
 
 
-_CADRE = (
-    f"scale={LARGEUR}:{HAUTEUR}:force_original_aspect_ratio=decrease:flags=lanczos,"
-    f"pad={LARGEUR}:{HAUTEUR}:-1:-1,setsar=1"
-)
+def instant_fond(fiche: dict[str, Any], nom: str) -> float:
+    """Première image du premier passage, ou dernière image du dernier."""
+    if nom == "intro":
+        return fiche["passages"][0]["debut"]
+    dernier = fiche["passages"][-1]
+    return max(dernier["debut"], dernier["fin"] - 0.2)
 
 
-def _extraire_fond(morceau: Morceau, sortie: Path, tools: FFmpegTools) -> None:
-    """Image de la VOD, floutée et assombrie comme l'écran de fin des clips."""
-    commande = [
-        tools.ffmpeg, "-v", "error", "-nostdin", "-y", "-ss", f"{morceau.debut:.3f}",
-        "-i", str(morceau.source.resolve()), "-map", "0:v:0", "-frames:v", "1", "-vf",
-        f"{_CADRE},scale=480:270,gblur=sigma=10,scale={LARGEUR}:{HAUTEUR},"
-        "format=yuv420p,lutyuv=y=val*0.6",
-        str(sortie),
-    ]  # fmt: skip
-    resultat = subprocess.run(commande, capture_output=True, check=False)
-    if resultat.returncode != 0 or not sortie.is_file():
-        raise MediaError("Image de la VOD illisible pour l'intro ou l'outro.")
-
-
-def _ass(texte: str, duree: float, avec_logo: bool, anime: bool) -> str:
-    lignes = _lignes(texte, LETTRES_PAR_LIGNE)
-    # Un mot très long (pseudo, adresse) est écrit plus petit pour tenir.
-    longueur = max(LETTRES_PAR_LIGNE, *(len(ligne) for ligne in lignes))
-    taille = TAILLE_TEXTE * LETTRES_PAR_LIGNE // longueur
-    ancrage, y = (8, TEXTE_HAUT) if avec_logo else (5, HAUTEUR // 2)
-    fondu = r"\fad(250,0)" if anime else ""
-    return f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: {LARGEUR}
-PlayResY: {HAUTEUR}
-WrapStyle: 2
-ScaledBorderAndShadow: yes
-
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, \
-Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Texte,{POLICE_NOM},{taille},&H00FFFFFF,&H00000000,&H00000000,0,0,1,6,0,5,60,60,0,1
-
-[Events]
-Format: Layer, Start, End, Style, Text
-Dialogue: 0,{_temps_ass(0)},{_temps_ass(duree + 1)},Texte,\
-{{\\an{ancrage}\\pos({LARGEUR // 2},{y}){fondu}}}{_texte_ass(chr(10).join(lignes))}
-"""
-
-
-def _entrees_ecran(
-    morceau: Morceau, logo: Path, ips: str, dossier: Path, tools: FFmpegTools, anime: bool
-) -> tuple[list[str], str]:
-    """Entrées FFmpeg et filtre d'un écran, jusqu'à une image sans étiquette."""
-    _extraire_fond(morceau, dossier / "fond.png", tools)
-    boucle = ["-loop", "1", "-framerate", ips, "-t", f"{morceau.duree + 1:.3f}"]
-    entrees = [*boucle, "-i", "fond.png"]
-    filtre, avec_logo = "[0:v]setsar=1[fond];", logo.is_file()
-    if avec_logo:
-        entrees += [*boucle, "-i", str(logo.resolve())]
-        y = f"{LOGO_BAS}-h" if morceau.texte else "(H-h)/2"
-        fondu = ",fade=in:st=0:d=0.25:alpha=1" if anime else ""
-        filtre += (
-            f"[1:v]format=rgba,scale={LOGO_LARGEUR}:{LOGO_HAUTEUR}"
-            f":force_original_aspect_ratio=decrease:flags=lanczos{fondu}[logo];"
-            f"[fond][logo]overlay=(W-w)/2:{y}"
-        )
-    else:
-        filtre += "[fond]null"
-    if morceau.texte:
-        if not POLICE.is_file():
-            raise MediaError(f"Police introuvable : {POLICE.name}")
-        shutil.copyfile(POLICE, dossier / POLICE.name)
-        (dossier / "texte.ass").write_text(
-            _ass(morceau.texte, morceau.duree, avec_logo, anime), encoding="utf-8"
-        )
-        filtre += ",ass=texte.ass:fontsdir=."
-    return entrees, filtre
-
-
-def apercu(
-    fiche: dict[str, Any], reglages: dict[str, Any], nom: str, logo: Path
-) -> bytes:
-    """Image JPEG de l'intro ou de l'outro, faite comme dans la vidéo."""
-    seul = {"intro": {"type": "aucun"}, "outro": {"type": "aucun"}, nom: reglages[nom]}
-    morceau = morceaux(fiche, seul, logo)[0 if nom == "intro" else -1]
-    tools = find_ffmpeg_tools()
-    with tempfile.TemporaryDirectory(prefix="clippah_ecran_") as temporaire:
-        dossier = Path(temporaire)
-        if morceau.ecran:
-            entrees, filtre = _entrees_ecran(morceau, logo, "30", dossier, tools, False)
-        else:
-            instant = min(1.0, morceau.duree / 2)
-            entrees = ["-ss", f"{instant:.3f}", "-i", str(morceau.source.resolve())]
-            filtre = f"[0:v:0]{_CADRE}"
-        commande = [tools.ffmpeg, "-v", "error", "-nostdin", "-y", *entrees]
-        commande += ["-filter_complex", f"{filtre},scale=960:540[v]", "-map", "[v]"]
-        commande += ["-frames:v", "1", "-q:v", "3", "apercu.jpg"]
-        resultat = subprocess.run(commande, cwd=dossier, capture_output=True, check=False)
-        try:
-            return (dossier / "apercu.jpg").read_bytes()
-        except OSError:
-            detail = resultat.stderr.decode("utf-8", "replace").strip().splitlines()
-            raise MediaError(detail[-1] if detail else "aperçu impossible") from None
+def image_fond(fiche: dict[str, Any], nom: str) -> bytes:
+    """Image JPEG de la VOD, que la page floute et assombrit elle-même."""
+    with tempfile.TemporaryDirectory(prefix="clippah_fond_") as temporaire:
+        sortie = Path(temporaire) / "fond.jpg"
+        ecran_best_of.image_vod(
+            Path(fiche["chemin"]), instant_fond(fiche, nom), find_ffmpeg_tools(),
+            sortie, f"{CADRE},scale=960:540",
+        )  # fmt: skip
+        return sortie.read_bytes()
 
 
 def _executer(
@@ -417,7 +275,7 @@ def _encoder_morceau(
     sortie: str,
     ips: Fraction,
     encodeur: str,
-    logo: Path,
+    ressources: Ressources,
     dossier: Path,
     tools: FFmpegTools,
     avancer: Callable[[float], None],
@@ -426,24 +284,25 @@ def _encoder_morceau(
     images = max(1, round(morceau.duree * ips))
     # Image et son ont exactement la même durée : aucun décalage à l'assemblage.
     duree = float(images / ips)
-    muet = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-    if morceau.ecran:
-        entrees, image = _entrees_ecran(morceau, logo, str(ips), dossier, tools, True)
-        entrees += muet
-        son = f"[{entrees.count('-i') - 1}:a]anull"
+    prealables = ""
+    if morceau.ecran is not None:
+        entrees, prealables, image, son = ecran_best_of.preparer(
+            morceau.ecran, morceau.nom, morceau.source, morceau.debut, ips, ressources,
+            dossier, tools,
+        )  # fmt: skip
     else:
         media = probe_media(morceau.source, tools)
         entrees = ["-ss", f"{morceau.debut:.3f}", "-t", f"{duree + 1:.3f}"]
         entrees += ["-i", str(morceau.source.resolve())]
-        image = f"[0:v:0]{_CADRE}"
+        image = f"[0:v:0]{CADRE}"
         if media.audio_streams:
             son = "[0:a:0]aresample=48000:async=1:first_pts=0"
         else:
-            entrees += muet
+            entrees += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
             son = "[1:a]anull"
     fondu = min(0.02, duree / 4)  # évite un « clic » à chaque coupe
     filtre = (
-        f"{image},fps={ips}:start_time=0,tpad=stop_mode=clone:stop_duration=3,"
+        f"{prealables}{image},fps={ips}:start_time=0,tpad=stop_mode=clone:stop_duration=3,"
         f"format=yuv420p[v];"
         f"{son},aformat=sample_fmts=s16:sample_rates=48000:channel_layouts=stereo,"
         f"apad,atrim=end={duree:.6f},afade=t=in:d={fondu:.3f},"
@@ -468,7 +327,7 @@ def creer(
     vod: Path,
     liste: Sequence[Morceau],
     sortie: Path,
-    logo: Path,
+    ressources: Ressources,
     avancer: Callable[[float], None],
     arret: threading.Event,
     *,
@@ -501,7 +360,7 @@ def creer(
             nom = f"morceau_{rang:03d}.mov"
             try:
                 _encoder_morceau(
-                    morceau, nom, ips, encodeur, logo, dossier, tools,
+                    morceau, nom, ips, encodeur, ressources, dossier, tools,
                     lambda lu, fait=fait, duree=morceau.duree: avancer(
                         0.95 * (fait + min(lu, duree)) / total
                     ),
@@ -569,7 +428,7 @@ class Creations:
         ident: str,
         vod: Path,
         liste: Sequence[Morceau],
-        logo: Path,
+        ressources: Ressources,
         noter: Callable[[str], None],
     ) -> None:
         """``noter`` reçoit le nom du fichier, une fois la vidéo réussie."""
@@ -588,7 +447,7 @@ class Creations:
             try:
                 self.dossier.mkdir(parents=True, exist_ok=True)
                 sortie = self.dossier / f"{ident}-{time.time_ns()}.mp4"
-                creer(vod, liste, sortie, logo, avancer, arret)
+                creer(vod, liste, sortie, ressources, avancer, arret)
                 noter(sortie.name)
                 self._oublier_anciennes(ident, sortie)
             except CreationAnnulee:

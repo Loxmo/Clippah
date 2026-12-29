@@ -22,7 +22,16 @@ import threading
 from typing import Any
 from urllib.parse import urlsplit
 
-from flask import Flask, abort, jsonify, render_template, request, send_file, url_for
+from flask import (
+    Flask,
+    abort,
+    jsonify,
+    render_template,
+    request,
+    send_file,
+    send_from_directory,
+    url_for,
+)
 
 import best_of
 from bibliotheque import (
@@ -38,6 +47,7 @@ from bibliotheque import (
     lire_sous_titres,
     noms_series,
 )
+import ecran_best_of
 import envoi_youtube
 import export
 import file_attente
@@ -152,6 +162,11 @@ def create_app(
     analyses_musique = musique.Analyses(
         Path(choix_csv).resolve().parent / "parametres" / "musique.json"
     )
+    ressources_best_of = ecran_best_of.Ressources(
+        logo=parametres.logo,
+        images=parametres.dossier / "best_of" / "images",
+        musiques=parametres.musiques,
+    )
     creations = montage_best_of.Creations(Path(choix_csv).resolve().parent / "best_of")
     # Une seule demande à l'IA à la fois : elle occupe la carte graphique.
     verrou_titres = threading.Lock()
@@ -236,9 +251,7 @@ def create_app(
             duree_max=best_of.DUREE_MAX,
             duree_min=best_of.DUREE_MIN,
             titre_max=best_of.TITRE_MAX,
-            texte_max=montage_best_of.TEXTE_MAX,
-            ecran_min=montage_best_of.DUREE_ECRAN_MIN,
-            ecran_max=montage_best_of.DUREE_ECRAN_MAX,
+            texte_max=ecran_best_of.TEXTE_MAX,
         )
 
     @app.get("/stockage")
@@ -834,6 +847,11 @@ def create_app(
             abort(404)
         return connue
 
+    def reglages_best_of(fiche: dict[str, Any]) -> dict[str, Any]:
+        return montage_best_of.lire_reglages(
+            fiche, parametres.lire(), best_ofs.lire_modeles()
+        )
+
     def video_best_of(fiche: dict[str, Any]) -> Path | None:
         video = fiche.get("video")
         if not isinstance(video, dict) or not isinstance(video.get("fichier"), str):
@@ -843,7 +861,7 @@ def create_app(
 
     def etat_montage(ident: str, fiche: dict[str, Any]) -> dict[str, Any]:
         """Réglages, vidéo créée et envoi YouTube d'un best of."""
-        reglages = montage_best_of.lire_reglages(fiche, parametres.lire())
+        reglages = reglages_best_of(fiche)
         fichier = video_best_of(fiche)
         actuelle = fichier is not None and fiche["video"].get(
             "signature"
@@ -1007,7 +1025,7 @@ def create_app(
     @app.put("/api/best-of/<ident>/montage")
     def api_best_of_montage(ident: str):
         """Garde l'intro, l'outro et les textes YouTube."""
-        anciens = montage_best_of.lire_reglages(fiche_best_of(ident), parametres.lire())
+        anciens = reglages_best_of(fiche_best_of(ident))
         try:
             best_ofs.noter(
                 ident,
@@ -1020,25 +1038,55 @@ def create_app(
             return jsonify({"erreur": f"Réglages non enregistrés : {exc}"}), 500
         return jsonify(etat_best_of(ident))
 
-    @app.get("/api/best-of/<ident>/ecran/<nom>")
-    def api_best_of_ecran(ident: str, nom: str):
-        """Image de l'intro ou de l'outro, comme dans la vidéo."""
-        if nom not in ("intro", "outro"):
+    @app.get("/api/best-of/<ident>/ecran/<nom>/<fond>")
+    def api_best_of_ecran(ident: str, nom: str, fond: str):
+        """Fond de l'intro ou de l'outro : image de la VOD ou vidéo choisie."""
+        if nom not in ecran_best_of.NOMS or fond not in ("image", "video"):
             abort(404)
         fiche = fiche_best_of(ident)
-        reglages = montage_best_of.lire_reglages(fiche, parametres.lire())
-        if reglages[nom]["type"] == "aucun":
-            abort(404)
+        if fond == "video":
+            chemin = Path(reglages_best_of(fiche)[nom]["fond"]["chemin"])
+            if not chemin.is_file():
+                abort(404)
+            return send_file(chemin.resolve(), conditional=True)
         try:
-            image = montage_best_of.apercu(fiche, reglages, nom, parametres.logo)
-        except (MediaError, montage_best_of.MontageErreur, OSError) as exc:
+            image = montage_best_of.image_fond(fiche, nom)
+        except (MediaError, OSError) as exc:
             return jsonify({"erreur": f"Aperçu impossible : {exc}"}), 409
-        return send_file(io.BytesIO(image), mimetype="image/jpeg", max_age=0)
+        return send_file(io.BytesIO(image), mimetype="image/jpeg", max_age=3600)
+
+    @app.post("/api/best-of/<ident>/ecran/<nom>/modele")
+    def api_best_of_modele(ident: str, nom: str):
+        """Garde cet écran pour les prochains best of."""
+        if nom not in ecran_best_of.NOMS:
+            abort(404)
+        ecran = reglages_best_of(fiche_best_of(ident))[nom]
+        try:
+            best_ofs.garder_modele(nom, ecran)
+        except OSError:
+            return jsonify({"erreur": "Modèle non enregistré."}), 500
+        return jsonify({"ok": True})
+
+    @app.post("/api/best-of-images")
+    def api_best_of_images():
+        if (request.content_length or 0) > TAILLE_LOGO_MAX:
+            return jsonify({"erreur": "image trop lourde (10 Mo au plus)"}), 400
+        try:
+            nom = ecran_best_of.ajouter_image(request.get_data(), ressources_best_of.images)
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": f"Image non enregistrée : {exc}"}), 500
+        return jsonify({"image": nom})
+
+    @app.get("/media-best-of-image/<nom>")
+    def media_best_of_image(nom: str):
+        return send_from_directory(ressources_best_of.images, nom, max_age=3600)
 
     @app.post("/api/best-of/<ident>/creer")
     def api_best_of_creer(ident: str):
         fiche = fiche_best_of(ident)
-        reglages = montage_best_of.lire_reglages(fiche, parametres.lire())
+        reglages = reglages_best_of(fiche)
         signature = montage_best_of.signature(fiche, reglages, parametres.logo)
         try:
             if not Path(fiche["chemin"]).is_file():
@@ -1048,8 +1096,8 @@ def create_app(
             creations.lancer(
                 ident,
                 Path(fiche["chemin"]),
-                montage_best_of.morceaux(fiche, reglages, parametres.logo),
-                parametres.logo,
+                montage_best_of.morceaux(fiche, reglages, ressources_best_of),
+                ressources_best_of,
                 lambda fichier: best_ofs.noter(
                     ident, "video", {"fichier": fichier, "signature": signature}
                 ),

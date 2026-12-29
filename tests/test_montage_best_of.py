@@ -12,6 +12,7 @@ import time
 import pytest
 
 import best_of
+import ecran_best_of as ecrans
 import envoi_youtube
 import interface
 import media
@@ -19,7 +20,8 @@ import montage_best_of as montage
 import test_envoi_youtube
 from test_envoi_youtube import faux  # noqa: F401 (faux YouTube local)
 
-AUCUN = {"type": "aucun", "texte": "", "duree": 2.0, "chemin": "", "duree_video": 0.0}
+AUCUN = ecrans.defaut("", 2.0, False)
+AVEC = ecrans.defaut("Salut", 2.0, True)
 TEXTES = {"titre": "Mon best of", "description": "Le live", "chapitres": True}
 REGLAGES = {"intro": AUCUN, "outro": AUCUN, "youtube": TEXTES}
 
@@ -30,10 +32,23 @@ def passage(debut: float, fin: float, titre: str = "") -> dict:
     return {"id": f"p{debut:g}", "debut": debut, "fin": fin, "garde": False, "titre": titre}
 
 
+def avec_element(**autres) -> dict:
+    """Écran d'un seul élément."""
+    return {**AVEC, "elements": [{**AVEC["elements"][-1], **autres}]}
+
+
+def avec_fond(**autres) -> dict:
+    return {**AVEC, "fond": {**AVEC["fond"], **autres}}
+
+
+def ressources(dossier: Path) -> ecrans.Ressources:
+    return ecrans.Ressources(dossier / "logo.png", dossier / "images", dossier / "musiques")
+
+
 def test_chapitres_a_partir_de_zero_avec_l_intro() -> None:
     passages = [passage(0, 30), passage(50, 80, "Le pont"), passage(90, 95, "Trop court"),
                 passage(100, 130, "Caché"), passage(200, 260, "La fin")]  # fmt: skip
-    reglages = {**REGLAGES, "intro": {**AUCUN, "type": "ecran", "duree": 3.0}}
+    reglages = {**REGLAGES, "intro": {**AVEC, "duree": 3.0}}
     # « Caché » commence 5 s après « Trop court » : YouTube refuserait la liste.
     assert montage.chapitres(passages, reglages) == (
         "0:00 Début\n0:33 Le pont\n1:03 Trop court\n1:38 La fin"
@@ -51,7 +66,7 @@ def test_la_video_est_a_refaire_apres_un_changement_visible(tmp_path: Path) -> N
     logo = tmp_path / "logo.png"
     fiche = {"passages": [passage(0, 30), passage(50, 80)]}
     depart = montage.signature(fiche, REGLAGES, logo)
-    ecran = {**REGLAGES, "outro": {**AUCUN, "type": "ecran", "texte": "Salut"}}
+    ecran = {**REGLAGES, "outro": AVEC}
     avec_outro = montage.signature(fiche, ecran, logo)
     assert avec_outro != depart
     logo.write_bytes(b"logo")
@@ -68,12 +83,22 @@ def test_la_video_est_a_refaire_apres_un_changement_visible(tmp_path: Path) -> N
     [
         None,
         {"intro": None},
-        {"intro": {**AUCUN, "type": "autre"}},
-        {"intro": {**AUCUN, "texte": "x" * 61}},
-        {"intro": {**AUCUN, "duree": 0}},
-        {"intro": {**AUCUN, "duree": 11}},
-        {"outro": {**AUCUN, "type": "video"}},
-        {"outro": {**AUCUN, "type": "video", "chemin": "absente.mp4"}},
+        {"intro": {**AVEC, "actif": 1}},
+        {"intro": {**AVEC, "duree": 0}},
+        {"intro": {**AVEC, "duree": 16}},
+        {"intro": {**AVEC, "elements": AVEC["elements"] * 7}},
+        {"intro": {**AVEC, "musique": "../secret.mp3"}},
+        {"intro": avec_element(type="autre")},
+        {"intro": avec_element(texte="x" * 201)},
+        {"intro": avec_element(x=1.2)},
+        {"intro": avec_element(taille=float("nan"))},
+        {"intro": avec_element(couleur="red")},
+        {"intro": avec_element(animation="autre")},
+        {"intro": avec_element(type="image", image="../../logo.png")},
+        {"outro": avec_fond(type="autre")},
+        {"outro": avec_fond(type="image")},
+        {"outro": avec_fond(type="video")},
+        {"outro": avec_fond(type="video", chemin="absente.mp4")},
         {"youtube": {**TEXTES, "titre": "a < b"}},
         {"youtube": {**TEXTES, "chapitres": 1}},
     ],
@@ -83,20 +108,39 @@ def test_reglages_faux_refuses(donnees) -> None:
         montage.valider_reglages(donnees, REGLAGES)
 
 
-def test_un_ecran_sans_logo_ni_texte_est_refuse(tmp_path: Path) -> None:
-    fiche = {"chemin": "vod.mp4", "passages": [passage(0, 30)]}
-    with pytest.raises(montage.MontageErreur, match="vide"):
-        montage.morceaux(
-            fiche, {**REGLAGES, "intro": {**AUCUN, "type": "ecran"}}, tmp_path / "logo.png"
-        )
-
-
 def test_reglages_abimes_remplaces_par_ceux_des_clips() -> None:
     clips = {"active": True, "texte": "En live", "duree": 2.0}
     for abime in ({"intro": 3}, [], {}):
-        reglages = montage.lire_reglages({"montage": abime}, clips)
-        assert reglages["intro"]["type"] == "aucun"
-        assert (reglages["outro"]["type"], reglages["outro"]["texte"]) == ("ecran", "En live")
+        reglages = montage.lire_reglages({"montage": abime}, clips, {"intro": "abîmé"})
+        assert not reglages["intro"]["actif"] and reglages["outro"]["actif"]
+        assert reglages["outro"]["elements"][-1]["texte"] == "En live"
+
+
+def test_reglages_d_avant_l_editeur_repris(tmp_path: Path) -> None:
+    ancien = {"type": "ecran", "texte": "Salut", "duree": 4.0, "chemin": "", "duree_video": 0.0}
+    film = {**ancien, "type": "video", "chemin": "a.mp4", "duree_video": 8.0}
+    fiche = {"montage": {"intro": ancien, "outro": film, "youtube": TEXTES}}
+    lus = montage.lire_reglages(fiche, {}, {})
+    assert lus["intro"]["duree"] == 4 and lus["intro"]["elements"][-1]["texte"] == "Salut"
+    assert lus["outro"]["fond"]["type"] == "video" and lus["outro"]["duree"] == 8
+    assert lus["outro"]["elements"] == []
+
+
+def test_un_ecran_raccourci_raccourcit_ses_elements() -> None:
+    ecran = {**avec_element(debut=1.95, fin=2.0), "duree": 1.0}
+    element = ecrans.valider(ecran, AVEC)["elements"][0]
+    assert (element["debut"], element["fin"]) == (0.8, 1.0)
+
+
+def test_image_ou_musique_disparue_annoncee(tmp_path: Path) -> None:
+    fiche = {"chemin": "vod.mp4", "passages": [passage(0, 30)]}
+    for ecran, message in (
+        (avec_element(type="image", image="0" * 16 + ".png"), "image"),
+        ({**AVEC, "musique": "a.mp3"}, "a.mp3"),
+        (avec_fond(type="video", chemin=str(tmp_path / "a.mp4")), "vidéo"),
+    ):
+        with pytest.raises(montage.MontageErreur, match=message):
+            montage.morceaux(fiche, {**REGLAGES, "intro": ecran}, ressources(tmp_path))
 
 
 def _ffmpeg(*options: str) -> None:
@@ -142,12 +186,12 @@ def test_image_et_son_restent_ensemble_apres_chaque_coupe(vod: Path, tmp_path: P
         "chemin": str(vod),
         "passages": [passage(6.4, 8.517), passage(1.3, 3.45), passage(9.61, 11.9)],
     }
-    reglages = {**REGLAGES, "intro": {**AUCUN, "type": "ecran", "texte": "Mon {live}"}}
-    logo, sortie = tmp_path / "logo.png", tmp_path / "best_of" / "v.mp4"
+    reglages = {**REGLAGES, "intro": avec_element(texte="Mon {live}")}
+    sortie, fichiers = tmp_path / "best_of" / "v.mp4", ressources(tmp_path)
     parts: list[float] = []
-    liste = montage.morceaux(fiche, reglages, logo)
+    liste = montage.morceaux(fiche, reglages, fichiers)
     montage.creer(
-        vod, liste, sortie, logo, parts.append, threading.Event(), encodeur="libx264"
+        vod, liste, sortie, fichiers, parts.append, threading.Event(), encodeur="libx264"
     )
     infos = media.probe_media(sortie)
     assert infos.duration == pytest.approx(sum(m.duree for m in liste), abs=0.1)
@@ -158,6 +202,74 @@ def test_image_et_son_restent_ensemble_apres_chaque_coupe(vod: Path, tmp_path: P
     assert [f.name for f in sortie.parent.iterdir()] == ["v.mp4"]
 
 
+def _creer_ecran(ecran: dict, vod: Path, dossier: Path) -> Path:
+    fiche = {"chemin": str(vod), "passages": [passage(0.2, 0.9)]}
+    liste = montage.morceaux(fiche, {**REGLAGES, "intro": ecran}, ressources(dossier))
+    sortie = dossier / "sortie" / "v.mp4"
+    montage.creer(vod, liste[:1], sortie, ressources(dossier), lambda _: None,
+                  threading.Event(), encodeur="libx264")  # fmt: skip
+    return sortie
+
+
+def _pixels(video: Path, instant: float, *points: tuple[int, int]) -> list[tuple[int, ...]]:
+    """Couleurs aux points donnés, sur l'image 1920 x 1080."""
+    commande = ["ffmpeg", "-v", "error", "-ss", str(instant), "-i", str(video)]
+    commande += ["-frames:v", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"]
+    image = subprocess.run(commande, check=True, capture_output=True).stdout
+    return [tuple(image[(y * 1920 + x) * 3 :][:3]) for x, y in points]
+
+
+def _proche(couleur: tuple[int, ...], voulue: tuple[int, ...]) -> bool:
+    return all(abs(a - b) <= 25 for a, b in zip(couleur, voulue))
+
+
+@avec_ffmpeg
+def test_elements_poses_au_bon_endroit_et_au_bon_moment(vod: Path, tmp_path: Path) -> None:
+    _ffmpeg("-f", "lavfi", "-i", "color=red:s=100x100", "-frames:v", "1",
+            str(tmp_path / "brute.png"))  # fmt: skip
+    image = ecrans.ajouter_image((tmp_path / "brute.png").read_bytes(), tmp_path / "images")
+    base = {**AVEC["elements"][-1], "type": "image", "image": image, "taille": 200}
+    bande = {**base, "type": "texte", "texte": "MMM", "style": "bande", "couleur2": "#00ff00"}
+    ecran = {
+        **avec_fond(type="couleur", couleur="#0000ff"),
+        "elements": [
+            {**base, "x": 0.25, "y": 0.25, "animation": "glisse"},
+            {**base, "x": 0.75, "y": 0.25, "animation": "zoom", "debut": 1.0},
+            {**bande, "x": 0.5, "y": 0.75, "taille": 100, "animation": "monte", "fin": 1.2},
+        ],
+    }
+    video = _creer_ecran(ecran, vod, tmp_path)
+    # Coin de la première image, centre de la deuxième, bord de la bande.
+    points = [(570, 360), (1440, 270), (960, 742)]
+    rouge, vert, bleu = (255, 0, 0), (0, 255, 0), (0, 0, 255)
+    pendant, apres = _pixels(video, 0.8, *points), _pixels(video, 1.5, *points)
+    assert all(map(_proche, pendant, (rouge, bleu, vert))), pendant
+    assert all(map(_proche, apres, (rouge, rouge, bleu))), apres
+    # L'image glisse depuis la gauche.
+    assert _proche(_pixels(video, 0.05, (570, 270))[0], bleu)
+
+
+@avec_ffmpeg
+def test_video_de_fond_musique_et_fondu_au_noir(vod: Path, tmp_path: Path) -> None:
+    np = pytest.importorskip("numpy")
+    (tmp_path / "musiques").mkdir()
+    _ffmpeg("-f", "lavfi", "-i", "sine=440:d=0.5", str(tmp_path / "musiques" / "a.wav"))
+    muette = tmp_path / "muette.mp4"
+    _ffmpeg("-f", "lavfi", "-i", "color=white:s=320x180:r=25:d=3", "-c:v", "libx264", str(muette))
+    ecran = {
+        **avec_fond(type="video", chemin=str(muette), flou=False, sombre=0.0, duree_video=3.0),
+        "elements": [], "musique": "a.wav", "volume": 1.0, "fondu_noir": True,
+    }  # fmt: skip
+    video = _creer_ecran(ecran, vod, tmp_path)
+    assert _proche(_pixels(video, 0, (960, 540))[0], (0, 0, 0))
+    assert _proche(_pixels(video, 1, (960, 540))[0], (255, 255, 255))
+    son = subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", "1", "-t", "0.2", "-i", str(video),
+         "-ac", "1", "-f", "s16le", "-"], check=True, capture_output=True,
+    ).stdout  # fmt: skip
+    assert np.abs(np.frombuffer(son, np.int16)).max() > 1000  # la musique recommence
+
+
 @avec_ffmpeg
 def test_annuler_ne_laisse_rien(vod: Path, tmp_path: Path) -> None:
     arret = threading.Event()
@@ -165,7 +277,7 @@ def test_annuler_ne_laisse_rien(vod: Path, tmp_path: Path) -> None:
     sortie = tmp_path / "best_of" / "v.mp4"
     with pytest.raises(montage.CreationAnnulee):
         montage.creer(
-            vod, [montage.Morceau(vod, 0, 10)], sortie, tmp_path / "logo.png",
+            vod, [montage.Morceau(vod, 0, 10)], sortie, ressources(tmp_path),
             lambda _: None, arret, encodeur="libx264",
         )  # fmt: skip
     assert list(sortie.parent.iterdir()) == []
@@ -195,6 +307,7 @@ def client(tmp_path: Path, vod: Path, faux, monkeypatch):  # noqa: F811
     app = interface.create_app(tmp_path / "clips", tmp_path / "choix.csv", dossier)
     client = app.test_client()
     client.url = f"/api/best-of/{ident}"
+    client.dossier = tmp_path
     return client
 
 
@@ -209,17 +322,16 @@ def _attendre(client, partie: str) -> dict:
 @avec_ffmpeg
 def test_de_l_intro_a_l_envoi_prive(client, faux, tmp_path, monkeypatch) -> None:  # noqa: F811
     etat = client.get(client.url).get_json()
-    assert etat["video"] is None and etat["montage"]["intro"]["type"] == "aucun"
+    assert etat["video"] is None and not etat["montage"]["intro"]["actif"]
     assert client.post(f"{client.url}/youtube", json={}).status_code == 409
 
-    ecran = {**AUCUN, "type": "ecran", "texte": "Salut"}
     etat = client.put(
-        f"{client.url}/montage", json={"outro": ecran, "youtube": TEXTES}
+        f"{client.url}/montage", json={"outro": AVEC, "youtube": TEXTES}
     ).get_json()
     assert etat["duree_outro"] == 2
-    image = client.get(f"{client.url}/ecran/outro")
+    image = client.get(f"{client.url}/ecran/outro/image")
     assert image.mimetype == "image/jpeg" and image.data.startswith(b"\xff\xd8")
-    assert client.get(f"{client.url}/ecran/intro").status_code == 404
+    assert client.get(f"{client.url}/ecran/intro/video").status_code == 404
 
     assert client.post(f"{client.url}/creer").status_code == 200
     etat = _attendre(client, "creation")
@@ -263,3 +375,28 @@ def test_nom_de_passage_garde_ou_refuse(client) -> None:
     for faux_titre in ("a < b", "x" * 81, 3):
         passages[0]["titre"] = faux_titre
         assert client.put(client.url, json={"passages": passages}).status_code == 409
+
+
+@avec_ffmpeg
+def test_modele_repris_par_les_prochains_best_of(client) -> None:
+    client.put(f"{client.url}/montage", json={"intro": avec_element(texte="Ma chaîne")})
+    assert client.post(f"{client.url}/ecran/intro/modele").status_code == 200
+    assert client.post(f"{client.url}/ecran/autre/modele").status_code == 404
+    fichier = client.dossier / "parametres" / "best_of_modeles.json"
+    modeles = json.loads(fichier.read_text(encoding="utf-8"))
+    clips = {"active": False, "texte": "", "duree": 2.0}
+    lus = montage.lire_reglages({}, clips, modeles)
+    assert lus["intro"]["actif"] and lus["intro"]["elements"][0]["texte"] == "Ma chaîne"
+
+
+@avec_ffmpeg
+def test_image_ajoutee_puis_affichee(client, tmp_path: Path) -> None:
+    image = tmp_path / "image.jpg"
+    _ffmpeg("-f", "lavfi", "-i", "color=red:s=4000x100", "-frames:v", "1", str(image))
+    nom = client.post("/api/best-of-images", data=image.read_bytes()).get_json()["image"]
+    recue = client.get(f"/media-best-of-image/{nom}")
+    assert recue.mimetype == "image/png" and recue.data.startswith(b"\x89PNG")
+    assert client.post("/api/best-of-images", data=b"faux").status_code == 400
+    assert client.get("/media-best-of-image/..%2F..%2Fchoix.csv").status_code == 404
+    # Le dossier des images n'est pas pris pour un best of.
+    assert client.get("/best-of").status_code == 200
