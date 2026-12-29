@@ -95,6 +95,8 @@ trompe parfois : relis toujours avant d'envoyer.
 ### 5. File d'attente : un short par jour
 
 1. Choisis les jours et l'heure de sortie : tous les jours à 18:00 au départ.
+   **Un seul short par jour, même avec les vidéos programmées ailleurs** est coché : un
+   jour où une vidéo de ta chaîne est déjà sortie ou programmée est sauté.
 2. Glisse les clips, ou utilise les flèches, pour choisir l'ordre.
 3. Clique sur **Tout programmer**, relis les titres et les dates, puis confirme.
 

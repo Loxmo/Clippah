@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import threading
 import time
+import urllib.parse
 
 import pytest
 
@@ -58,6 +59,7 @@ class FausseConnexion:
         self.expiree = False
         self.sur_youtube: dict[str, dict] = {}
         self.erreur: Exception | None = None
+        self.lectures = 0
 
     def etat(self) -> dict:
         return {"connecte": self.connecte, "chaine": self.chaine if self.connecte else None}
@@ -74,6 +76,12 @@ class FausseConnexion:
         if self.erreur:
             raise self.erreur
         return self.sur_youtube
+
+    def toutes_les_videos(self) -> dict:
+        self.lectures += 1
+        if self.erreur:
+            raise self.erreur
+        return dict(self.sur_youtube)
 
     def videos(self, idents: list[str]) -> dict:
         if self.erreur:
@@ -598,7 +606,169 @@ def test_fichier_en_partie_abime_ne_fait_rien_partir(banc: Banc) -> None:
     assert banc.resume("attente") == [("Titre 1", "attente")]
 
 
+# Jours pris par les autres vidéos de la chaîne
+
+
+def _publique(titre: str, publiee: str) -> dict:
+    return video_youtube(titre, None, visibilite="public", publiee=publiee)
+
+
+def test_video_deja_sortie_aujourd_hui_prend_le_jour(banc: Banc) -> None:
+    """Sortie à 13 h 40 hors de la file : le créneau de 18 h n'est plus libre."""
+    banc.maintenant = datetime(2026, 12, 29, 13, 0, tzinfo=UTC)
+    banc.connexion.sur_youtube = {"autre": _publique("Sortie ailleurs", "2026-12-29T12:40:00Z")}
+    banc.file.relire()
+    banc.confirmer(1)
+    banc.vider()
+    assert banc.sorties() == ["2026-12-30T17:00:00Z"]
+    (pris, _) = banc.etat()["jours_pris"]
+    assert (pris["titre"], pris["file"]) == ("Sortie ailleurs", False)
+
+
+def test_jours_programmes_ailleurs_sautes(banc: Banc) -> None:
+    banc.connexion.sur_youtube = {
+        "a": video_youtube("Mercredi", "2026-12-30T08:00:00Z"),
+        # 23 h 30 UTC le 30 : déjà le 31 à Paris.
+        "b": video_youtube("Jeudi", "2026-12-30T23:30:00Z"),
+        "vieille": _publique("Hier", "2026-12-28T12:00:00Z"),
+        "brouillon": video_youtube("Privée sans date", None),
+        "refusee": video_youtube("Refusée", "2027-01-01T17:00:00Z", traitement="rejected"),
+    }
+    for clip in banc.clips:
+        banc.file.ajouter(clip)
+    banc.file.relire()
+    etat = banc.etat()
+    assert [e["date"] for e in etat["attente"]] == [
+        "2026-12-29T17:00:00Z", "2027-01-01T17:00:00Z", "2027-01-02T17:00:00Z",
+    ]  # fmt: skip
+    assert [s["titre"] for s in etat["jours_pris"]] == ["Mercredi", "Jeudi"]
+
+
+def test_videos_de_la_file_comptees_une_seule_fois(banc: Banc) -> None:
+    banc.confirmer(1)
+    banc.vider()
+    banc.file.relire()
+    etat = banc.etat()
+    assert [(s["titre"], s["file"]) for s in etat["jours_pris"]] == [("Titre 1", True)]
+    assert etat["partis"][0]["meme_jour"] == []
+
+
+def test_option_decochee_ne_lit_pas_la_chaine(banc: Banc) -> None:
+    banc.connexion.sur_youtube = {"a": video_youtube("Ailleurs", "2026-12-29T09:00:00Z")}
+    assert banc.etat()["tout_compter"] is True
+    banc.file.regler({**TOUS, "tout_compter": False})
+    banc.file = banc.ouvrir()
+    assert banc.etat()["tout_compter"] is False
+    banc.confirmer(1)
+    banc.vider()
+    assert banc.sorties() == ["2026-12-29T17:00:00Z"]
+    assert banc.connexion.lectures == 0
+
+
+def test_lecture_impossible_avant_la_confirmation(banc: Banc) -> None:
+    banc.file.ajouter(banc.clips[0])
+    assert banc.etat()["jours_connus"] is False
+    assert banc.file.par_clip()[banc.clips[0].cle]["date_sure"] is False
+    banc.connexion.erreur = youtube.PanneYouTube("YouTube est injoignable.")
+    with pytest.raises(youtube.PanneYouTube):
+        banc.file.relire()
+    assert "injoignable" in banc.etat()["erreur_lecture"]
+    with pytest.raises(FileRefus, match="Rien n'est programmé"):
+        banc.file.programmer(banc.etat()["jeton"])
+    assert banc.resume("attente") == [("Titre 1", "attente")]
+
+
+def test_jour_pris_entre_le_recapitulatif_et_le_clic(banc: Banc) -> None:
+    banc.file.ajouter(banc.clips[0])
+    banc.file.relire()
+    jeton = banc.etat()["jeton"]
+    banc.connexion.sur_youtube = {"a": video_youtube("Entre-temps", "2026-12-29T19:00:00Z")}
+    banc.maintenant += timedelta(minutes=2)
+    with pytest.raises(FileRefus, match="Relis"):
+        banc.file.programmer(jeton)
+    assert banc.etat()["attente"][0]["date"] == "2026-12-30T17:00:00Z"
+
+
+def test_lecture_impossible_apres_la_confirmation(banc: Banc) -> None:
+    banc.confirmer(1)
+    banc.maintenant += timedelta(minutes=2)
+    banc.connexion.erreur = youtube.YouTubeErreur("Réponse illisible.")
+    banc.vider()
+    assert banc.recus == [] and "jours déjà pris" in banc.etat()["pause"]["message"]
+    banc.connexion.erreur = None
+    banc.maintenant += timedelta(minutes=11)
+    banc.vider()
+    assert banc.sorties() == ["2026-12-29T17:00:00Z"]
+
+
+def test_jour_pris_apres_la_confirmation_demande_un_clic(banc: Banc) -> None:
+    banc.confirmer(1, 2)
+    banc.connexion.sur_youtube = {"a": video_youtube("Ajoutée", "2026-12-29T19:00:00Z")}
+    banc.maintenant += timedelta(minutes=2)
+    banc.vider()
+    # Le deuxième garde son jour ; le premier n'est pas déplacé en silence.
+    assert banc.sorties() == ["2026-12-30T17:00:00Z"]
+    (rendu,) = banc.etat()["attente"]
+    assert "29/12 est déjà pris par « Ajoutée »" in rendu["message"]
+    assert rendu["date"] == "2026-12-31T17:00:00Z"
+
+
+def test_deux_videos_programmees_le_meme_jour(banc: Banc) -> None:
+    banc.confirmer(1)
+    banc.vider()
+    banc.connexion.sur_youtube["a"] = video_youtube("Doublon", "2026-12-29T09:00:00Z")
+    banc.file.relire()
+    (parti,) = banc.etat()["partis"]
+    assert parti["meme_jour"] == ["Doublon"] and parti["etat"] == "programme"
+    assert parti["date"] == "2026-12-29T17:00:00Z" and parti["studio_url"]
+
+
+def test_autre_chaine_oublie_les_jours_lus(banc: Banc) -> None:
+    banc.file.relire()
+    assert banc.etat()["jours_connus"] is True
+    banc.connexion.chaine = "Autre chaîne"
+    assert banc.etat()["jours_connus"] is False
+
+
+def test_envoi_occupe_ne_relit_pas_sans_fin(banc: Banc) -> None:
+    banc.confirmer(1)
+    banc.pannes = [(envoi_youtube.EnvoiOccupe("occupé"), False)] * 5
+    for _ in range(5):
+        banc.file.avancer()
+    assert banc.connexion.lectures == 1
+
+
 # Lecture de YouTube
+
+
+def test_toute_la_chaine_est_lue_page_par_page(monkeypatch, tmp_path: Path) -> None:
+    (tmp_path / "jeton.json").write_text(
+        json.dumps({"acces": "a", "expire": time.time() + 3600, "renouvellement": "r"}),
+        encoding="utf-8",
+    )
+    pages = {None: (range(0, 50), "p2"), "p2": (range(50, 100), "p3"), "p3": ([100], None)}
+
+    def appeler(url: str, *, jeton=None, formulaire=None) -> dict:
+        adresse = urllib.parse.urlsplit(url)
+        requete = dict(urllib.parse.parse_qsl(adresse.query))
+        if adresse.path.endswith("channels"):
+            return {"items": [{"contentDetails": {"relatedPlaylists": {"uploads": "UU1"}}}]}
+        if adresse.path.endswith("playlistItems"):
+            numeros, suite = pages[requete.get("pageToken")]
+            page = {"items": [{"contentDetails": {"videoId": f"v{n}"}} for n in numeros]}
+            return page | ({"nextPageToken": suite} if suite else {})
+        return {"items": [
+            {"id": ident, "snippet": {"title": ident}, "status": {"privacyStatus": "private"}}
+            for ident in requete["id"].split(",")
+        ]}  # fmt: skip
+
+    monkeypatch.setattr(youtube, "_appeler", appeler)
+    connexion = youtube.Connexion(tmp_path)
+    assert list(connexion.toutes_les_videos()) == [f"v{n}" for n in range(101)]
+    # Une liste qui ne finit pas est une erreur, jamais une lecture incomplète.
+    pages["p3"] = ([100], "p3")
+    with pytest.raises(youtube.YouTubeErreur, match="en entier"):
+        connexion.toutes_les_videos()
 
 
 def test_lecture_de_la_chaine(monkeypatch, tmp_path: Path) -> None:
@@ -693,6 +863,7 @@ def test_de_l_export_a_youtube(client, banc: Banc) -> None:
     clips = client.get("/api/export").get_json()["clips"]
     assert [(c["file"] or {}).get("etat") for c in clips] == ["programme", "programme", None]
     assert client.post("/api/file/suivre").status_code == 200
+    assert client.post("/api/file/relire").get_json()["jours_connus"] is True
 
 
 def test_erreurs_des_adresses(client) -> None:

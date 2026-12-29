@@ -303,8 +303,13 @@ confirmés un par un, avec `privacyStatus: private` et `publishAt`. YouTube fait
 publication : le PC peut être éteint.
 
 - **Dates** : un short par jour choisi, à l'heure du PC, avec le bon décalage d'été ou
-  d'hiver pour chaque date. Un jour déjà pris par une vidéo de la file est sauté. Les
-  vidéos programmées à la main dans YouTube Studio, hors de la file, ne sont pas vues.
+  d'hiver pour chaque date. Un jour déjà pris par une vidéo de la file est sauté.
+- **Jours pris ailleurs** : avec l'option cochée (au départ), toute vidéo de la chaîne
+  sortie aujourd'hui ou programmée prend son jour, pas seulement les Shorts. Le clip va
+  au prochain jour coché libre (`creneaux`). Toute la chaîne est relue à l'ouverture de
+  la page, au clic sur **Tout programmer** et avant l'envoi si la lecture a plus d'une
+  minute, pour environ 2 unités de quota par 50 vidéos. Sans lecture réussie, rien n'est
+  confirmé ni envoyé. Un clip confirmé dont le jour est pris attend un nouveau clic.
 - **Créneau trop proche** : YouTube publie tout de suite si la date est passée. À moins
   de 30 minutes, le clip prend donc le créneau libre suivant et la suite se décale.
 - **Confirmation** : elle vaut pour le titre, la description, la vidéo et la chaîne

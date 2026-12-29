@@ -10,6 +10,7 @@
   const boutonConfirmer = element("btn-confirmer");
   const casesJours = [...document.querySelectorAll("#rythme-jours input")];
   const champHeure = element("rythme-heure");
+  const champChaine = element("rythme-chaine");
 
   const DELAI_ENVOI = 1500;
   const DELAI_REPOS = 20000;
@@ -30,6 +31,7 @@
   let minuteur = null;
   let glisse = null;
   let occupe = false;
+  let lecture = null;
 
   const formatDate = new Intl.DateTimeFormat("fr-FR", {
     weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
@@ -136,7 +138,8 @@
 
   function texteDate(clip) {
     if (clip.etat === "attente") {
-      return clip.date ? `Prévu ${dateLisible(clip.date)}` : clip.raison;
+      const reserve = etat.jours_connus ? "" : " (jour à vérifier)";
+      return clip.date ? `Prévu ${dateLisible(clip.date)}${reserve}` : clip.raison;
     }
     if (clip.etat === "publie") {
       return `Sorti ${dateLisible(clip.date)}`;
@@ -163,6 +166,14 @@
     }
     if (clip.message) {
       infos.append(creer("p", "file-note", clip.message));
+    }
+    if (clip.meme_jour?.length) {
+      infos.append(
+        creer(
+          "p", "file-note",
+          `Le même jour, il y a aussi « ${clip.meme_jour.join(" », « ")} ». Tu peux changer la date dans YouTube Studio.`
+        )
+      );
     }
     if (clip.etat === "envoi") {
       const barre = creer("div", "barre-progression");
@@ -212,6 +223,25 @@
     element(`section-${nom}`).hidden = clips.length === 0;
   }
 
+  function jourPris(sortie) {
+    const cree = document.createElement("li");
+    cree.append(
+      creer("span", "", dateLisible(sortie.date)),
+      creer("strong", "", sortie.titre)
+    );
+    return cree;
+  }
+
+  function afficherLecture() {
+    const inconnu = etat.connecte && !etat.jours_connus;
+    element("file-lecture").hidden = !inconnu;
+    element("btn-relire").hidden = lecture;
+    element("file-lecture-texte").textContent =
+      lecture || !etat.erreur_lecture
+        ? "Je regarde les jours déjà pris sur ta chaîne…"
+        : `Je ne sais pas quels jours sont déjà pris sur ta chaîne : ${etat.erreur_lecture} Rien ne partira avant une lecture réussie.`;
+  }
+
   const prets = () => etat.attente.filter((clip) => clip.date);
 
   function afficher(donnees) {
@@ -231,6 +261,17 @@
     if (document.activeElement !== champHeure) {
       champHeure.value = etat.rythme.heure;
     }
+    champChaine.checked = etat.tout_compter;
+    const ailleurs = etat.jours_pris.filter((sortie) => !sortie.file);
+    element("section-pris").hidden = ailleurs.length === 0;
+    element("liste-pris").replaceChildren(
+      ...ailleurs.map((sortie) => {
+        const cree = jourPris(sortie);
+        cree.append(lien("YouTube Studio", sortie.studio_url, true));
+        return cree;
+      })
+    );
+    afficherLecture();
     remplir("attente", etat.attente);
     remplir("partis", etat.partis);
     remplir("termines", etat.termines);
@@ -331,8 +372,15 @@
   function reglerRythme() {
     const jours = casesJours.filter((champ) => champ.checked).map((champ) => Number(champ.value));
     affiche = "";
-    agir("rythme", { jours, heure: champHeure.value });
+    return agir("rythme", {
+      jours, heure: champHeure.value, tout_compter: champChaine.checked,
+    });
   }
+  champChaine.addEventListener("change", async () => {
+    if ((await reglerRythme()) && !etat.jours_connus) {
+      relire();
+    }
+  });
   casesJours.forEach((champ) => champ.addEventListener("change", reglerRythme));
   champHeure.addEventListener("change", () => {
     if (champHeure.value) {
@@ -344,12 +392,14 @@
 
   boutonProgrammer.addEventListener("click", async () => {
     // Relu juste avant : les dates affichées sont celles qui seront confirmées.
-    try {
-      afficher(await demander());
-    } catch (erreur) {
-      afficherMessage(erreur.message, true);
+    boutonProgrammer.disabled = true;
+    afficherMessage("Je regarde les jours déjà pris sur ta chaîne…");
+    const lue = await relire();
+    boutonProgrammer.disabled = !etat.connecte || prets().length === 0;
+    if (!lue) {
       return;
     }
+    afficherMessage("");
     const clips = prets();
     if (clips.length === 0) {
       return;
@@ -364,6 +414,14 @@
         return cree;
       })
     );
+    const derniere = clips[clips.length - 1].date;
+    const sautes = etat.jours_pris.filter(
+      (sortie) =>
+        new Date(sortie.date) < new Date(derniere) &&
+        etat.rythme.jours.includes((new Date(sortie.date).getDay() + 6) % 7)
+    );
+    element("recapitulatif-pris").hidden = sautes.length === 0;
+    element("recapitulatif-jours").replaceChildren(...sautes.map(jourPris));
     element("recapitulatif-exclus").hidden = exclus === 0;
     element("recapitulatif-exclus").textContent =
       exclus > 1
@@ -384,6 +442,7 @@
   });
   element("btn-arreter").addEventListener("click", () => agir("arreter"));
   element("btn-reprendre").addEventListener("click", () => agir("reprendre"));
+  element("btn-relire").addEventListener("click", () => relire());
 
   /* Mise à jour */
 
@@ -398,6 +457,26 @@
     }, actif ? DELAI_ENVOI : DELAI_REPOS);
   }
 
+  // Lit toute la chaîne ; renvoie vrai si c'est fait. Deux demandes se partagent la lecture.
+  function relire() {
+    if (!lecture) {
+      lecture = demander("relire")
+        .then((donnees) => [donnees, true])
+        .catch(async (erreur) => {
+          afficherMessage(erreur.message, true);
+          return [await demander().catch(() => etat), false];
+        })
+        .then(([donnees, reussi]) => {
+          lecture = null;
+          afficher(donnees);
+          afficherLecture();
+          return reussi;
+        });
+      afficherLecture();
+    }
+    return lecture;
+  }
+
   async function suivre() {
     if (etat.connecte && !occupe && etat.partis.concat(etat.termines).some((clip) => clip.studio_url)) {
       await demander("suivre")
@@ -408,8 +487,11 @@
   }
 
   demander()
-    .then((donnees) => {
+    .then(async (donnees) => {
       afficher(donnees);
+      if (etat.connecte) {
+        await relire();
+      }
       suivre();
     })
     .catch((erreur) => {

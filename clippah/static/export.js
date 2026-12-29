@@ -1112,7 +1112,9 @@
         })
       : "";
     const texte = {
-      attente: date
+      attente: date && !file.date_sure
+        ? "Dans la file. Date à voir et à confirmer dans File d'attente."
+        : date
         ? `Dans la file, sortie prévue ${date}. À confirmer dans File d'attente.`
         : "Dans la file, mais pas prêt à partir : refais la vidéo ou écris un titre.",
       confirme: `Confirmé, va partir tout seul. Sortie ${date}.`,

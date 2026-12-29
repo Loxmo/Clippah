@@ -40,7 +40,16 @@
         {% endfor %}
       </div>
       <label class="rythme-heure" for="rythme-heure">à <input id="rythme-heure" type="time" required></label>
+      <label class="rythme-chaine">
+        <input id="rythme-chaine" type="checkbox">
+        <span>Un seul short par jour, même avec les vidéos programmées ailleurs</span>
+      </label>
     </section>
+
+    <div id="file-lecture" class="file-pause" role="status" hidden>
+      <p id="file-lecture-texte"></p>
+      <button id="btn-relire" class="bouton secondaire" type="button">Relire ma chaîne</button>
+    </div>
 
     <p id="file-message" class="message" role="status" aria-live="polite"></p>
 
@@ -63,6 +72,12 @@
       <ol id="liste-partis" class="liste-file"></ol>
     </section>
 
+    <section id="section-pris" aria-labelledby="titre-pris" hidden>
+      <h2 id="titre-pris" class="file-titre">Jours pris par d'autres vidéos</h2>
+      <p class="aide">Toutes les vidéos de ta chaîne comptent, pas seulement les Shorts.</p>
+      <ul id="liste-pris" class="liste-pris"></ul>
+    </section>
+
     <section id="section-termines" aria-labelledby="titre-termines" hidden>
       <h2 id="titre-termines" class="file-titre">Terminés</h2>
       <ol id="liste-termines" class="liste-file"></ol>
@@ -73,6 +88,10 @@
     <div class="dialogue-contenu">
       <h2 id="titre-dialogue"></h2>
       <ol id="recapitulatif" class="recapitulatif"></ol>
+      <div id="recapitulatif-pris" hidden>
+        <p class="aide">Jours sautés, car déjà pris :</p>
+        <ul id="recapitulatif-jours" class="liste-pris"></ul>
+      </div>
       <p id="recapitulatif-exclus" class="aide" hidden></p>
       <p class="dialogue-avertissement">
         Ces vidéos deviendront publiques toutes seules à ces dates<span id="recapitulatif-chaine"></span>.

@@ -47,6 +47,8 @@ MARGE = timedelta(minutes=30)
 DELAI_VERIFICATION = timedelta(minutes=10)
 DELAI_PANNE = timedelta(minutes=10)
 REPOS = 30.0
+# Une lecture de la chaîne plus vieille est refaite avant de confirmer ou d'envoyer.
+FRAICHEUR = timedelta(minutes=1)
 TERMINES_AFFICHES = 20
 
 CHANGE = "Tu as changé {} depuis ta confirmation. Relis, puis programme-le à nouveau."
@@ -164,6 +166,10 @@ class FileAttente:
         self._automatique = automatique
         self._verrou = threading.RLock()
         self._suivi = threading.Lock()
+        self._lecture = threading.Lock()
+        # Dernière lecture de toute la chaîne ; jamais enregistrée sur le disque.
+        self._releve: dict[str, Any] | None = None
+        self._erreur_releve: str | None = None
         self._reveil = threading.Event()
         self._fil: threading.Thread | None = None
         self._envoi_id: str | None = None
@@ -177,6 +183,7 @@ class FileAttente:
         self._elements: list[dict[str, Any]] = []
         self._pause: dict[str, Any] | None = None
         self._chaine: str | None = None
+        self._tout_compter = True
         try:
             donnees = json.loads(self._chemin.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -204,6 +211,7 @@ class FileAttente:
             self._pause = pause
         if isinstance(donnees.get("chaine"), str):
             self._chaine = donnees["chaine"]
+        self._tout_compter = donnees.get("tout_compter") is not False
         if abime:
             self._mettre_de_cote()
 
@@ -234,6 +242,7 @@ class FileAttente:
             json.dumps(
                 {
                     "rythme": self._rythme,
+                    "tout_compter": self._tout_compter,
                     "chaine": self._chaine,
                     "pause": self._pause,
                     "elements": self._elements,
@@ -273,6 +282,7 @@ class FileAttente:
                 resume[element["cle"]] = {
                     "etat": element["etat"],
                     "date": plan.get(element["id"]) if attend else element["date"],
+                    "date_sure": not attend or self._jours_connus(),
                     "actif": element["etat"] in ACTIFS,
                     "message": element.get("message"),
                 }
@@ -338,14 +348,26 @@ class FileAttente:
     def regler(self, donnees: Any) -> None:
         with self._verrou:
             self._rythme = verifier_rythme(donnees)
+            if isinstance(donnees.get("tout_compter"), bool):
+                self._tout_compter = donnees["tout_compter"]
             self._enregistrer()
 
     def programmer(self, jeton: Any) -> None:
         """Confirme les clips du récapitulatif ; ``jeton`` prouve qu'il est à jour."""
+        if self._connexion.etat()["connecte"] and self._tout_compter:
+            try:
+                self.relever(FRAICHEUR)
+            except youtube.YouTubeErreur as exc:
+                raise FileRefus(
+                    f"Je n'ai pas pu voir les jours déjà pris sur ta chaîne : {exc} "
+                    "Rien n'est programmé."
+                ) from None
         with self._verrou:
             etat = self._connexion.etat()
             if not etat["connecte"]:
                 raise FileRefus("Connecte d'abord ta chaîne YouTube dans Paramètres.")
+            if not self._jours_connus():
+                raise FileRefus("Ta chaîne doit être relue. Recommence.")
             clips = self._clips()
             plan = self._plan(clips)
             if not plan:
@@ -412,13 +434,136 @@ class FileAttente:
         dates = (lire_date(e.get("date")) for e in self._elements if e["etat"] in etats)
         return [instant for instant in dates if instant is not None]
 
+    def _jour(self, instant: datetime) -> date:
+        return instant.astimezone(self._fuseau).date()
+
+    # Jours pris par les autres vidéos de la chaîne
+
+    def _releve_actuel(self) -> dict[str, Any] | None:
+        """Dernière lecture, si elle vient bien de la chaîne connectée."""
+        releve = self._releve
+        if releve and releve["chaine"] == self._connexion.etat()["chaine"]:
+            return releve
+        return None
+
+    def _jours_connus(self) -> bool:
+        return not self._tout_compter or self._releve_actuel() is not None
+
+    def _ailleurs(self) -> list[dict[str, Any]]:
+        """Sorties de la chaîne, dès aujourd'hui, que la file ne compte pas déjà."""
+        releve = self._releve_actuel() if self._tout_compter else None
+        if releve is None:
+            return []
+        connues = {e.get("video") for e in self._de(PROGRAMME, PUBLIE)}
+        aujourdhui = self._jour(self._maintenant())
+        return [
+            sortie
+            for sortie in releve["sorties"]
+            if sortie["video"] not in connues and self._jour(sortie["date"]) >= aujourdhui
+        ]
+
+    def relever(self, age_max: timedelta = timedelta(0)) -> None:
+        """Lit toutes les sorties de la chaîne ; ne change rien sur YouTube.
+
+        Une lecture plus récente que ``age_max`` suffit.
+        """
+        with self._lecture:
+            etat = self._connexion.etat()
+            if not etat["connecte"] or not self._tout_compter:
+                return
+            actuel = self._releve_actuel()
+            if actuel and timedelta(0) <= self._maintenant() - actuel["lu"] < age_max:
+                return
+            try:
+                videos = self._connexion.toutes_les_videos()
+            except youtube.YouTubeErreur as exc:
+                # Une vieille lecture ferait croire que des jours sont encore libres.
+                self._releve, self._erreur_releve = None, str(exc)
+                raise
+            sorties = []
+            for ident, video in videos.items():
+                publique = video["visibilite"] == "public"
+                quand = lire_date(video["publiee"] if publique else video["sortie"])
+                if quand is not None and video["traitement"] not in ("rejected", "failed"):
+                    sorties.append({"video": ident, "titre": video["titre"], "date": quand})
+            with self._verrou:
+                self._releve = {
+                    # Le nom peut n'arriver qu'avec cette première lecture.
+                    "chaine": self._connexion.etat()["chaine"],
+                    "lu": self._maintenant(),
+                    "sorties": sorted(sorties, key=lambda s: s["date"]),
+                }
+                self._erreur_releve = None
+                for element in self._de(*SUIVIS):
+                    # Une vidéo tout juste envoyée peut manquer : ``suivre`` tranchera.
+                    if element["video"] in videos:
+                        self._appliquer_suivi(element, videos[element["video"]])
+                self._rendre_les_jours_pris()
+                if self._elements:
+                    self._enregistrer()
+
+    def relire(self) -> None:
+        """Lecture demandée par la page."""
+        try:
+            self.relever()
+        except youtube.ConnexionExpiree:
+            # Oublie un jeton mort : les pages proposent alors de se reconnecter.
+            self._connexion.verifier()
+            raise
+
+    def _rendre_les_jours_pris(self) -> None:
+        """Un clip confirmé dont le jour est pris attend un nouveau clic."""
+        occupants: dict[date, str] = {}
+        for sortie in self._ailleurs():
+            occupants.setdefault(self._jour(sortie["date"]), sortie["titre"])
+        for element in self._de(INCERTAIN, PROGRAMME, PUBLIE):
+            occupants.setdefault(self._jour(lire_date(element["date"])), element["titre"])
+        for element in self._de(CONFIRME):
+            jour = self._jour(lire_date(element["date"]))
+            # Un envoi commencé, ou coupé, va d'abord à son terme.
+            if jour in occupants and not element.get("tentative"):
+                element.update(
+                    etat=ATTENTE,
+                    message=f"Le {jour:%d/%m} est déjà pris par « {occupants[jour]} ». "
+                    "Relis la nouvelle date, puis programme-le à nouveau.",
+                )
+
+    def _jours_pris(self) -> list[dict[str, Any]]:
+        """Toutes les sorties dès aujourd'hui ; ``file`` : elle vient de la file."""
+        aujourdhui = self._jour(self._maintenant())
+        pris = [
+            {
+                "date": iso(sortie["date"]),
+                "titre": sortie["titre"],
+                "file": False,
+                "studio_url": envoi_youtube.URL_STUDIO.format(sortie["video"]),
+            }
+            for sortie in self._ailleurs()
+        ] + [
+            {"date": e["date"], "titre": e["titre"], "file": True, "studio_url": None}
+            for e in self._de(CONFIRME, INCERTAIN, PROGRAMME, PUBLIE)
+            if self._jour(lire_date(e["date"])) >= aujourdhui
+        ]
+        return sorted(pris, key=lambda sortie: sortie["date"])
+
+    def _meme_jour(self, element: dict[str, Any]) -> list[str]:
+        """Titres des autres vidéos qui sortent le même jour qu'une programmée."""
+        jour = self._jour(lire_date(element["date"]))
+        autres = [s["titre"] for s in self._ailleurs() if self._jour(s["date"]) == jour]
+        return autres + [
+            e["titre"]
+            for e in self._de(PROGRAMME, PUBLIE)
+            if e is not element and self._jour(lire_date(e["date"])) == jour
+        ]
+
     def _plan(self, clips: dict[str, ClipEntry]) -> dict[str, str]:
         """Date de sortie prévue de chaque clip prêt, par identifiant."""
         prets = [e for e in self._de(ATTENTE) if self._raison(e, clips) is None]
         libres = creneaux(
             self._rythme,
             self._maintenant() + MARGE,
-            self._pris(CONFIRME, INCERTAIN, PROGRAMME, PUBLIE),
+            self._pris(CONFIRME, INCERTAIN, PROGRAMME, PUBLIE)
+            + [sortie["date"] for sortie in self._ailleurs()],
             self._fuseau,
         )
         return {e["id"]: iso(instant) for e, instant in zip(prets, libres)}
@@ -465,6 +610,9 @@ class FileAttente:
                     else element["date"],
                     "raison": raison,
                     "message": element.get("message"),
+                    "meme_jour": self._meme_jour(element)
+                    if element["etat"] == PROGRAMME
+                    else [],
                     "studio_url": envoi_youtube.URL_STUDIO.format(video) if video else None,
                     **({} if clip is None else decrire(clip)),
                 }
@@ -474,6 +622,10 @@ class FileAttente:
             a_envoyer = len(self._de(CONFIRME, INCERTAIN))
             return {
                 "rythme": self._rythme,
+                "tout_compter": self._tout_compter,
+                "jours_connus": self._jours_connus(),
+                "erreur_lecture": self._erreur_releve if self._tout_compter else None,
+                "jours_pris": self._jours_pris(),
                 "partis": [public(e) for e in partis],
                 "attente": [public(e) for e in self._de(ATTENTE)],
                 "termines": [
@@ -640,9 +792,10 @@ class FileAttente:
         self._enregistrer()
 
     def _decaler(self) -> None:
-        """Un créneau trop proche ou déjà pris passe au suivant, et la suite avec."""
+        """Un créneau trop proche passe au suivant libre, et la suite avec."""
         limite = self._maintenant() + MARGE
         pris = self._pris(INCERTAIN, PROGRAMME, PUBLIE)
+        pris += [sortie["date"] for sortie in self._ailleurs()]
         for element in self._de(CONFIRME):
             prevue = lire_date(element["date"])
             jour = prevue.astimezone(self._fuseau).date()
@@ -660,7 +813,23 @@ class FileAttente:
             pris.append(prevue)
 
     def _envoyer(self, element: dict[str, Any]) -> float:
+        try:
+            self.relever(FRAICHEUR)
+        except youtube.YouTubeErreur as exc:
+            # Sans savoir quels jours sont pris, mieux vaut attendre qu'un doublon.
+            with self._verrou:
+                if not self._suspendre_pour(exc):
+                    self._suspendre(
+                        f"Je n'ai pas pu voir les jours déjà pris sur ta chaîne : {exc}",
+                        self._maintenant() + DELAI_PANNE,
+                    )
+            return 0
         with self._verrou:
+            # Même sans lecture : une vidéo de la file a pu changer de jour.
+            self._rendre_les_jours_pris()
+            self._enregistrer()
+            if not self._jours_connus():
+                return REPOS
             if element not in self._elements or element["etat"] != CONFIRME:
                 return 0
             clip = self._clips().get(element["cle"])

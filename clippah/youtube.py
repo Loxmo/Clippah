@@ -34,6 +34,8 @@ URL_CHAINE = "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=t
 URL_API = "https://www.googleapis.com/youtube/v3/"
 # Nombre de vidéos que YouTube accepte dans une seule demande.
 PAR_APPEL = 50
+# YouTube ne liste pas plus de 20 000 vidéos par chaîne.
+PAGES_MAX = 400
 URL_ACTIVATION = (
     "https://console.developers.google.com/apis/api/youtube.googleapis.com/overview"
 )
@@ -361,13 +363,41 @@ class Connexion:
                 }
         return trouvees
 
-    def derniers_envois(self) -> dict[str, dict[str, Any]]:
-        """Les 50 dernières vidéos de la chaîne, avec leur date d'arrivée."""
+    def toutes_les_videos(self) -> dict[str, dict[str, Any]]:
+        """Toutes les vidéos de la chaîne, même privées ou programmées.
+
+        Une vidéo envoyée il y a longtemps peut sortir demain : aucune page n'est
+        sautée. Une lecture coûte environ 2 unités de quota pour 50 vidéos.
+        """
+        parametres = {
+            "part": "contentDetails",
+            "playlistId": self._liste_envois(),
+            "maxResults": str(PAR_APPEL),
+        }
+        identifiants: dict[str, None] = {}
+        for _ in range(PAGES_MAX):
+            page = self._lire_page("playlistItems", **parametres)
+            try:
+                for element in page["items"]:
+                    identifiants[str(element["contentDetails"]["videoId"])] = None
+            except (KeyError, TypeError):
+                raise YouTubeErreur("Réponse de YouTube illisible.") from None
+            if not page.get("nextPageToken"):
+                return self.videos(list(identifiants))
+            parametres["pageToken"] = str(page["nextPageToken"])
+        raise YouTubeErreur("Ta chaîne a trop de vidéos pour être lue en entier.")
+
+    def _liste_envois(self) -> str:
+        """Identifiant de la liste où YouTube range toutes les vidéos envoyées."""
         chaines = self._lire_api("channels", part="contentDetails", mine="true")
         try:
-            liste = chaines[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+            return str(chaines[0]["contentDetails"]["relatedPlaylists"]["uploads"])
         except (IndexError, KeyError, TypeError):
             raise YouTubeErreur("Réponse de YouTube illisible.") from None
+
+    def derniers_envois(self) -> dict[str, dict[str, Any]]:
+        """Les 50 dernières vidéos de la chaîne, avec leur date d'arrivée."""
+        liste = self._liste_envois()
         arrivees = {
             str(element["snippet"]["resourceId"]["videoId"]): element["snippet"].get(
                 "publishedAt"
@@ -381,12 +411,15 @@ class Connexion:
             for ident, video in self.videos(list(arrivees)).items()
         }
 
-    def _lire_api(self, ressource: str, **parametres: str) -> list[dict[str, Any]]:
+    def _lire_page(self, ressource: str, **parametres: str) -> dict[str, Any]:
         url = f"{URL_API}{ressource}?{urllib.parse.urlencode(parametres)}"
-        elements = _appeler(url, jeton=self.jeton_acces()).get("items", [])
-        if not isinstance(elements, list):
+        page = _appeler(url, jeton=self.jeton_acces())
+        if not isinstance(page.setdefault("items", []), list):
             raise YouTubeErreur("Réponse de YouTube illisible.")
-        return elements
+        return page
+
+    def _lire_api(self, ressource: str, **parametres: str) -> list[dict[str, Any]]:
+        return self._lire_page(ressource, **parametres)["items"]
 
     def deconnecter(self) -> bool:
         """Oublie le jeton ; faux si Google n'a pas confirmé le retrait."""

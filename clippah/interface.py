@@ -742,6 +742,7 @@ def create_app(
             "arreter": file_youtube.arreter,
             "reprendre": file_youtube.reprendre,
             "suivre": file_youtube.suivre,
+            "relire": file_youtube.relire,
         }
         if action not in actions:
             abort(404)
