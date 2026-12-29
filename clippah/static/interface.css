@@ -80,7 +80,7 @@
 
 .clippah {
   display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-columns: 17rem minmax(0, 1fr);
   height: 100vh;
   margin: 0;
   background: var(--fond);
@@ -319,6 +319,7 @@ p {
 
 .serie-nom {
   min-width: 0;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -329,10 +330,9 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  width: calc(100% - 1.25rem);
+  width: 100%;
   min-height: 1.875rem;
-  margin-left: 1.25rem;
-  padding: 0 0.5rem 0 1.4rem;
+  padding: 0 0.5rem;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -356,7 +356,17 @@ p {
 }
 
 .clip-nom {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.clip-numero {
+  margin-right: 0.5rem;
+  color: var(--second);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .clip-item:has(.badge.jeter) .clip-nom {

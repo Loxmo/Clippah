@@ -96,7 +96,10 @@
     etat.dossiers.forEach((dossier, index) => {
       const fragment = modeleCarte.content.cloneNode(true);
       const element = fragment.querySelector(".carte-stockage");
-      element.querySelector(".carte-nom").textContent = dossier.serie;
+      element.querySelector(".carte-nom").textContent = dossier.nom;
+      const details = element.querySelector(".carte-dossier");
+      details.textContent = `Dossier : ${dossier.serie}`;
+      details.hidden = dossier.nom === dossier.serie;
       const taille = element.querySelector(".carte-taille");
       taille.textContent = formaterTaille(dossier.taille);
       taille.title = `${Number(dossier.taille) || 0} octets`;
@@ -112,7 +115,7 @@
       boutonJetes.dataset.index = String(index);
       boutonJetes.setAttribute(
         "aria-label",
-        `Supprimer les clips jetés de ${dossier.serie}`
+        `Supprimer les clips jetés de ${dossier.nom}`
       );
       boutonJetes.addEventListener("click", () => {
         demanderApercu("clips_jetes", dossier.jeton);
@@ -124,7 +127,7 @@
       boutonDossier.dataset.index = String(index);
       boutonDossier.setAttribute(
         "aria-label",
-        `Supprimer le dossier de clips ${dossier.serie}`
+        `Supprimer le dossier de clips ${dossier.nom}`
       );
       boutonDossier.addEventListener("click", () => {
         demanderApercu("dossier", dossier.jeton);

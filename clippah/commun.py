@@ -12,6 +12,12 @@ def format_mmss(secondes: float) -> str:
     return f"{minutes:02d}:{reste:02d}"
 
 
+def format_hms(secondes: float) -> str:
+    """Convertit des secondes en h:mm:ss, le moment d'un clip dans la VOD."""
+    heures, reste = divmod(max(0, int(secondes)), 3600)
+    return f"{heures}:{reste // 60:02d}:{reste % 60:02d}"
+
+
 def lire_clips_csv(csv_path: Path) -> tuple[list[str], list[dict[str, str]]]:
     """Colonnes et lignes d'un ``clips.csv``."""
     with csv_path.open(encoding="utf-8-sig", newline="") as fichier:

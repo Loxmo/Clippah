@@ -19,10 +19,15 @@ import stat
 import threading
 from typing import Any
 
-from commun import lire_clips_csv
+from commun import format_hms, lire_clips_csv
 from detection import BEFORE_RATIO
 
 CHOIX_AUTORISES = ("garder", "jeter")
+LONGUEUR_PHRASE = 80
+MOIS = (
+    "janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+    "août", "septembre", "octobre", "novembre", "décembre",
+)  # fmt: skip
 CHAMPS_CHOIX = ("vod", "debut", "fin", "choix", "horodatage")
 SOURCE_FILENAME = "source.json"
 ECHEC_FILENAME = "echec.json"
@@ -101,6 +106,47 @@ def _serie_en_echec(serie_dir: Path, racine: Path) -> bool:
             break
         courant = courant.parent
     return False
+
+
+def _nom_serie(serie: str, source: dict[str, Any] | None) -> str:
+    """Nom du fichier de la VOD, ou sa date quand ce nom n'est qu'un numéro."""
+    if source is None:
+        return serie
+    nom = Path(str(source["chemin"]).replace("\\", "/")).stem
+    # Export Twitch : un long numéro suivi d'un identifiant illisible.
+    if not re.match(r"\d{8,}(\D|$)", nom):
+        return nom or serie
+    try:
+        if source.get("date_ns") is not None:
+            date = datetime.fromtimestamp(int(source["date_ns"]) // 10**9)
+        else:
+            date = datetime.fromisoformat(str(source["date"])).astimezone()
+    except (ValueError, TypeError, OverflowError, OSError):
+        return nom
+    jour = "1er" if date.day == 1 else str(date.day)
+    annee = "" if date.year == datetime.now().year else f" {date.year}"
+    return f"VOD du {jour} {MOIS[date.month - 1]}{annee}"
+
+
+def noms_series(clips_dir: str | Path) -> dict[str, str]:
+    """Nom lisible de chaque dossier de clips, sans deux fois le même nom."""
+    racine = Path(clips_dir)
+    series = sorted(
+        (p.parent for p in racine.rglob("clips.csv") if p.parent != racine),
+        key=lambda p: p.relative_to(racine).as_posix(),
+    )
+    noms: dict[str, str] = {}
+    pris: set[str] = set()
+    for dossier in series:
+        serie = dossier.relative_to(racine).as_posix()
+        base = nom = _nom_serie(serie, _lire_source_donnees(dossier))
+        rang = 2
+        while nom in pris:
+            nom = f"{base} ({rang})"
+            rang += 1
+        pris.add(nom)
+        noms[serie] = nom
+    return noms
 
 
 @dataclass(frozen=True)
@@ -231,6 +277,24 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
                 )
             )
     return clips
+
+
+def lire_sous_titres(srt: Path) -> list[dict[str, Any]]:
+    """Sous-titres d'un clip, ou une liste vide s'ils sont absents."""
+    try:
+        return parse_srt_cues(srt.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError):
+        return []
+
+
+def description_clip(clip: ClipEntry, noms: dict[str, str]) -> dict[str, str]:
+    """Ce qui permet de reconnaître un clip : sa VOD, son moment, ses paroles."""
+    paroles = " ".join(cue["texte"] for cue in lire_sous_titres(clip.srt))
+    return {
+        "vod_nom": noms.get(clip.serie, clip.serie),
+        "moment": format_hms(clip.debut),
+        "phrase": " ".join(paroles.split())[:LONGUEUR_PHRASE].strip(),
+    }
 
 
 def _est_lien(chemin: Path) -> bool:

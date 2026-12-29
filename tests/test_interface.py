@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import csv
+from datetime import datetime
 import hashlib
+import json
 from pathlib import Path
 import re
 
 import pytest
 
 import interface
-from bibliotheque import ChoiceStore, discover_clips, parse_srt_cues
+from bibliotheque import ChoiceStore, discover_clips, noms_series, parse_srt_cues
 from interface import create_app
 
 SRT_VOD1 = """1
@@ -701,3 +703,40 @@ def test_pic_invalide_ou_hors_bornes_retombe_sur_les_deux_tiers(tmp_path: Path) 
     )
     clip = client.get("/api/clips").get_json()["clips"][0]
     assert clip["pic"] == pytest.approx(120.0)
+
+
+def test_noms_lisibles_des_vod_et_des_clips(arbre: dict[str, Path]) -> None:
+    annee = datetime.now().year
+    numero = "2971394258-690431629-152dca72"
+    for serie, chemin, date in (
+        ("a", rf"D:\VOD TWITCH\{numero}.mp4", datetime(annee, 12, 28, 12)),
+        ("b", rf"D:\VOD TWITCH\{numero}.mp4", datetime(annee, 12, 28, 12)),
+        ("c", rf"D:\VOD TWITCH\{numero}.mp4", datetime(2020, 8, 1, 12)),
+        ("d", r"D:\VOD TWITCH\LiveSatisfactory22-12-26.mp4", datetime(annee, 1, 2)),
+    ):
+        dossier = arbre["clips"] / serie
+        dossier.mkdir()
+        (dossier / "clips.csv").write_text("nom,debut,fin\n", encoding="utf-8")
+        source = {
+            "chemin": chemin,
+            "taille": 1,
+            "date_ns": int(date.timestamp()) * 10**9,
+        }
+        (dossier / "source.json").write_text(json.dumps(source), encoding="utf-8")
+
+    noms = noms_series(arbre["clips"])
+    assert [noms[serie] for serie in "abcd"] == [
+        "VOD du 28 décembre",
+        "VOD du 28 décembre (2)",
+        "VOD du 1er août 2020",
+        "LiveSatisfactory22-12-26",
+    ]
+    assert noms["vod2/standard"] == "vod2/standard"
+
+    client = _client(arbre)
+    clip = _url_clip(client, "vod2", 827.0, 857.0)
+    assert clip["moment"] == "0:13:47"
+    assert clip["phrase"] == "Bonjour tout le monde Deuxième réplique"
+    assert _url_clip(client, "vod3", 10.0, 40.0)["phrase"] == ""
+    dossiers = client.get("/api/stockage").get_json()["dossiers"]
+    assert {d["serie"]: d["nom"] for d in dossiers}["a"] == "VOD du 28 décembre"

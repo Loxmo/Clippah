@@ -30,8 +30,10 @@ from bibliotheque import (
     ChoiceStore,
     clip_key,
     ClipEntry,
+    description_clip,
     discover_clips,
-    parse_srt_cues,
+    lire_sous_titres,
+    noms_series,
 )
 import envoi_youtube
 import export
@@ -425,6 +427,7 @@ def create_app(
     @app.get("/api/clips")
     def api_clips():
         clips = discover_clips(racine_clips)
+        noms = noms_series(racine_clips)
         elements: list[dict[str, Any]] = []
         tries = 0
         for clip in clips:
@@ -436,6 +439,7 @@ def create_app(
                     "vod": clip.vod,
                     "serie": clip.serie,
                     "clip": clip.clip,
+                    **description_clip(clip, noms),
                     "debut": clip.debut,
                     "fin": clip.fin,
                     "pic": clip.pic,
@@ -473,15 +477,7 @@ def create_app(
         clip = trouver_clip(vod, debut_val, fin_val)
         if clip is None:
             abort(404)
-        cues: list[dict[str, Any]] = []
-        if clip.srt.is_file():
-            try:
-                cues = parse_srt_cues(
-                    clip.srt.read_text(encoding="utf-8-sig")
-                )
-            except OSError:
-                cues = []
-        return jsonify({"cues": cues})
+        return jsonify({"cues": lire_sous_titres(clip.srt)})
 
     def clip_demande(vod: str, debut: str, fin: str) -> ClipEntry:
         debut_val, fin_val = _parse_nombre(debut), _parse_nombre(fin)
@@ -492,7 +488,9 @@ def create_app(
             abort(404)
         return clip
 
-    def etat_export(clip: ClipEntry) -> dict[str, Any]:
+    def etat_export(
+        clip: ClipEntry, noms: dict[str, str] | None = None
+    ) -> dict[str, Any]:
         def url(route: str, **valeurs: Any) -> str:
             return url_for(
                 route,
@@ -508,6 +506,9 @@ def create_app(
             "vod": clip.vod,
             "serie": clip.serie,
             "clip": clip.clip,
+            **description_clip(
+                clip, noms_series(racine_clips) if noms is None else noms
+            ),
             "debut": clip.debut,
             "fin": clip.fin,
             **etat,
@@ -530,9 +531,10 @@ def create_app(
 
     @app.get("/api/export")
     def api_export():
+        noms = noms_series(racine_clips)
         return jsonify(
             {
-                "clips": [etat_export(clip) for clip in clips_gardes()],
+                "clips": [etat_export(clip, noms) for clip in clips_gardes()],
                 "youtube_connecte": connexion_youtube.etat()["connecte"],
             }
         )

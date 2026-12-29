@@ -82,7 +82,7 @@
   }
 
   function initiale(clip) {
-    return clip.serie.charAt(0).toUpperCase();
+    return clip.vod_nom.charAt(0).toUpperCase();
   }
 
   // Une couleur par VOD, dans l'ordre d'apparition (purement visuel).
@@ -137,7 +137,7 @@
       if (clip.serie !== serieCourante) {
         const titre = document.createElement("li");
         titre.className = "serie-titre";
-        titre.title = clip.serie;
+        titre.title = clip.vod_nom;
         const tuile = document.createElement("span");
         tuile.className = "tuile";
         tuile.dataset.teinte = teinte(clip);
@@ -145,7 +145,7 @@
         tuile.setAttribute("aria-hidden", "true");
         const nomSerie = document.createElement("span");
         nomSerie.className = "serie-nom";
-        nomSerie.textContent = clip.serie;
+        nomSerie.textContent = clip.vod_nom;
         titre.append(tuile, nomSerie);
         liste.appendChild(titre);
         serieCourante = clip.serie;
@@ -159,7 +159,11 @@
 
       const nom = document.createElement("span");
       nom.className = "clip-nom";
-      nom.textContent = nomLisible(clip);
+      const numero = document.createElement("span");
+      numero.className = "clip-numero";
+      numero.textContent = clip.clip.replace(/^clip_/, "");
+      nom.append(numero, clip.phrase || "Sans paroles");
+      bouton.title = `${nomLisible(clip)}, à ${clip.moment} : ${clip.phrase || "sans paroles"}`;
 
       const badge = document.createElement("span");
       badge.className = "badge a-trier";
@@ -311,7 +315,7 @@
     etat.index = index;
     const clip = etat.clips[index];
     titreClip.textContent = nomLisible(clip);
-    sousTitreClip.textContent = `${clip.serie}, ${formaterDuree(
+    sousTitreClip.textContent = `${clip.vod_nom}, à ${clip.moment}, durée ${formaterDuree(
       clip.fin - clip.debut
     )}`;
     tuileClip.dataset.teinte = teinte(clip);

@@ -19,6 +19,7 @@ from bibliotheque import (
     _parse_nombre,
     ChoiceStore,
     clip_key,
+    noms_series,
 )
 from commun import lire_clips_csv
 
@@ -230,6 +231,7 @@ def _inventaire_stockage(
 ) -> dict[str, Any]:
     racine = Path(racine_clips)
     dossiers: list[dict[str, Any]] = []
+    noms = noms_series(racine)
     for info in _details_series_stockage(racine, store):
         fichiers, taille, _ = _signature_arborescence(info["chemin"])
         par_dossier: dict[str, dict[str, Any]] = {}
@@ -244,6 +246,7 @@ def _inventaire_stockage(
             {
                 "jeton": info["jeton"],
                 "serie": info["serie"],
+                "nom": noms.get(info["serie"], info["serie"]),
                 "chemin": str(info["chemin"]),
                 "taille": taille,
                 "fichiers": fichiers,

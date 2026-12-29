@@ -143,10 +143,10 @@
         serie = clip.serie;
         const entete = document.createElement("li");
         entete.className = "serie-titre";
-        entete.title = serie;
+        entete.title = clip.vod_nom;
         const nomSerie = document.createElement("span");
         nomSerie.className = "serie-nom";
-        nomSerie.textContent = serie;
+        nomSerie.textContent = clip.vod_nom;
         entete.append(nomSerie);
         liste.append(entete);
       }
@@ -156,7 +156,11 @@
       bouton.className = "clip-item";
       const nom = document.createElement("span");
       nom.className = "clip-nom";
-      nom.textContent = nomLisible(clip);
+      const numero = document.createElement("span");
+      numero.className = "clip-numero";
+      numero.textContent = clip.clip.replace(/^clip_/, "");
+      nom.append(numero, clip.phrase || "Sans paroles");
+      bouton.title = `${nomLisible(clip)}, à ${clip.moment} : ${clip.phrase || "sans paroles"}`;
       const badge = document.createElement("span");
       bouton.append(nom, badge);
       bouton.addEventListener("click", () => ouvrir(index));
@@ -1205,7 +1209,7 @@
     chargement.textContent = "Préparation du montage…";
     chargement.classList.remove("erreur");
     titre.textContent = nomLisible(clip);
-    sousTitre.textContent = clip.serie;
+    sousTitre.textContent = `${clip.vod_nom}, à ${clip.moment}`;
     majListe();
     afficherMessage("");
     annoncer(clip.etat === "prete" ? {} : clip);
