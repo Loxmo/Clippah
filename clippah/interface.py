@@ -62,6 +62,7 @@ import montage_best_of
 import montage_fichier
 import musique
 from parametres import DEFAUTS, TAILLE_LOGO_MAX, TAILLE_MUSIQUE_MAX, Parametres
+from polices import POLICES
 from stockage import (
     _apercu_public,
     _construire_plan_suppression,
@@ -235,7 +236,7 @@ def create_app(
 
     @app.get("/export")
     def page_export() -> str:
-        return render_template("export.html")
+        return render_template("export.html", polices=POLICES)
 
     @app.get("/file-attente")
     def page_file_attente() -> str:
@@ -245,6 +246,7 @@ def create_app(
     def page_best_of() -> str:
         return render_template(
             "best_of.html",
+            polices=POLICES,
             minutes_defaut=best_of.MINUTES_DEFAUT,
             minutes_min=best_of.MINUTES_MIN,
             minutes_max=best_of.MINUTES_MAX,
@@ -260,7 +262,7 @@ def create_app(
 
     @app.get("/parametres")
     def page_parametres() -> str:
-        return render_template("parametres.html", defauts=DEFAUTS)
+        return render_template("parametres.html", defauts=DEFAUTS, polices=POLICES)
 
     def _erreur_youtube(exc: Exception, code: int = 502):
         return jsonify({**connexion_youtube.etat(), "erreur": str(exc)}), code

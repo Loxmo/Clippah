@@ -14,6 +14,7 @@ import pytest
 import interface
 from bibliotheque import ChoiceStore, discover_clips, noms_series, parse_srt_cues
 from interface import create_app
+from polices import POLICES
 
 SRT_VOD1 = """1
 00:00:00,500 --> 00:00:02,000
@@ -337,12 +338,14 @@ def test_mode_sombre_et_polices_locales(arbre: dict[str, Path]) -> None:
     assert polices == [
         "polices/inter.woff2",
         "polices/sora.woff2",
-        "polices/Inter-ExtraBold.otf",
+        *(f"polices/{police.fichier}" for police in POLICES.values()),
     ]
+    for cle in POLICES:
+        assert f'font-family: "police-{cle}"' in css
     for police in polices:
         reponse = client.get(f"/static/{police}")
         assert reponse.status_code == 200
-        assert reponse.data[:4] in (b"wOF2", b"OTTO")
+        assert reponse.data[:4] in (b"wOF2", b"OTTO", b"\0\1\0\0")
 
 
 def test_tri_progression_et_etats_visibles_sans_couleur(

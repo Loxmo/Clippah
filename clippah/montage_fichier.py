@@ -1,6 +1,6 @@
 """Montage vertical d'un clip, enregistré dans ``clip_XX.montage.json``.
 
-Contient les cadrages, les coupes, les titres, la musique, la position du texte
+Contient les cadrages, les coupes, les titres, la musique, les polices, la position du texte
 et les sous-titres corrigés. Le clip et son SRT ne sont jamais modifiés. Les positions des caméras n'y sont pas
 écrites : elles sont communes à tous les clips.
 """
@@ -15,8 +15,9 @@ import os
 from pathlib import Path
 from typing import Any
 
-from sous_titres import Caption
 from parametres import Parametres
+import polices
+from sous_titres import Caption
 from vertical import Montage, Plan, passages_gardes
 
 DECALAGE_MIN, DECALAGE_MAX = -1200, 350
@@ -59,6 +60,10 @@ def _objets(valeur: Any, nom: str) -> Sequence[dict[str, Any]]:
     if not isinstance(valeur, list) or not all(isinstance(v, dict) for v in valeur):
         raise ValueError(f"{nom} : liste attendue")
     return valeur
+
+
+def _police(valeur: Any) -> str | None:
+    return None if valeur is None else polices.valider(valeur)
 
 
 def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageClip:
@@ -114,6 +119,8 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
             _textes(donnees.get("titres", []), "titre", duree),
             parametres.musiques / musique if musique else None,
             _nombre(donnees.get("volume_musique", 0.15), "volume", 0, 1),
+            _police(donnees.get("police")),
+            _police(donnees.get("police_titre")),
         ),
         _textes(donnees.get("sous_titres"), "sous-titre", duree),
         donnees.get("corrige") is True,
@@ -160,6 +167,8 @@ def vers_dict(montage_clip: MontageClip) -> dict[str, Any]:
         "titres": _en_liste(montage.titres),
         "musique": montage.musique.name if montage.musique else None,
         "volume_musique": montage.volume_musique,
+        "police": montage.police,
+        "police_titre": montage.police_titre,
         "sous_titres": _en_liste(montage_clip.captions),
     }
 

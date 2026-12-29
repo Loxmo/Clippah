@@ -95,7 +95,20 @@
             <span>Position des sous-titres : <output id="sortie-decalage"></output></span>
             <input id="video-decalage" type="range" min="-600" max="350" step="10">
           </label>
+          <div class="champ">
+            <label for="video-police">Police des sous-titres</label>
+            <select id="video-police">{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
+          </div>
+          <div class="champ">
+            <label for="video-police-titre">Police des titres</label>
+            <select id="video-police-titre">{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
+          </div>
         </div>
+        <div class="exemple-polices" aria-hidden="true">
+          <p id="exemple-titre"><span>Ton titre en haut</span></p>
+          <p id="exemple-texte">Voilà tes sous-titres&nbsp;!</p>
+        </div>
+        <p class="aide">Tu peux aussi changer la police d'un seul clip dans <a href="{{ url_for('page_export') }}">Export</a>.</p>
         <div class="cadrage-auto">
           <h3>Caméra : automatique</h3>
           <p class="aide">
@@ -171,6 +184,11 @@
           <div class="champ">
             <label for="outro-texte">Texte</label>
             <input id="outro-texte" type="text" maxlength="60" autocomplete="off" placeholder="En live sur Twitch">
+          </div>
+
+          <div class="champ">
+            <label for="outro-police">Police</label>
+            <select id="outro-police">{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
           </div>
 
           <div class="champ">

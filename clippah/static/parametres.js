@@ -7,6 +7,7 @@
   const champLogo = document.getElementById("outro-logo");
   const champTexte = document.getElementById("outro-texte");
   const champDuree = document.getElementById("outro-duree");
+  const champPolice = document.getElementById("outro-police");
   const boutonLogo = document.getElementById("btn-logo");
   const boutonRetirer = document.getElementById("btn-retirer-logo");
   const message = document.getElementById("message-parametres");
@@ -41,6 +42,7 @@
       ...texte.map((ligne) => ligne.length),
     );
     apercuTexte.textContent = texte.join("\n");
+    apercuTexte.style.fontFamily = `"police-${champPolice.value}"`;
     apercuTexte.style.fontSize =
       `${(TAILLE_TEXTE * CARACTERES_PAR_LIGNE) / longueur}cqw`;
     ecran.classList.toggle("sans-texte", texte.length === 0);
@@ -189,6 +191,7 @@
       active: caseActive.checked,
       texte: champTexte.value,
       duree: Number(champDuree.value),
+      police: champPolice.value,
     }),
     message,
   );
@@ -231,6 +234,7 @@
 
   champTexte.addEventListener("input", majApercu);
   caseActive.addEventListener("change", majApercu);
+  champPolice.addEventListener("change", majApercu);
 
   /* Découpe des VOD et vidéos verticales */
 
@@ -321,6 +325,8 @@
 
   const champTaille = element("video-taille");
   const champDecalage = element("video-decalage");
+  const champPoliceTexte = element("video-police");
+  const champPoliceTitre = element("video-police-titre");
   const choixClip = element("zone-clip");
   const imageZone = element("zone-image");
   const dessin = imageZone.getContext("2d");
@@ -336,6 +342,8 @@
   let prise = null;
 
   function majVideo() {
+    element("exemple-texte").style.fontFamily = `"police-${champPoliceTexte.value}"`;
+    element("exemple-titre").style.fontFamily = `"police-${champPoliceTitre.value}"`;
     element("sortie-taille").textContent = `${champTaille.value} px`;
     const decalage = champDecalage.valueAsNumber;
     element("sortie-decalage").textContent =
@@ -379,6 +387,8 @@
   function remplirVideo(valeurs) {
     champTaille.value = String(valeurs.taille_texte);
     champDecalage.value = String(valeurs.decalage_texte);
+    champPoliceTexte.value = valeurs.police;
+    champPoliceTitre.value = valeurs.police_titre;
     zones.camera = [...valeurs.camera];
     zones.grande_camera = [...valeurs.grande_camera];
     zones.centres = {
@@ -493,6 +503,8 @@
       grande_camera: [...zones.grande_camera],
       taille_texte: champTaille.valueAsNumber,
       decalage_texte: champDecalage.valueAsNumber,
+      police: champPoliceTexte.value,
+      police_titre: champPoliceTitre.value,
     };
   }
 
@@ -549,6 +561,7 @@
       caseActive.checked = donnees.active;
       champTexte.value = donnees.texte;
       champDuree.value = String(donnees.duree);
+      champPolice.value = donnees.police;
       afficherLogo(donnees.logo);
     })
     .catch(() => {

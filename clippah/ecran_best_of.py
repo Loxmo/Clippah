@@ -15,7 +15,6 @@ import hashlib
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 from typing import Any
@@ -23,7 +22,9 @@ from typing import Any
 from bibliotheque import _parse_nombre
 from media import FFmpegTools, MediaError, find_ffmpeg_tools, probe_media
 from parametres import TAILLE_LOGO_MAX, _format_image
-from vertical import POLICE, POLICE_NOM, _temps_ass, _texte_ass
+import polices
+from polices import POLICE_DEFAUT, POLICES
+from vertical import _temps_ass, _texte_ass
 
 LARGEUR, HAUTEUR = 1920, 1080
 NOMS = ("intro", "outro")
@@ -73,15 +74,18 @@ def texte(contenu: str, y: float, taille: int, fin: float, **autres: Any) -> dic
     return {
         "id": "texte", "type": "texte", "texte": contenu, "image": "", "x": 0.5, "y": y,
         "taille": taille, "couleur": "#ffffff", "couleur2": "#000000", "style": "contour",
+        "police": POLICE_DEFAUT,
         "debut": 0.0, "fin": fin, "animation": "fondu", **autres,
     }  # fmt: skip
 
 
-def defaut(contenu: str, duree: float, actif: bool) -> dict[str, Any]:
+def defaut(
+    contenu: str, duree: float, actif: bool, police: str = POLICE_DEFAUT
+) -> dict[str, Any]:
     """Logo et texte sur l'image floutée, comme l'écran de fin des clips."""
     elements = [texte("", 0.37, 480, duree, id="logo", type="logo")]
     if contenu:
-        elements.append(texte(contenu, 0.7, 96, duree))
+        elements.append(texte(contenu, 0.7, 96, duree, police=police))
     return {
         "actif": actif,
         "duree": duree,
@@ -168,6 +172,8 @@ def _valider_element(donnees: Any, duree: float) -> dict[str, Any]:
         "couleur": _motif(donnees, "couleur", _COULEUR, False),
         "couleur2": _motif(donnees, "couleur2", _COULEUR, False),
         "style": _choix(donnees, "style", STYLES),
+        # Absente des écrans enregistrés avant le choix de la police.
+        "police": _choix({"police": POLICE_DEFAUT, **donnees}, "police", tuple(POLICES)),
         "debut": debut,
         "fin": max(fin, debut + ELEMENT_DUREE_MIN),
         "animation": _choix(donnees, "animation", ANIMATIONS),
@@ -369,7 +375,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, \
 Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Texte,{POLICE_NOM},{taille},{_couleur_ass(element["couleur"])},\
+Style: Texte,{POLICES[element["police"]].nom_ass},{taille},{_couleur_ass(element["couleur"])},\
 {_couleur_ass(element["couleur2"])},{_couleur_ass(element["couleur2"])},\
 0,0,{3 if style == "bande" else 1},{bord:.1f},0,5,0,0,0,1
 
@@ -471,9 +477,7 @@ def preparer(
         if element["type"] == "texte":
             if not element["texte"].strip():
                 continue
-            if not POLICE.is_file():
-                raise MediaError(f"police introuvable : {POLICE.name}")
-            shutil.copyfile(POLICE, dossier / POLICE.name)
+            polices.copier([element["police"]], dossier)
             (dossier / f"texte_{rang}.ass").write_text(
                 construire_ass(element), encoding="utf-8"
             )

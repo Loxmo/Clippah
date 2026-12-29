@@ -137,6 +137,8 @@ def _geometrie(reglages: vertical.Reglages) -> dict[str, Any]:
         "hauteur_titre": vertical.HAUTEUR_TITRE,
         "taille_titre": vertical.TAILLE_TITRE,
         "caracteres_par_ligne_titre": vertical.CARACTERES_PAR_LIGNE,
+        "police": reglages.police,
+        "police_titre": reglages.police_titre,
         "decalage_min": montage_fichier.DECALAGE_MIN,
         "decalage_max": montage_fichier.DECALAGE_MAX,
     }

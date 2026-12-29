@@ -228,6 +228,9 @@
                   <option value="simple">Simple</option>
                 </select>
               </label>
+              <label class="option" for="element-police">Police
+                <select id="element-police">{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
+              </label>
               <label id="element-couleur2-champ" class="option" for="element-couleur2"><span id="element-couleur2-nom"></span> <input id="element-couleur2" type="color"></label>
             </div>
             <label class="option" for="element-animation" data-anime>Animation

@@ -82,6 +82,10 @@
               Position, du haut vers le bas
               <input id="hauteur-texte" type="range" step="10">
             </label>
+            <label class="curseur-ligne" for="police-texte">
+              Police
+              <select id="police-texte"><option value=""></option>{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
+            </label>
           </div>
         </section>
 
@@ -107,6 +111,10 @@
           <p class="aide">Un titre s'affiche en haut de la vidéo, en noir sur fond blanc.</p>
           <div class="onglet-bas">
             <button id="btn-ajouter-titre" class="bouton secondaire" type="button">Ajouter ici</button>
+            <label class="curseur-ligne" for="police-titre">
+              Police
+              <select id="police-titre"><option value=""></option>{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
+            </label>
           </div>
         </section>
 

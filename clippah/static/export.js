@@ -34,6 +34,7 @@
   const listeTextes = element("liste-textes");
   const boutonAjouterTexte = element("btn-ajouter-texte");
   const listeCoupes = element("liste-coupes");
+  const choixPolices = { police: element("police-texte"), police_titre: element("police-titre") };
   const alerteMusique = element("alerte-musique");
   const dureeFinale = element("duree-finale");
   const pistes = element("pistes");
@@ -82,9 +83,9 @@
   const DUREE_MIN_PLAN = 0.2;
   const DELAI_ENREGISTREMENT = 700;
   const DELAI_SUIVI = 1500;
-  // Hauteur totale d'une ligne d'Inter par rapport à la taille CSS : libass
-  // mesure la taille du texte ainsi.
-  const HAUTEUR_LIGNE_INTER = 1.21;
+  // Hauteur totale d'une ligne par rapport à la taille CSS, la même pour toutes
+  // les polices : libass mesure la taille du texte ainsi.
+  const HAUTEUR_LIGNE = 1.21;
 
   const etat = {
     clips: [],
@@ -402,6 +403,27 @@
     );
   }
 
+  function policeDessin(nom, taille) {
+    const cle = etat.montage[nom] || etat.geometrie[nom];
+    return `800 ${taille / HAUTEUR_LIGNE}px "police-${cle}"`;
+  }
+
+  // Une police n'est téléchargée qu'au premier usage : on redessine à son arrivée.
+  function chargerPolices() {
+    Object.keys(choixPolices).forEach((nom) => {
+      document.fonts.load(policeDessin(nom, 40)).then(dessiner, () => {});
+    });
+  }
+
+  function afficherPolices() {
+    Object.entries(choixPolices).forEach(([nom, choix]) => {
+      const generale = choix.querySelector(`option[value="${etat.geometrie[nom]}"]`);
+      choix.options[0].textContent = `Celle de Paramètres (${generale.textContent})`;
+      choix.value = etat.montage[nom] || "";
+    });
+    chargerPolices();
+  }
+
   function decouperLignes(texte, maximum) {
     const lignes = [];
     texte.split(/\s+/).filter(Boolean).forEach((mot) => {
@@ -490,7 +512,7 @@
     }
     const lignes = lignesA(instant);
     const milieu = mesures.hauteur_texte[cadrage] + etat.montage.decalage_texte;
-    dessin.font = `800 ${mesures.taille_texte / HAUTEUR_LIGNE_INTER}px "Inter"`;
+    dessin.font = policeDessin("police", mesures.taille_texte);
     dessin.textAlign = "center";
     dessin.textBaseline = "middle";
     dessin.lineJoin = "round";
@@ -530,7 +552,7 @@
       etat.geometrie;
     const lignes = decouperLignes(texte, maximum);
     const marge = 16;
-    dessin.font = `800 ${taille / HAUTEUR_LIGNE_INTER}px "Inter"`;
+    dessin.font = policeDessin("police_titre", taille);
     const hautLigne = (index) => milieu + (index - lignes.length / 2) * taille;
     dessin.fillStyle = "#fff";
     lignes.forEach((ligne, index) => {
@@ -1393,6 +1415,8 @@
       titres: donnees.titres,
       musique: donnees.musique,
       volume_musique: donnees.volume_musique,
+      police: donnees.police,
+      police_titre: donnees.police_titre,
     };
     position.max = String(etat.duree);
     centreJeu.value = String(donnees.centre_jeu);
@@ -1404,6 +1428,7 @@
     afficherTextes();
     afficherCoupes();
     afficherMusique();
+    afficherPolices();
     dessiner();
   }
 
@@ -1570,14 +1595,20 @@
     });
   });
 
+  Object.entries(choixPolices).forEach(([nom, choix]) => {
+    choix.addEventListener("change", () => {
+      etat.montage[nom] = choix.value || null;
+      chargerPolices();
+      modifier();
+    });
+  });
+
   window.addEventListener("beforeunload", (evenement) => {
     if (etat.modifie) {
       enregistrer();
       evenement.preventDefault();
     }
   });
-
-  document.fonts.load('800 40px "Inter"').then(dessiner, () => {});
 
   (async () => {
     try {

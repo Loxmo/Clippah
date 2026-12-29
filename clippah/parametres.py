@@ -18,6 +18,8 @@ from typing import Any
 
 from detection import BEFORE_RATIO, MIN_EXCESS_ABOVE_MEDIAN_DB
 from media import FFmpegTools, MediaError, find_ffmpeg_tools, probe_media
+import polices
+from polices import POLICE_DEFAUT
 from vertical import TAILLE_TEXTE, Outro, Reglages, Zone
 
 DOSSIER_DEFAUT = Path(__file__).resolve().parent.parent / "parametres"
@@ -34,6 +36,7 @@ DEFAUTS: dict[str, Any] = {
     "active": False,
     "texte": "",
     "duree": 2.0,
+    "police": POLICE_DEFAUT,
     # Découpe des prochaines VOD (options de clips.py).
     "decoupe": {
         "duree": 30.0,
@@ -53,6 +56,8 @@ DEFAUTS: dict[str, Any] = {
         "centre_camera": 0.25,
         "taille_texte": TAILLE_TEXTE,
         "decalage_texte": 0,
+        "police": POLICE_DEFAUT,
+        "police_titre": POLICE_DEFAUT,
     },
 }
 # Bornes des nombres ; un entier par défaut reste un entier.
@@ -91,6 +96,7 @@ def _valider(donnees: Any) -> dict[str, Any]:
         "active": active,
         "texte": texte,
         "duree": float(duree),
+        "police": polices.valider(donnees.get("police", POLICE_DEFAUT)),
         **{nom: _valider_section(nom, donnees.get(nom, {})) for nom in BORNES},
     }
 
@@ -107,6 +113,8 @@ def _valider_section(nom: str, donnees: Any) -> dict[str, Any]:
                 raise ValueError(f"{cle} : oui ou non attendu")
         elif isinstance(defaut, list):
             valeur = _valider_zone(valeur)
+        elif isinstance(defaut, str):
+            valeur = polices.valider(valeur)
         else:
             mini, maxi = BORNES[nom][cle]
             if (
@@ -145,6 +153,8 @@ def reglages_video(video: dict[str, Any]) -> Reglages:
         centre_jeu=video["centre_jeu"],
         centre_camera=video["centre_camera"],
         taille_texte=video["taille_texte"],
+        police=video["police"],
+        police_titre=video["police_titre"],
     )
 
 
@@ -286,4 +296,4 @@ class Parametres:
         logo = self.logo if self.logo.is_file() else None
         if not reglages["active"] or not (logo or reglages["texte"]):
             return None
-        return Outro(logo=logo, texte=reglages["texte"], duree=reglages["duree"])
+        return Outro(logo, reglages["texte"], reglages["duree"], reglages["police"])

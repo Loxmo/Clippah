@@ -1,0 +1,4 @@
+Montserrat (Black), Poppins (ExtraBold), Anton, Bangers et Luckiest Guy ont été
+modifiées pour Clippah par clippah/outils/preparer_polices.py : hauteur de ligne,
+grossissement, réglages d'écran retirés et nom changé (« Clippah … »). Le dessin
+des lettres est celui d'origine. Chaque police garde sa licence, dans ce dossier.

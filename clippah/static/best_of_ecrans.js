@@ -12,7 +12,7 @@
   const position = element("ecran-position");
   const LARGEUR = 1920;
   const HAUTEUR = 1080;
-  const HAUTEUR_LIGNE = 1.21; // d'Inter, comme dans l'export des clips
+  const HAUTEUR_LIGNE = 1.21; // de toutes les polices, comme dans l'export des clips
   const ARRIVEE = 0.4;
   const DEPART = 0.3;
   const DISTANCE = 160;
@@ -153,6 +153,7 @@
       boite.classList.toggle("vide", !objet.texte.trim());
       contenu.className = `scene-texte ${objet.style}`;
       contenu.style.fontSize = `${(objet.taille / HAUTEUR_LIGNE) * echelle}px`;
+      contenu.style.fontFamily = `"police-${objet.police}"`;
       contenu.style.color = objet.couleur;
       contenu.style.webkitTextStroke = objet.style === "contour" ? `${bord * 2}px ${objet.couleur2}` : "";
       contenu.style.background = objet.style === "bande" ? objet.couleur2 : "";
@@ -370,7 +371,7 @@
       const texte = objet.type === "texte";
       element("element-nom").textContent = LIBELLES[objet.type];
       document.querySelectorAll("[data-pour=texte]").forEach((bloc) => { bloc.hidden = !texte; });
-      ["texte", "couleur", "couleur2", "style", "animation"].forEach((cle) => remplir(`element-${cle}`, objet[cle]));
+      ["texte", "couleur", "couleur2", "style", "police", "animation"].forEach((cle) => remplir(`element-${cle}`, objet[cle]));
       element("element-taille").max = texte ? 400 : HAUTEUR;
       remplir("element-taille", objet.taille);
       element("element-couleur2-champ").hidden = objet.style === "simple";
@@ -659,6 +660,8 @@
     return {
       id: nouvelId(), type, texte: "", image: "", x: 0.5, y: 0.5, taille: type === "texte" ? 110 : 400,
       couleur: "#ffffff", couleur2: "#000000", style: "contour", debut: 0, fin: ecran.duree,
+      // Un nouveau texte prend la police de ceux qui sont déjà là.
+      police: ecran.elements.find((objet) => objet.type === "texte")?.police ?? "inter",
       animation: fixe() ? "aucune" : "fondu", ...autres,
     };
   }
@@ -707,7 +710,7 @@
     });
   });
 
-  [["texte", String], ["couleur", String], ["couleur2", String], ["style", String], ["animation", String], ["taille", Number]].forEach(
+  [["texte", String], ["couleur", String], ["couleur2", String], ["style", String], ["police", String], ["animation", String], ["taille", Number]].forEach(
     ([cle, lireValeur]) => {
       element(`element-${cle}`).addEventListener("input", (evenement) => {
         const objet = elementChoisi();

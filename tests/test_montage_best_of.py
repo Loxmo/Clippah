@@ -116,7 +116,7 @@ def test_reglages_faux_refuses(donnees) -> None:
 
 
 def test_reglages_abimes_remplaces_par_ceux_des_clips() -> None:
-    clips = {"active": True, "texte": "En live", "duree": 2.0}
+    clips = {"active": True, "police": "inter", "texte": "En live", "duree": 2.0}
     for abime in ({"intro": 3}, [], {}):
         reglages = montage.lire_reglages({"montage": abime}, clips, {"intro": "abîmé"})
         assert not reglages["intro"]["actif"] and reglages["outro"]["actif"]
@@ -394,7 +394,7 @@ def test_modele_repris_par_les_prochains_best_of(client) -> None:
     assert client.post(f"{client.url}/ecran/autre/modele").status_code == 404
     fichier = client.dossier / "parametres" / "best_of_modeles.json"
     modeles = json.loads(fichier.read_text(encoding="utf-8"))
-    clips = {"active": False, "texte": "", "duree": 2.0}
+    clips = {"active": False, "police": "inter", "texte": "", "duree": 2.0}
     lus = montage.lire_reglages({}, clips, modeles)
     assert lus["intro"]["actif"] and lus["intro"]["elements"][0]["texte"] == "Ma chaîne"
 

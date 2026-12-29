@@ -33,6 +33,7 @@ from media import (
     oublier_encodeur,
     probe_media,
 )
+from polices import POLICE_DEFAUT
 
 CADENCES = tuple(
     Fraction(texte)
@@ -78,7 +79,8 @@ def reglages_defaut(
     ecrans = {
         "intro": ecran_best_of.defaut("Best of du live", 3.0, False),
         "outro": ecran_best_of.defaut(
-            parametres["texte"], parametres["duree"], parametres["active"]
+            parametres["texte"], parametres["duree"], parametres["active"],
+            parametres["police"],
         ),
     }
     for nom in NOMS:
@@ -155,7 +157,13 @@ def _contenu_ecran(ecran: dict[str, Any], logo: Path) -> list[Any]:
         return []
     avec_logo = any(element["type"] == "logo" for element in ecran["elements"])
     date = logo.stat().st_mtime_ns if avec_logo and logo.is_file() else None
-    return [ecran, date]
+    # La police de départ n'est pas comptée : les vidéos créées avant le choix de la
+    # police restent à jour.
+    elements = [
+        {cle: valeur for cle, valeur in element.items() if (cle, valeur) != ("police", POLICE_DEFAUT)}
+        for element in ecran["elements"]
+    ]
+    return [{**ecran, "elements": elements}, date]
 
 
 def _empreinte(contenu: Any) -> str:

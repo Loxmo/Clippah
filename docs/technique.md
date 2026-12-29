@@ -17,12 +17,13 @@ clippah/            tout le code
   stockage.py       tailles et suppression des clips
   file_attente.py   file d'attente et dates de sortie des shorts
   musique.py        alertes « musique possible » à côté des clips
+  polices.py        polices au choix pour les textes des vidéos
   best_of.py        passages du best of de chaque VOD
   modeles/          modèle YAMNet, livré avec Clippah
   ecran_best_of.py  intro, outro et miniature du best of
   montage_best_of.py  vidéo 16:9 du best of : intro, passages, outro
   static/ templates/
-  outils/           construire_exe.py, diagnostic.py et notation.py
+  outils/           construire_exe.py, preparer_polices.py, diagnostic.py et notation.py
 tests/              tests automatiques
 docs/               installation et détails techniques
 models/             modèles Whisper et Silero
@@ -259,7 +260,8 @@ compte encore comme une caméra.
   filtre des souffles. Ces
   choix deviennent les options `--duree`, `--avant` et `--ecart-min` de
   `clips.py` quand une VOD est lancée depuis **Nouvelle VOD**.
-- **Vidéos verticales** : taille et position des sous-titres. Le choix de la
+- **Vidéos verticales** : taille, position et police des sous-titres, police
+  des titres. Le choix de la
   caméra est automatique ; l'emplacement des caméras est un réglage avancé.
 - **Écran de fin** : voir ci-dessous.
 
@@ -413,6 +415,13 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   départ, puis le choix fait avec le bouton est mémorisé dans le navigateur.
   Les polices Inter et Sora (licence OFL) sont servies depuis
   `clippah/static/polices/`, sans téléchargement.
+- **Polices des vidéos** : Inter, Montserrat, Poppins, Anton, Bangers (licence OFL)
+  et Luckiest Guy (licence Apache 2.0), listées dans `polices.py`. Les sous-titres,
+  les titres et l'écran de fin ont chacun leur police dans **Paramètres** ; un clip
+  peut avoir les siennes dans **Export**, et chaque texte de l'intro, de l'outro et de
+  la miniature aussi. `outils/preparer_polices.py` leur donne la hauteur de ligne
+  d'Inter et un nom propre à Clippah. Pour en ajouter une : ce script, sa licence,
+  `polices.py` et `interface.css`.
 - Un écran : liste des clips, lecteur vidéo, sous-titres SRT synchronisés
   affichés sur la vidéo, boutons **Garder** (`G`), **Jeter** (`J`) et
   **Agrandir** (`F`).

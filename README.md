@@ -89,9 +89,9 @@ tu n'as rien à changer. Sinon, chaque onglet règle une chose :
 
 | Onglet | Ce que tu peux faire |
 |---|---|
-| **Sous-titres** | Corriger le texte, en ajouter, changer leur hauteur |
+| **Sous-titres** | Corriger le texte, en ajouter, changer leur hauteur et leur police |
 | **Cadrage** | Choisir ce qu'on voit à chaque moment : ta caméra, le jeu ou les deux |
-| **Titres** | Afficher un titre en haut de la vidéo |
+| **Titres** | Afficher un titre en haut de la vidéo, avec la police de ton choix |
 | **Coupes** | Revoir les passages retirés, les ajuster ou les remettre |
 | **Musique** | Ajouter un morceau et régler son volume |
 | **YouTube** | Préparer le titre et la description, puis envoyer la vidéo |
@@ -158,8 +158,8 @@ double de place libre pendant sa création.
 ## Les autres pages
 
 - **Paramètres** : tout s'enregistre tout seul et sert aux prochaines vidéos. Tu y
-  règles la durée des clips, la sensibilité, la taille et la position des sous-titres,
-  l'écran de fin (logo et texte) et la connexion à YouTube. Pour appliquer un
+  règles la durée des clips, la sensibilité, la taille, la position et la police des
+  textes, l'écran de fin (logo et texte) et la connexion à YouTube. Pour appliquer un
   changement aux vidéos déjà faites, utilise **Refaire toutes les vidéos** dans le menu
   **⋯** d'**Export**.
 - **Stockage** : montre la place prise par chaque dossier de clips. Tu peux supprimer

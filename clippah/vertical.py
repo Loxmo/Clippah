@@ -22,7 +22,6 @@ from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -35,14 +34,14 @@ from media import (
     oublier_encodeur,
     probe_media,
 )
+import polices
+from polices import POLICE_DEFAUT, POLICES
 from sous_titres import Caption
 
 LARGEUR, HAUTEUR = 1080, 1920
 SOURCE_LARGEUR, SOURCE_HAUTEUR = 1920, 1080
 CADRAGES = ("camera-jeu", "jeu-large", "jeu-plein", "camera-seule", "camera-pleine")
 
-POLICE = Path(__file__).with_name("static") / "polices" / "Inter-ExtraBold.otf"
-POLICE_NOM = "Inter ExtraBold"
 TAILLE_TEXTE = 84
 CARACTERES_PAR_LIGNE = 18
 
@@ -111,6 +110,8 @@ class Reglages:
     centre_jeu: float = 0.5
     centre_camera: float = 0.5
     taille_texte: int = TAILLE_TEXTE
+    police: str = POLICE_DEFAUT
+    police_titre: str = POLICE_DEFAUT
 
 
 @dataclass(frozen=True)
@@ -127,6 +128,9 @@ class Montage:
     titres: tuple[Caption, ...] = ()
     musique: Path | None = None
     volume_musique: float = 0.15
+    # Polices choisies pour ce clip ; ``None`` : celles des réglages.
+    police: str | None = None
+    police_titre: str | None = None
 
     def __post_init__(self) -> None:
         if not self.plans or self.plans[0].debut != 0:
@@ -152,6 +156,7 @@ class Outro:
     logo: Path | None = None
     texte: str = ""
     duree: float = 2.0
+    police: str = POLICE_DEFAUT
 
     def __post_init__(self) -> None:
         if self.logo is None and not self.texte.strip():
@@ -447,6 +452,16 @@ def _evenement_outro(outro: Outro, instant: float) -> str:
     )
 
 
+def polices_utilisees(montage: Montage, outro: Outro | None) -> tuple[str, str, str]:
+    """Polices des sous-titres, des titres et de l'écran de fin."""
+    reglages = montage.reglages
+    return (
+        montage.police or reglages.police,
+        montage.police_titre or reglages.police_titre,
+        outro.police if outro else POLICE_DEFAUT,
+    )
+
+
 def construire_ass(
     captions: Sequence[Caption],
     plans: Sequence[Plan],
@@ -461,6 +476,9 @@ def construire_ass(
     """
     montage = montage or Montage((Plan(0, "jeu-large"),))
     taille = montage.reglages.taille_texte
+    texte, titre, fin = (
+        POLICES[cle].nom_ass for cle in polices_utilisees(montage, outro)
+    )
     entete = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {LARGEUR}
@@ -471,11 +489,11 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, \
 Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Texte,{POLICE_NOM},{taille},&H00FFFFFF,&H00000000,&H00000000,\
+Style: Texte,{texte},{taille},&H00FFFFFF,&H00000000,&H00000000,\
 0,0,1,7,0,5,120,120,0,1
-Style: Titre,{POLICE_NOM},{TAILLE_TITRE},&H00000000,&H00FFFFFF,&H00FFFFFF,\
+Style: Titre,{titre},{TAILLE_TITRE},&H00000000,&H00FFFFFF,&H00FFFFFF,\
 0,0,3,16,0,5,120,120,0,1
-Style: Fin,{POLICE_NOM},{TAILLE_TEXTE},&H00FFFFFF,&H00000000,&H00000000,\
+Style: Fin,{fin},{TAILLE_TEXTE},&H00FFFFFF,&H00000000,&H00000000,\
 0,0,1,7,0,5,120,120,0,1
 
 [Events]
@@ -555,8 +573,6 @@ def creer_vertical(
     if outro and outro.logo and not outro.logo.is_file():
         raise MediaError(f"Logo de l'écran de fin introuvable : {outro.logo}")
     avec_texte = bool(captions or montage.titres or (outro and outro.texte))
-    if avec_texte and not POLICE.is_file():
-        raise MediaError(f"Police des sous-titres introuvable : {POLICE}")
 
     provisoire = sortie.with_name(f"{sortie.stem}.en-cours{sortie.suffix}")
     with tempfile.TemporaryDirectory(prefix="clips_vertical_") as dossier:
@@ -570,7 +586,7 @@ def creer_vertical(
                 ),
                 encoding="utf-8",
             )
-            shutil.copyfile(POLICE, Path(dossier, POLICE.name))
+            polices.copier(polices_utilisees(montage, outro), Path(dossier))
         commande = [
             tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
             "-i", str(source),
