@@ -83,6 +83,23 @@ Taille observée : `1 624 555 275` octets, SHA-256
 n'est pas versionné (ignoré par `.gitignore` via `models/ggml-*.bin`). Le petit
 modèle `small` a été abandonné au profit de `large-v3-turbo`.
 
+## Créer Clippah.exe
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-exe.txt
+.\.venv\Scripts\python.exe clippah\outils\construire_exe.py
+```
+
+`Clippah.exe` et `Clippah-fichiers\` apparaissent dans le dossier du projet. Refais la
+deuxième commande après chaque changement du code, avec Clippah fermé : l'exécutable
+contient une copie du code.
+
+L'exécutable contient Python, mais pas FFmpeg, whisper.cpp, les modèles de `models\`
+ni Ollama : il faut toujours les installer.
+
+Sans exécutable, Clippah se lance aussi avec `.\.venv\Scripts\python.exe interface.py`,
+puis http://127.0.0.1:5000 dans le navigateur.
+
 ## Ollama (facultatif)
 
 Ollama sert à proposer des titres dans **Export** et à **Choisir aussi selon le

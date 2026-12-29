@@ -8,13 +8,14 @@ options des scripts, le fonctionnement interne, les mesures et les limites connu
 ```
 interface.py        lance Clippah
 clippah/            tout le code
+  application.py    point d'entrée de Clippah.exe
   interface.py      pages et adresses de l'interface
   generation.py     analyse d'une nouvelle VOD
   bibliotheque.py   liste des clips et choix garder / jeter
   commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
   static/ templates/
-  outils/           diagnostic.py et notation.py, pas utilisés au quotidien
+  outils/           construire_exe.py, diagnostic.py et notation.py
 tests/              tests automatiques
 docs/               installation et détails techniques
 models/             modèles Whisper et Silero
@@ -519,7 +520,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `371 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `382 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.

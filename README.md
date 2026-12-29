@@ -6,16 +6,15 @@ sont jamais modifiées.
 
 ## Lancer Clippah
 
-Ouvre PowerShell dans le dossier du projet, puis tape :
+Double-clique sur `Clippah.exe`, dans le dossier du projet. Une fenêtre noire s'ouvre,
+puis Clippah s'affiche dans ton navigateur. Garde la fenêtre noire ouverte pendant que
+tu t'en sers, et ferme-la pour arrêter.
 
-```powershell
-.\.venv\Scripts\python.exe interface.py
-```
+Tu peux créer un raccourci vers `Clippah.exe`, mais laisse le fichier à sa place : il a
+besoin du dossier `Clippah-fichiers\` et retrouve tes clips à côté de lui.
 
-Ouvre ensuite http://127.0.0.1:5000 dans ton navigateur. Laisse PowerShell ouvert
-pendant que tu utilises Clippah. Pour arrêter, appuie sur `Ctrl+C`.
-
-Première fois sur un PC ? Suis [l'installation](docs/installation.md).
+Première fois sur un PC, ou `Clippah.exe` absent ? Suis
+[l'installation](docs/installation.md).
 
 ## Faire une vidéo
 
@@ -108,7 +107,7 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
 ## En cas de problème
 
 - **FFmpeg est introuvable** : installe-le avec `winget install Gyan.FFmpeg`, puis
-  rouvre PowerShell.
+  relance Clippah.
 - **« Aucun encodeur H.264 utilisable »** : mets à jour les pilotes de ta carte
   graphique et vérifie l'installation de FFmpeg.
 - **Les sous-titres ne se font pas** : vérifie whisper.cpp et son modèle dans

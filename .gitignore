@@ -46,3 +46,8 @@ jeton.json
 
 # Modèles Whisper téléchargés (non versionnés)
 models/ggml-*.bin
+
+# Exécutable créé par clippah/outils/construire_exe.py
+/Clippah.exe
+/Clippah-fichiers/
+/build/

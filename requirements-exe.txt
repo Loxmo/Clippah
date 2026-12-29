@@ -1,0 +1,2 @@
+# Pour créer Clippah.exe (voir docs/installation.md)
+pyinstaller==6.22.3
