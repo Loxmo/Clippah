@@ -272,7 +272,8 @@ class FileAttente:
         with self._verrou:
             if not self._elements:
                 return {}
-            plan = self._plan(self._clips())
+            # Seuls les clips en attente ont besoin d'une date prévue.
+            plan = self._plan(self._clips()) if self._de(ATTENTE) else {}
             resume: dict[str, dict[str, Any]] = {}
             for element in self._elements:
                 deja = resume.get(element["cle"])

@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -98,15 +99,30 @@ def _lire_source_json(serie_dir: Path) -> str | None:
     return identifiant_source(donnees)
 
 
+def _fichiers_clips_csv(racine: Path) -> list[Path]:
+    """Tous les ``clips.csv`` sous ``racine``, triés, sans suivre les liens."""
+    trouves: list[Path] = []
+    dossiers = [str(racine)]
+    while dossiers:
+        try:
+            with os.scandir(dossiers.pop()) as entrees:
+                for entree in entrees:
+                    if os.path.normcase(entree.name) == "clips.csv":
+                        trouves.append(Path(entree.path))
+                    if entree.is_dir(follow_symlinks=False):
+                        dossiers.append(entree.path)
+        except OSError:
+            continue
+    return sorted(trouves, key=lambda p: p.relative_to(racine).as_posix())
+
+
 def _serie_en_echec(serie_dir: Path, racine: Path) -> bool:
     """Vrai si la serie ou un dossier parent sous clips/ marque un echec."""
-    courant = serie_dir
-    while courant != racine and _est_sous(courant, racine):
+    courant = racine
+    for partie in serie_dir.relative_to(racine).parts:
+        courant = courant / partie
         if (courant / ECHEC_FILENAME).exists():
             return True
-        if courant.parent == courant:
-            break
-        courant = courant.parent
     return False
 
 
@@ -133,10 +149,7 @@ def _nom_serie(serie: str, source: dict[str, Any] | None) -> str:
 def noms_series(clips_dir: str | Path) -> dict[str, str]:
     """Nom lisible de chaque dossier de clips, sans deux fois le même nom."""
     racine = Path(clips_dir)
-    series = sorted(
-        (p.parent for p in racine.rglob("clips.csv") if p.parent != racine),
-        key=lambda p: p.relative_to(racine).as_posix(),
-    )
+    series = [p.parent for p in _fichiers_clips_csv(racine) if p.parent != racine]
     noms: dict[str, str] = {}
     pris: set[str] = set()
     for dossier in series:
@@ -195,6 +208,21 @@ def _est_sous(chemin: Path, racine: Path) -> bool:
     return True
 
 
+def _video_sure(video: Path, racine: Path, serie_sure: bool) -> bool:
+    """Vrai si la vidéo existe et reste sous ``racine``, liens compris.
+
+    ``serie_sure`` : le dossier de la série est déjà vérifié. Sans lien sur les deux
+    derniers morceaux du chemin, il est alors inutile de tout résoudre à nouveau.
+    """
+    try:
+        dossier, fichier = os.lstat(video.parent), os.lstat(video)
+    except (OSError, ValueError):
+        return False
+    if serie_sure and not _lien(dossier) and not _lien(fichier):
+        return stat.S_ISREG(fichier.st_mode)
+    return _est_sous(video, racine) and video.is_file()
+
+
 def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
     """Decouvre les clips de tous les dossiers de clips contenant clips.csv.
 
@@ -206,10 +234,7 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
     racine = Path(clips_dir)
     if not racine.is_dir():
         return []
-    fichiers = sorted(
-        (p for p in racine.rglob("clips.csv") if p.is_file()),
-        key=lambda p: p.relative_to(racine).as_posix(),
-    )
+    fichiers = [p for p in _fichiers_clips_csv(racine) if p.is_file()]
     clips: list[ClipEntry] = []
     vus: set[str] = set()
     for csv_path in fichiers:
@@ -234,6 +259,7 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
             lignes = lire_clips_csv(csv_path)[1]
         except (OSError, csv.Error):
             continue
+        serie_sure = _est_sous(serie_dir, racine)
         for ligne in lignes:
             if not ligne:
                 continue
@@ -254,7 +280,7 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
             clip_id = Path(nom).stem
             dossier = serie_dir / clip_id
             video = dossier / nom
-            if not _est_sous(video, racine) or not video.is_file():
+            if not _video_sure(video, racine, serie_sure):
                 continue
             cle = clip_key(vod, debut, fin)
             if cle in vus:
@@ -289,14 +315,35 @@ def lire_sous_titres(srt: Path) -> list[dict[str, Any]]:
         return []
 
 
+@lru_cache(maxsize=4096)
+def _phrase(srt: Path, date_ns: int, taille: int) -> str:
+    """Début des paroles ; relu dès que la date ou la taille du fichier change."""
+    cues = parse_srt_cues(srt.read_text(encoding="utf-8-sig"))
+    paroles = " ".join(cue["texte"] for cue in cues)
+    return " ".join(paroles.split())[:LONGUEUR_PHRASE].strip()
+
+
 def description_clip(clip: ClipEntry, noms: dict[str, str]) -> dict[str, str]:
     """Ce qui permet de reconnaître un clip : sa VOD, son moment, ses paroles."""
-    paroles = " ".join(cue["texte"] for cue in lire_sous_titres(clip.srt))
+    try:
+        infos = clip.srt.stat()
+        phrase = _phrase(clip.srt, infos.st_mtime_ns, infos.st_size)
+    except (OSError, UnicodeDecodeError):
+        phrase = ""  # absent ou illisible pour l'instant : rien n'est retenu
     return {
         "vod_nom": noms.get(clip.serie, clip.serie),
         "moment": format_hms(clip.debut),
-        "phrase": " ".join(paroles.split())[:LONGUEUR_PHRASE].strip(),
+        "phrase": phrase,
     }
+
+
+def _lien(st: os.stat_result) -> bool:
+    """Vrai si ce ``lstat`` est celui d'un lien ou d'un point de reparse."""
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    attributs = getattr(st, "st_file_attributes", 0)
+    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    return bool(attributs & reparse)
 
 
 def _est_lien(chemin: Path) -> bool:
@@ -305,11 +352,7 @@ def _est_lien(chemin: Path) -> bool:
         st = os.lstat(chemin)
     except OSError:
         return False
-    if stat.S_ISLNK(st.st_mode):
-        return True
-    attributs = getattr(st, "st_file_attributes", 0)
-    reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
-    if attributs and reparse and (attributs & reparse):
+    if _lien(st):
         return True
     isjunction = getattr(os.path, "isjunction", None)
     if isjunction is not None:

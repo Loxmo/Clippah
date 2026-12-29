@@ -12,7 +12,13 @@ import re
 import pytest
 
 import interface
-from bibliotheque import ChoiceStore, discover_clips, noms_series, parse_srt_cues
+from bibliotheque import (
+    ChoiceStore,
+    description_clip,
+    discover_clips,
+    noms_series,
+    parse_srt_cues,
+)
 from interface import create_app
 from polices import POLICES
 
@@ -782,3 +788,43 @@ def test_clips_replies_sous_leur_vod(arbre: dict[str, Path]) -> None:
         assert html.index("liste_vod.js") < html.index(script)
         assert "ListeVod.montrer" in client.get(f"/static/{script}").get_data(as_text=True)
     assert "aria-expanded" in client.get("/static/liste_vod.js").get_data(as_text=True)
+
+
+def _jonction(lien: Path, cible: Path) -> None:
+    _winapi = pytest.importorskip("_winapi")
+    _winapi.CreateJunction(str(cible), str(lien))
+
+
+def test_un_lien_ne_fait_pas_sortir_du_dossier_clips(tmp_path: Path) -> None:
+    racine, dehors = tmp_path / "clips", tmp_path / "dehors"
+    (racine / "vod").mkdir(parents=True)
+    for nom in ("clip_01", "clip_02"):
+        (dehors / nom).mkdir(parents=True)
+        (dehors / nom / f"{nom}.mp4").write_bytes(b"x")
+    lignes = "nom,debut,fin,pic,score\nclip_01.mp4,0,30,20,1\nclip_02.mp4,40,70,60,1\n"
+    (racine / "vod" / "clips.csv").write_text(lignes, encoding="utf-8")
+    (dehors / "clips.csv").write_text(lignes, encoding="utf-8")
+    # Un clip, puis une série entière, qui pointent ailleurs.
+    _jonction(racine / "vod" / "clip_01", dehors / "clip_01")
+    _jonction(racine / "autre", dehors)
+    dans = racine / "vod" / "clip_02"
+    dans.mkdir()
+    (dans / "clip_02.mp4").write_bytes(b"x")
+
+    assert [(clip.serie, clip.clip) for clip in discover_clips(racine)] == [("vod", "clip_02")]
+
+
+def test_la_phrase_suit_le_fichier_de_sous_titres(arbre: dict[str, Path]) -> None:
+    clip = discover_clips(arbre["clips"])[0]
+    clip.srt.parent.mkdir(exist_ok=True)
+
+    def phrase(texte: str | None) -> str:
+        if texte is None:
+            clip.srt.unlink()
+        else:
+            clip.srt.write_text(f"1\n00:00:00,000 --> 00:00:01,000\n{texte}\n", encoding="utf-8")
+        return description_clip(clip, {})["phrase"]
+
+    assert [phrase("un"), phrase("deux mots"), phrase(None), phrase("trois")] == [
+        "un", "deux mots", "", "trois"
+    ]  # fmt: skip
