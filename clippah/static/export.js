@@ -396,16 +396,28 @@
     return index;
   }
 
+  // Les zones sont écrites pour une image 1920 x 1080 : comme dans la vidéo créée,
+  // une image d'une autre taille y tient entière, avec des bords noirs.
+  function peindre(cible, [x, y, l, h], ...place) {
+    const echelle = Math.min(1920 / source.videoWidth, 1080 / source.videoHeight);
+    const gauche = (1920 - source.videoWidth * echelle) / 2;
+    const haut = (1080 - source.videoHeight * echelle) / 2;
+    cible.fillStyle = "#000";
+    cible.fillRect(...place);
+    cible.drawImage(
+      source, (x - gauche) / echelle, (y - haut) / echelle, l / echelle, h / echelle,
+      ...place
+    );
+  }
+
   function dessinerSurFond(zone, centre, ratio, haut) {
     const { largeur, hauteur } = etat.geometrie;
     dessinFlou.filter = "blur(7px) brightness(0.55)";
-    dessinFlou.drawImage(
-      source, ...rogner(zone, largeur / hauteur, centre), 0, 0, flou.width, flou.height
+    peindre(
+      dessinFlou, rogner(zone, largeur / hauteur, centre), 0, 0, flou.width, flou.height
     );
     dessin.drawImage(flou, 0, 0, largeur, hauteur);
-    dessin.drawImage(
-      source, ...rogner(zone, ratio, centre), 0, haut, largeur, largeur / ratio
-    );
+    peindre(dessin, rogner(zone, ratio, centre), 0, haut, largeur, largeur / ratio);
   }
 
   function policeDessin(nom, taille) {
@@ -502,18 +514,12 @@
     } else if (cadrage === "camera-pleine") {
       dessinerSurFond(image, camera, 1, mesures.haut_camera_seule);
     } else if (cadrage === "jeu-plein") {
-      dessin.drawImage(
-        source, ...rogner(image, largeur / hauteur, jeu), 0, 0, largeur, hauteur
-      );
+      peindre(dessin, rogner(image, largeur / hauteur, jeu), 0, 0, largeur, hauteur);
     } else {
       const haut = mesures.hauteur_camera;
       const bas = hauteur - haut;
-      dessin.drawImage(
-        source, ...rogner(mesures.camera, largeur / haut, 0.5), 0, 0, largeur, haut
-      );
-      dessin.drawImage(
-        source, ...rogner(image, largeur / bas, jeu), 0, haut, largeur, bas
-      );
+      peindre(dessin, rogner(mesures.camera, largeur / haut, 0.5), 0, 0, largeur, haut);
+      peindre(dessin, rogner(image, largeur / bas, jeu), 0, haut, largeur, bas);
     }
     const lignes = lignesA(instant);
     const milieu = mesures.hauteur_texte[cadrage] + etat.montage.decalage_texte;

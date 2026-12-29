@@ -48,6 +48,7 @@ from media import (
 import montage_fichier
 from parametres import DEFAUTS, Parametres, reglages_video
 from vertical import (
+    CADRE_SOURCE,
     SOURCE_HAUTEUR,
     SOURCE_LARGEUR,
     Montage,
@@ -373,7 +374,7 @@ def mesurer(
     )
     for index, (zone, (largeur, hauteur)) in enumerate(zip(zones, tailles)):
         filtre += (
-            f";[z{index}]format=gray,"
+            f";[z{index}]format=gray,{CADRE_SOURCE},"
             f"pad={SOURCE_LARGEUR + 2 * MARGE}:{SOURCE_HAUTEUR + 2 * MARGE}"
             f":{MARGE}:{MARGE},crop={largeur}:{hauteur}:{zone.x}:{zone.y},"
             f"pad={colonnes}:{hauteur}[m{index + 1}]"

@@ -274,3 +274,15 @@ def test_etat_plein_ecran_sans_clignotement() -> None:
         Passage(2.0, 5.0, "pleine"),
         Passage(5.0, 6.0, "jeu"),
     ]
+
+
+@pytest.mark.parametrize("taille", ["1280:720", "2560:1440"])
+def test_camera_trouvee_dans_une_video_qui_n_est_pas_en_1080p(
+    tmp_path: Path, tools: FFmpegTools, taille: str
+) -> None:
+    filtre = f"{FOND}4,{PETITE},scale={taille}"
+    video = _video(tmp_path / "clip_01.mp4", tools, filtre)
+
+    assert montage_auto.choisir_montage(video, tools=tools).plans == (
+        Plan(0.0, "camera-jeu"),
+    )

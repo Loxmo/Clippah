@@ -368,7 +368,16 @@
     dessin.fillStyle = "#15181d";
     dessin.fillRect(0, 0, imageZone.width, imageZone.height);
     if (videoZone.readyState >= 2) {
-      dessin.drawImage(videoZone, 0, 0, imageZone.width, imageZone.height);
+      // Comme dans la vidéo créée : l'image tient entière dans le cadre 16:9.
+      const taille = Math.min(
+        imageZone.width / videoZone.videoWidth, imageZone.height / videoZone.videoHeight
+      );
+      const largeur = videoZone.videoWidth * taille;
+      const hauteur = videoZone.videoHeight * taille;
+      dessin.drawImage(
+        videoZone, (imageZone.width - largeur) / 2, (imageZone.height - hauteur) / 2,
+        largeur, hauteur
+      );
     }
     dessin.font = "600 16px Inter, sans-serif";
     dessin.textBaseline = "middle";

@@ -40,6 +40,13 @@ from sous_titres import Caption
 
 LARGEUR, HAUTEUR = 1080, 1920
 SOURCE_LARGEUR, SOURCE_HAUTEUR = 1920, 1080
+# Les zones sont écrites pour cette taille : toute autre image y est ramenée,
+# entière, avec des bords noirs si sa forme est différente.
+CADRE_SOURCE = (
+    f"scale={SOURCE_LARGEUR}:{SOURCE_HAUTEUR}"
+    ":force_original_aspect_ratio=decrease:flags=lanczos,"
+    f"pad={SOURCE_LARGEUR}:{SOURCE_HAUTEUR}:-1:-1,setsar=1"
+)
 CADRAGES = ("camera-jeu", "jeu-large", "jeu-plein", "camera-seule", "camera-pleine")
 
 TAILLE_TEXTE = 84
@@ -363,7 +370,7 @@ def construire_filtre(
     plans = _plans_gardes(montage, duree)
     noms = [f"p{index}" for index in range(len(plans))]
     filtres = [
-        f"[0:v]setsar=1,split={len(plans)}" + "".join(f"[{nom}e]" for nom in noms)
+        f"[0:v]{CADRE_SOURCE},split={len(plans)}" + "".join(f"[{nom}e]" for nom in noms)
     ]
     for nom, (debut, fin, cadrage) in zip(noms, plans):
         bornes = f"start={debut:.3f}"

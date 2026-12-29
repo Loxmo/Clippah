@@ -154,3 +154,38 @@ def test_sous_titres_absents_signales(
 
     assert vertical.main([str(clip)]) == 1
     assert "Sous-titres introuvables" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "taille", ["1280x720", "3840x2160", "640x480", "608x1080", "2560x1080"]
+)
+def test_autre_taille_que_1080p_tient_entiere(
+    tmp_path: Path, tools: FFmpegTools, taille: str
+) -> None:
+    source = tmp_path / "clip_01.mp4"
+    subprocess.run(
+        # Rouge à gauche, bleu à droite : les deux doivent rester visibles.
+        [tools.ffmpeg, "-v", "error", "-y", "-f", "lavfi"]
+        + ["-i", f"color=red:s={taille}:r=10:d=1,drawbox=iw/2:0:iw/2:ih:blue:fill"]
+        + ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+        + [str(source)],
+        check=True,
+    )
+    sortie = vertical.creer_vertical(
+        source,
+        tmp_path / "vertical.mp4",
+        Montage((Plan(0, "jeu-large"),), REGLAGES),
+        encodeur="libx264",
+        tools=tools,
+    )
+    image = subprocess.run(
+        [tools.ffmpeg, "-v", "error", "-i", str(sortie), "-frames:v", "1"]
+        + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        capture_output=True,
+        check=True,
+    ).stdout
+    assert len(image) == 1080 * 1920 * 3
+    ligne = (vertical.HAUT_JEU_LARGE + 405) * 1080
+    gauche, droite = (image[(ligne + x) * 3 :][:3] for x in (480, 600))
+    assert gauche[0] > 150 and gauche[2] < 100
+    assert droite[2] > 150 and droite[0] < 100
