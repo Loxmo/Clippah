@@ -6,7 +6,7 @@ sont jamais modifiées.
 
 ## Télécharger
 
-[Télécharge Clippah v2 pour Windows](telechargement/Clippah-v2-windows.zip) (48 Mo),
+Télécharge le zip de Clippah pour Windows depuis [la page Releases](../../releases),
 puis extrais tout le zip avant de lancer `Clippah.exe`. Garde toujours `Clippah.exe` à
 côté du dossier `Clippah-fichiers\` : il ne marche pas sans lui.
 

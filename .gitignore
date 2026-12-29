@@ -51,3 +51,7 @@ models/ggml-*.bin
 /Clippah.exe
 /Clippah-fichiers/
 /build/
+
+# Zip à télécharger : il passe par les releases GitHub, jamais par le dépôt
+/telechargement/
+*.zip
