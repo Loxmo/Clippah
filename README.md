@@ -131,7 +131,16 @@ format du live. Rien n'est automatique : tu choisis les VOD qui le méritent.
 3. Retire, déplace, rallonge ou raccourcis les passages. **Ajouter un moment** propose
    le meilleur moment suivant, et **Annuler** revient en arrière.
 
-Tout s'enregistre tout seul. La création de la vidéo n'est pas encore disponible.
+4. Dans **Intro et outro**, ajoute un écran avec ton logo et un texte, comme sur les
+   clips, ou ta propre vidéo (60 secondes au plus).
+5. Clique sur **Créer la vidéo**. Tu peux ensuite la regarder dans **Vidéo créée** et la
+   télécharger.
+6. Dans **YouTube**, écris le titre et la description, puis **Envoyer en privé**. Tu
+   publies la vidéo toi-même dans YouTube Studio. Si tu donnes un nom à au moins trois
+   passages, Clippah ajoute les chapitres.
+
+Tout s'enregistre tout seul. Une vidéo de 12 minutes pèse environ 1 Go, et il faut le
+double de place libre pendant sa création.
 
 ## Les autres pages
 
@@ -151,6 +160,7 @@ Tout s'enregistre tout seul. La création de la vidéo n'est pas encore disponib
 | `clips\` | Tes clips, leurs sous-titres et leurs vidéos verticales |
 | `choix.csv` | Tes choix garder ou jeter |
 | `parametres\` | Tes réglages, ton logo, tes musiques, ta file d'attente et tes best of |
+| `best_of\` | Les vidéos des best of, une par VOD |
 | `%LOCALAPPDATA%\Clippah\youtube` | Ta connexion YouTube : ne partage pas ce dossier |
 | `%LOCALAPPDATA%\Clippah\journal.txt` | Les messages d'erreur de `Clippah.exe` |
 

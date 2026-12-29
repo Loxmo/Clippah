@@ -49,6 +49,9 @@ file_attente.json*
 # Réglages, logo et musiques choisis dans l'onglet Paramètres
 /parametres/
 
+# Vidéos des best of
+/best_of/
+
 # Journaux, bases locales et fichiers provisoires
 journal.txt
 *.log

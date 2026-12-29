@@ -217,6 +217,8 @@ def _travail_en_cours(app: Any) -> str | None:
         return "Une analyse de VOD est en cours."
     if app.extensions["best_ofs"].est_en_cours():
         return "Un best of est en préparation."
+    if app.extensions["creations_best_of"].est_en_cours():
+        return "La vidéo d'un best of est en création."
     try:
         app.extensions["file_export"].executer_si_inactive(lambda: None)
         app.extensions["envois"].executer_si_inactif(lambda: None)

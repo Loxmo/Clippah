@@ -14,6 +14,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 import http.client
 import json
+import mmap
 import os
 from pathlib import Path
 import threading
@@ -38,6 +39,8 @@ DESCRIPTION_MAX = 5000
 # Google demande un multiple de 256 Kio ; petit, pour que l'avancement soit suivi.
 MORCEAU = 2 * 1024 * 1024
 DELAI_MORCEAU = 120.0
+# Au-delà, la vidéo est lue au fur et à mesure et part en plus gros morceaux.
+GROSSE_VIDEO = 200 * 1024 * 1024
 # Attentes entre deux essais, en secondes : environ 5 minutes de coupure.
 ATTENTES = (1, 2, 4, 8, 16, 30, 60, 60, 60, 60)
 INCERTAIN = (
@@ -177,12 +180,13 @@ class _Transfert:
 
     def __init__(
         self,
-        contenu: bytes,
+        contenu: bytes | mmap.mmap,
         jeton: Callable[[], str],
         avancer: Callable[[int], None],
         arret: threading.Event,
     ) -> None:
         self._contenu = contenu
+        self._morceau = MORCEAU * (4 if len(contenu) > GROSSE_VIDEO else 1)
         self._jeton = jeton
         self._avancer = avancer
         self._arret = arret
@@ -199,7 +203,7 @@ class _Transfert:
                 # Demande à YouTube ce qu'il a reçu, sans rien envoyer.
                 corps, plage = b"", f"bytes */{total}"
             else:
-                corps = self._contenu[recus : recus + MORCEAU]
+                corps = self._contenu[recus : recus + self._morceau]
                 fin = recus + len(corps)
                 plage = f"bytes {recus}-{fin - 1}/{total}"
                 self.fin_partie = self.fin_partie or fin == total
@@ -300,6 +304,18 @@ def _octets_recus(plage: str | None) -> int:
         raise YouTubeErreur("Réponse de YouTube illisible.") from None
 
 
+def _lire_contenu(video: Path) -> bytes | mmap.mmap:
+    """Vidéo à envoyer.
+
+    Un short est lu d'un coup : il peut être refait pendant l'envoi. Un best of
+    est trop gros pour la mémoire, mais une nouvelle version a un autre nom.
+    """
+    if video.stat().st_size <= GROSSE_VIDEO:
+        return video.read_bytes()
+    with video.open("rb") as fichier:
+        return mmap.mmap(fichier.fileno(), 0, access=mmap.ACCESS_READ)
+
+
 class Envois:
     """Un seul envoi à la fois, dans un fil d'exécution séparé."""
 
@@ -394,8 +410,7 @@ class Envois:
             version = video.stat().st_mtime_ns
             if version_attendue not in (None, version):
                 raise EnvoiRefuse("La vidéo vient de changer.")
-            # Lue d'un coup : la vidéo peut être refaite pendant l'envoi.
-            contenu = video.read_bytes()
+            contenu = _lire_contenu(video)
             if not contenu:
                 raise EnvoiRefuse("La vidéo est vide. Refais-la.")
             # Noté avant l'envoi : si Clippah est fermé, le doute reste visible.
@@ -409,7 +424,7 @@ class Envois:
         self,
         cle: str,
         clip: Path,
-        contenu: bytes,
+        contenu: bytes | mmap.mmap,
         version: int,
         titre: str,
         description: str,
@@ -442,6 +457,8 @@ class Envois:
         except Exception as exc:  # Le bouton ne doit jamais rester bloqué.
             exception = exc
             erreur = f"Envoi interrompu ({type(exc).__name__})."
+        if isinstance(contenu, mmap.mmap):
+            contenu.close()
         with self._verrou:
             fiche = lire(clip)
             if video is not None:

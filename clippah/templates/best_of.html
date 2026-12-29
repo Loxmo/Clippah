@@ -51,7 +51,15 @@
 
     <div id="atelier" class="atelier" hidden>
       <section class="atelier-image" aria-label="Aperçu">
-        <div class="zone-video"><video id="video-vod" preload="metadata" playsinline></video></div>
+        <div class="bascule" role="group" aria-label="Vidéo affichée">
+          <button id="btn-voir-montage" type="button" aria-pressed="true">Montage</button>
+          <button id="btn-voir-video" type="button" aria-pressed="false" disabled>Vidéo créée</button>
+        </div>
+        <div class="zone-video">
+          <video id="video-vod" preload="metadata" playsinline></video>
+          <video id="video-creee" controls playsinline preload="metadata" hidden></video>
+        </div>
+        <div id="frise-best-of" class="frise-best-of" role="group" aria-label="Frise du best of"></div>
         <div class="atelier-commandes">
           <button id="btn-lecture" class="bouton action" type="button">Lire</button>
           <button id="btn-precedent" class="bouton secondaire" type="button">Précédent</button>
@@ -73,11 +81,34 @@
             <button class="bouton secondaire" type="button" data-borne="{{ borne }}" data-ici>{{ ici }}</button>
           </div>
           {% endfor %}
+          <div class="champ">
+            <label for="titre-passage">Nom de ce passage (facultatif, sert aux chapitres YouTube)</label>
+            <input id="titre-passage" type="text" maxlength="{{ titre_max }}" autocomplete="off" placeholder="Le pont s'écroule">
+          </div>
         </div>
       </section>
 
-      <section aria-label="Passages du best of">
-        <p id="total" class="total" aria-live="polite"></p>
+      <section class="atelier-reglages" aria-label="Montage du best of">
+        <div class="creation">
+          <div>
+            <p id="total" class="total" aria-live="polite"></p>
+            <p id="creation-etat" class="message" role="status" aria-live="polite"></p>
+          </div>
+          <button id="btn-creer" class="bouton action" type="button">Créer la vidéo</button>
+          <button id="btn-creer-annuler" class="bouton secondaire" type="button" hidden>Annuler</button>
+          <a id="lien-telecharger" class="bouton secondaire" hidden>Télécharger</a>
+        </div>
+        <div id="creation-barre" class="barre-progression" role="progressbar" aria-label="Création de la vidéo" aria-valuemin="0" aria-valuemax="100" hidden>
+          <span id="creation-remplie" class="barre-progression-remplie"></span>
+        </div>
+
+        <div class="onglets" role="tablist" aria-label="Montage">
+          <button id="onglet-passages" role="tab" type="button" aria-controls="panneau-passages" aria-selected="true">Passages</button>
+          <button id="onglet-ecrans" role="tab" type="button" aria-controls="panneau-ecrans" aria-selected="false" tabindex="-1">Intro et outro</button>
+          <button id="onglet-youtube" role="tab" type="button" aria-controls="panneau-youtube" aria-selected="false" tabindex="-1">YouTube</button>
+        </div>
+
+        <div id="panneau-passages" role="tabpanel" aria-labelledby="onglet-passages">
         <p id="total-aide" class="aide"></p>
         <div class="actions">
           <button id="btn-ajouter" class="bouton secondaire" type="button">Ajouter un moment</button>
@@ -86,6 +117,75 @@
           <button id="btn-refaire" class="bouton secondaire" type="button">Tout refaire…</button>
         </div>
         <ol id="liste-passages" class="liste-file"></ol>
+        </div>
+
+        <div id="panneau-ecrans" class="reglages-best-of" role="tabpanel" aria-labelledby="onglet-ecrans" hidden>
+          {% for nom, libelle in [("intro", "Intro"), ("outro", "Outro")] %}
+          <fieldset class="ecran-best-of" data-ecran="{{ nom }}">
+            <legend>{{ libelle }}</legend>
+            <div class="champ">
+              <label for="{{ nom }}-type">{{ "Au début" if nom == "intro" else "À la fin" }} de la vidéo</label>
+              <select id="{{ nom }}-type">
+                <option value="aucun">Rien</option>
+                <option value="ecran">Logo et texte, comme sur les clips</option>
+                <option value="video">Ma propre vidéo</option>
+              </select>
+            </div>
+            <div id="{{ nom }}-options-ecran" class="ecran-options">
+              <div class="champ">
+                <label for="{{ nom }}-texte">Texte</label>
+                <input id="{{ nom }}-texte" type="text" maxlength="{{ texte_max }}" autocomplete="off" placeholder="{{ "Best of du live" if nom == "intro" else "En live sur Twitch" }}">
+              </div>
+              <label class="option" for="{{ nom }}-duree">
+                Durée
+                <input id="{{ nom }}-duree" type="number" min="{{ ecran_min }}" max="{{ ecran_max }}" step="0.5">
+                secondes
+              </label>
+              <p id="{{ nom }}-logo" class="aide">Le logo se choisit dans <a href="{{ url_for('page_parametres') }}">Paramètres</a>.</p>
+            </div>
+            <div id="{{ nom }}-options-video" class="ecran-options">
+              <button id="{{ nom }}-choisir" class="bouton secondaire" type="button">Choisir la vidéo…</button>
+              <p id="{{ nom }}-fichier" class="aide"></p>
+            </div>
+            <img id="{{ nom }}-apercu" class="ecran-apercu" alt="Aperçu de l'{{ nom }}" hidden>
+            <p id="{{ nom }}-message" class="message" role="status" aria-live="polite"></p>
+          </fieldset>
+          {% endfor %}
+        </div>
+
+        <div id="panneau-youtube" class="reglages-best-of" role="tabpanel" aria-labelledby="onglet-youtube" hidden>
+          <div class="champ">
+            <label for="youtube-titre">Titre</label>
+            <input id="youtube-titre" type="text" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">
+          </div>
+          <div class="champ">
+            <label for="youtube-description">Description (facultative)</label>
+            <textarea id="youtube-description" rows="4" maxlength="5000"></textarea>
+          </div>
+          <label class="option" for="youtube-chapitres">
+            <input id="youtube-chapitres" type="checkbox">
+            Ajouter les chapitres à la fin de la description
+          </label>
+          <pre id="chapitres" class="chapitres" hidden></pre>
+          <p id="chapitres-aide" class="aide"></p>
+          <p class="aide">
+            La vidéo part <strong>en privé</strong> : tu la vérifies et tu la publies toi-même dans
+            YouTube Studio. Elle est classée dans «&nbsp;Jeux vidéo&nbsp;» et déclarée
+            «&nbsp;non conçue pour les enfants&nbsp;».
+          </p>
+          <div class="actions">
+            <button id="btn-youtube-envoyer" class="bouton action" type="button">Envoyer en privé</button>
+            <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
+            <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio</a>
+          </div>
+          <p id="youtube-connexion" class="aide" hidden>
+            Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
+          </p>
+          <p id="youtube-etat" class="message" role="status" aria-live="polite"></p>
+          <div id="youtube-barre" class="barre-progression" role="progressbar" aria-label="Avancement de l'envoi" aria-valuemin="0" aria-valuemax="100" hidden>
+            <span id="youtube-remplie" class="barre-progression-remplie"></span>
+          </div>
+        </div>
       </section>
     </div>
   </main>

@@ -19,6 +19,7 @@ clippah/            tout le code
   musique.py        alertes « musique possible » à côté des clips
   best_of.py        passages du best of de chaque VOD
   modeles/          modèle YAMNet, livré avec Clippah
+  montage_best_of.py  vidéo 16:9 du best of : intro, passages, outro
   static/ templates/
   outils/           construire_exe.py, diagnostic.py et notation.py
 tests/              tests automatiques
@@ -332,8 +333,8 @@ publication : le PC peut être éteint.
 
 ### Best of
 
-`best_of.py` garde un best of par VOD dans `parametres/best_of/`. Pour l'instant, il
-prépare seulement la liste des passages.
+`best_of.py` garde un best of par VOD dans `parametres/best_of/`, et
+`montage_best_of.py` en fait une vidéo dans `best_of/`.
 
 - **Choix** : clips gardés de `choix.csv` d'abord, puis moments forts du plus fort au
   moins fort, jusqu'à la durée voulue (3 à 14 minutes). La détection est celle de
@@ -344,6 +345,17 @@ prépare seulement la liste des passages.
   jamais le même moment. Un moment retiré n'est pas reproposé par **Ajouter un moment**.
 - **VOD** : elle est seulement lue. Si elle a été déplacée, la page demande où elle est
   et refuse un fichier d'une autre taille.
+- **Vidéo** : 1920 x 1080, à la cadence de la VOD, 12 Mbit/s avec `h264_amf`. Chaque
+  passage est encodé à part avec un son brut de la même durée exacte, puis tout est
+  assemblé sans réencoder l'image. L'image et le son ne se décalent donc pas.
+- **Intro et outro** : un logo et un texte sur l'image voisine floutée, ou une vidéo de
+  60 secondes au plus. L'outro reprend au départ l'écran de fin des clips.
+- **Nom du fichier** : chaque création a un nouveau nom, puis l'ancienne vidéo est
+  effacée. Windows refuse de remplacer un fichier en cours de lecture ou d'envoi.
+- **Chapitres** : seulement si au moins 3 passages nommés font 10 secondes ou plus,
+  comme YouTube le demande. Le premier commence toujours à 0:00.
+- **Envoi** : toujours en privé, avec le même code que les shorts. Au-delà de 200 Mo, la
+  vidéo est lue au fur et à mesure au lieu d'être chargée en mémoire.
 
 ### Écran de fin (logo et texte)
 

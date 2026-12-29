@@ -25,6 +25,7 @@ MINUTES_MIN, MINUTES_MAX = 3, 14
 DUREE_MAX = 14.5 * 60
 ECART_FUSION = 5.0  # deux passages plus proches n'en font qu'un
 DUREE_MIN = 3.0
+TITRE_MAX = 80
 _TOLERANCE = 0.01
 
 Bornes = tuple[float, float]
@@ -180,6 +181,18 @@ def _fiche_valide(fiche: Any) -> bool:
     )
 
 
+def _titre(valeur: Any) -> str:
+    """Nom d'un passage, qui sert aux chapitres de YouTube."""
+    if not isinstance(valeur, str):
+        raise BestOfErreur("Nom de passage attendu.")
+    titre = " ".join(valeur.split())
+    if len(titre) > TITRE_MAX or any(signe in titre for signe in "<>"):
+        raise BestOfErreur(
+            f"Un nom fait {TITRE_MAX} caractères au plus, sans les signes < et >."
+        )
+    return titre
+
+
 class BestOfs:
     """Best of enregistrés, et préparation en arrière-plan, une à la fois."""
 
@@ -284,6 +297,11 @@ class BestOfs:
                     "candidats": candidats,
                 }
                 with self._verrou:
+                    # Intro, outro, textes et vidéo créée ne dépendent pas du choix.
+                    ancienne = self.lire(ident) or {}
+                    for cle in ("montage", "video"):
+                        if cle in ancienne:
+                            fiche[cle] = ancienne[cle]
                     self._ecrire(ident, fiche)
             except Exception as exc:
                 erreur = f"Préparation impossible : {exc}"
@@ -333,10 +351,20 @@ class BestOfs:
                 bornes = (round(debut, 3), round(fin, 3))
                 if any(_touche(bornes, (p["debut"], p["fin"])) for p in passages):
                     raise BestOfErreur("Deux passages montrent le même moment.")
-                passages.append({**connu, "debut": bornes[0], "fin": bornes[1]})
+                passage = {**connu, "debut": bornes[0], "fin": bornes[1]}
+                titre = _titre(element.get("titre", connu.get("titre", "")))
+                passage.pop("titre", None)
+                if titre:
+                    passage["titre"] = titre
+                passages.append(passage)
             fiche["passages"] = passages
             fiche["retires"] = list(connus.values())
             self._ecrire(ident, fiche)
+
+    def noter(self, ident: str, cle: str, valeur: Any) -> None:
+        """Garde les réglages du montage (``montage``) ou la vidéo (``video``)."""
+        with self._verrou:
+            self._ecrire(ident, {**self._modifiable(ident), cle: valeur})
 
     def ajouter(self, ident: str) -> str:
         """Ajoute le meilleur moment pas encore vu, à sa place dans la VOD."""

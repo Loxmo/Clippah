@@ -48,6 +48,7 @@ from generation import (
     ouvrir_dialogue_vod,
 )
 from media import MediaError
+import montage_best_of
 import montage_fichier
 import musique
 from parametres import DEFAUTS, TAILLE_LOGO_MAX, TAILLE_MUSIQUE_MAX, Parametres
@@ -151,6 +152,7 @@ def create_app(
     analyses_musique = musique.Analyses(
         Path(choix_csv).resolve().parent / "parametres" / "musique.json"
     )
+    creations = montage_best_of.Creations(Path(choix_csv).resolve().parent / "best_of")
     # Une seule demande à l'IA à la fois : elle occupe la carte graphique.
     verrou_titres = threading.Lock()
     app.config["CLIPS_DIR"] = str(racine_clips)
@@ -162,6 +164,7 @@ def create_app(
     app.extensions["file_youtube"] = file_youtube
     app.extensions["best_ofs"] = best_ofs
     app.extensions["analyses_musique"] = analyses_musique
+    app.extensions["creations_best_of"] = creations
 
     @app.context_processor
     def injecter_nom() -> dict[str, str]:
@@ -232,6 +235,10 @@ def create_app(
             minutes_max=best_of.MINUTES_MAX,
             duree_max=best_of.DUREE_MAX,
             duree_min=best_of.DUREE_MIN,
+            titre_max=best_of.TITRE_MAX,
+            texte_max=montage_best_of.TEXTE_MAX,
+            ecran_min=montage_best_of.DUREE_ECRAN_MIN,
+            ecran_max=montage_best_of.DUREE_ECRAN_MAX,
         )
 
     @app.get("/stockage")
@@ -827,6 +834,47 @@ def create_app(
             abort(404)
         return connue
 
+    def video_best_of(fiche: dict[str, Any]) -> Path | None:
+        video = fiche.get("video")
+        if not isinstance(video, dict) or not isinstance(video.get("fichier"), str):
+            return None
+        fichier = creations.dossier / Path(video["fichier"]).name
+        return fichier if fichier.is_file() else None
+
+    def etat_montage(ident: str, fiche: dict[str, Any]) -> dict[str, Any]:
+        """Réglages, vidéo créée et envoi YouTube d'un best of."""
+        reglages = montage_best_of.lire_reglages(fiche, parametres.lire())
+        fichier = video_best_of(fiche)
+        actuelle = fichier is not None and fiche["video"].get(
+            "signature"
+        ) == montage_best_of.signature(fiche, reglages, parametres.logo)
+        version = fichier.stat().st_mtime_ns if fichier else None
+        return {
+            "montage": reglages,
+            "duree_intro": montage_best_of.duree_ecran(reglages["intro"]),
+            "duree_outro": montage_best_of.duree_ecran(reglages["outro"]),
+            "chapitres": montage_best_of.chapitres(fiche["passages"], reglages),
+            "logo": parametres.logo.is_file(),
+            "creation": creations.etat(ident),
+            "video": None
+            if fichier is None
+            else {
+                "url": url_for("media_best_of", ident=ident, v=version),
+                "taille": fichier.stat().st_size,
+                "actuelle": actuelle,
+            },
+            "youtube": envois.etat(
+                f"best-of:{ident}", creations.fiche_youtube(ident), version
+            ),
+            "youtube_connecte": connexion_youtube.etat()["connecte"],
+        }
+
+    def fiche_best_of(ident: str) -> dict[str, Any]:
+        fiche = best_ofs.lire(ident)
+        if fiche is None:
+            abort(404)
+        return fiche
+
     def etat_best_of(ident: str) -> dict[str, Any]:
         clips = discover_clips(racine_clips)
         connue = vods_best_of(clips).get(ident)
@@ -850,6 +898,7 @@ def create_app(
         ]
         return {
             **reponse,
+            **etat_montage(ident, fiche),
             "minutes": fiche["minutes"],
             "duree_vod": fiche["duree_vod"],
             "video_url": url_for("media_vod", ident=ident),
@@ -934,6 +983,10 @@ def create_app(
                 )
             if manager.est_en_cours():
                 raise best_of.BestOfOccupe(MESSAGE_ANALYSE_EN_COURS)
+            if creations.est_en_cours():
+                raise best_of.BestOfOccupe(
+                    "La vidéo d'un best of est en création. Attends qu'elle soit finie."
+                )
             best_ofs.preparer(
                 connue["vod"],
                 connue["nom"],
@@ -949,6 +1002,112 @@ def create_app(
             return jsonify({"erreur": str(exc)}), 409
         except OSError as exc:
             return jsonify({"erreur": f"VOD illisible : {exc}"}), 500
+        return jsonify(etat_best_of(ident))
+
+    @app.put("/api/best-of/<ident>/montage")
+    def api_best_of_montage(ident: str):
+        """Garde l'intro, l'outro et les textes YouTube."""
+        anciens = montage_best_of.lire_reglages(fiche_best_of(ident), parametres.lire())
+        try:
+            best_ofs.noter(
+                ident,
+                "montage",
+                montage_best_of.valider_reglages(request.get_json(silent=True), anciens),
+            )
+        except (best_of.BestOfErreur, montage_best_of.MontageErreur) as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": f"Réglages non enregistrés : {exc}"}), 500
+        return jsonify(etat_best_of(ident))
+
+    @app.get("/api/best-of/<ident>/ecran/<nom>")
+    def api_best_of_ecran(ident: str, nom: str):
+        """Image de l'intro ou de l'outro, comme dans la vidéo."""
+        if nom not in ("intro", "outro"):
+            abort(404)
+        fiche = fiche_best_of(ident)
+        reglages = montage_best_of.lire_reglages(fiche, parametres.lire())
+        if reglages[nom]["type"] == "aucun":
+            abort(404)
+        try:
+            image = montage_best_of.apercu(fiche, reglages, nom, parametres.logo)
+        except (MediaError, montage_best_of.MontageErreur, OSError) as exc:
+            return jsonify({"erreur": f"Aperçu impossible : {exc}"}), 409
+        return send_file(io.BytesIO(image), mimetype="image/jpeg", max_age=0)
+
+    @app.post("/api/best-of/<ident>/creer")
+    def api_best_of_creer(ident: str):
+        fiche = fiche_best_of(ident)
+        reglages = montage_best_of.lire_reglages(fiche, parametres.lire())
+        signature = montage_best_of.signature(fiche, reglages, parametres.logo)
+        try:
+            if not Path(fiche["chemin"]).is_file():
+                raise montage_best_of.MontageErreur("Cette VOD n'est plus à sa place.")
+            if manager.est_en_cours() or best_ofs.est_en_cours():
+                raise montage_best_of.MontageErreur(MESSAGE_ANALYSE_EN_COURS)
+            creations.lancer(
+                ident,
+                Path(fiche["chemin"]),
+                montage_best_of.morceaux(fiche, reglages, parametres.logo),
+                parametres.logo,
+                lambda fichier: best_ofs.noter(
+                    ident, "video", {"fichier": fichier, "signature": signature}
+                ),
+            )
+        except montage_best_of.MontageErreur as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        return jsonify(etat_best_of(ident))
+
+    @app.post("/api/best-of/<ident>/creer/annuler")
+    def api_best_of_creer_annuler(ident: str):
+        creations.annuler(ident)
+        return jsonify(etat_best_of(ident))
+
+    @app.get("/media-best-of/<ident>")
+    def media_best_of(ident: str):
+        fiche = fiche_best_of(ident)
+        fichier = video_best_of(fiche)
+        if fichier is None:
+            abort(404)
+        nom = re.sub(r"[^\w .-]", "_", fiche["nom"]).strip(" .")
+        return send_file(
+            fichier,
+            mimetype="video/mp4",
+            conditional=True,
+            as_attachment=request.args.get("telecharger") == "1",
+            download_name=f"Best of {nom}.mp4",
+        )
+
+    @app.post("/api/best-of/<ident>/youtube")
+    def api_best_of_youtube(ident: str):
+        """Envoie la vidéo en privé, avec les textes enregistrés."""
+        fiche = fiche_best_of(ident)
+        etat = etat_montage(ident, fiche)
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        fichier = video_best_of(fiche)
+        if fichier is None or not etat["video"]["actuelle"] or etat["creation"]["en_cours"]:
+            return jsonify({"erreur": "Crée ou refais d'abord la vidéo."}), 409
+        try:
+            envois.envoyer(
+                f"best-of:{ident}",
+                creations.fiche_youtube(ident),
+                fichier,
+                etat["montage"]["youtube"]["titre"],
+                montage_best_of.description_complete(fiche["passages"], etat["montage"]),
+                renvoyer=donnees.get("renvoyer") is True,
+            )
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except envoi_youtube.EnvoiRefuse as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except OSError:
+            return jsonify({"erreur": "La vidéo ne peut pas être lue."}), 500
+        return jsonify(etat_best_of(ident))
+
+    @app.post("/api/best-of/<ident>/youtube/annuler")
+    def api_best_of_youtube_annuler(ident: str):
+        envois.annuler(f"best-of:{ident}")
         return jsonify(etat_best_of(ident))
 
     @app.get("/media-vod/<ident>")

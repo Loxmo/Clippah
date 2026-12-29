@@ -157,7 +157,7 @@
     }
     lire.append(
       creer("strong", "", `${temps(passage.debut)}, ${duree(passage.fin - passage.debut)}`),
-      creer("span", "", passage.phrase || (passage.garde ? "Clip gardé" : "Moment fort"))
+      creer("span", "", passage.titre || passage.phrase || (passage.garde ? "Clip gardé" : "Moment fort"))
     );
     lire.addEventListener("click", () => choisir(passage.id, true));
     const actions = creer("div", "file-actions");
@@ -176,7 +176,8 @@
 
   function afficherListe() {
     liste.replaceChildren(...passages.map(ligne));
-    const somme = total();
+    afficherFrise();
+    const somme = total() + etat.duree_intro + etat.duree_outro;
     const trop = somme > DUREE_MAX;
     element("total").textContent = `${duree(somme)}, ${passages.length} passage${passages.length > 1 ? "s" : ""}`;
     element("total").classList.toggle("erreur", trop);
@@ -199,6 +200,11 @@
       return;
     }
     element("titre-bornes").textContent = `Passage ${rang + 1}, ${duree(passage.fin - passage.debut)}`;
+    const titre = element("titre-passage");
+    if (document.activeElement !== titre || titre.dataset.id !== passage.id) {
+      titre.value = passage.titre || "";
+      titre.dataset.id = passage.id;
+    }
     element("borne-debut").textContent = temps(passage.debut);
     element("borne-fin").textContent = temps(passage.fin);
     element("btn-precedent").disabled = rang === 0;
@@ -226,7 +232,9 @@
         video.src = etat.video_url;
         video.currentTime = passages[rangCourant()].debut;
       }
+      remplirMontage();
       afficherListe();
+      afficherMontage();
     } else {
       element("best-of-resume").textContent = "Une longue vidéo avec les meilleurs moments d'une VOD.";
     }
@@ -243,6 +251,10 @@
       enfant.classList.toggle("courant", actif);
       enfant.querySelector(".passage-lire").toggleAttribute("aria-current", actif);
     });
+    [...element("frise-best-of").querySelectorAll("button")].forEach((bloc) => {
+      bloc.classList.toggle("courant", bloc.dataset.id === id);
+    });
+    montrerCreee(false);
     video.currentTime = depuis ?? passage.debut;
     afficherBornes();
     if (lire) {
@@ -308,7 +320,7 @@
     if (
       evenement.code === "Space" &&
       !element("atelier").hidden &&
-      !evenement.target.closest?.("button, input, select, a")
+      !evenement.target.closest?.("button, input, select, textarea, a, video")
     ) {
       evenement.preventDefault();
       basculerLecture();
@@ -320,12 +332,13 @@
   // Les envois se suivent : le dernier état affiché est toujours le dernier enregistré.
   function enregistrer() {
     const { url, id } = vod;
-    const corps = { passages: passages.map((p) => ({ id: p.id, debut: p.debut, fin: p.fin })) };
+    const corps = { passages: passages.map((p) => ({ id: p.id, debut: p.debut, fin: p.fin, titre: p.titre || "" })) };
     enregistrement = enregistrement.then(() =>
       demander(url, "PUT", corps)
-        .then(() => {
+        .then((donnees) => {
           if (vod.id === id) {
             afficherMessage("");
+            completer(donnees);
           }
         })
         .catch(async (erreur) => {
@@ -444,6 +457,369 @@
     }
     bouton.disabled = false;
   });
+
+  element("titre-passage").addEventListener("change", (evenement) => {
+    const { value, dataset } = evenement.currentTarget;
+    const nouveaux = copie();
+    const passage = nouveaux.find((autre) => autre.id === dataset.id);
+    if (passage && (passage.titre || "") !== value.trim()) {
+      passage.titre = value.replace(/[<>]/g, "").trim();
+      historique.push(copie());
+      passages = nouveaux;
+      boutonAnnuler.disabled = false;
+      // La liste n'est pas refaite : le clic qui quitte le champ serait perdu.
+      const nom = passage.titre || passage.phrase || (passage.garde ? "Clip gardé" : "Moment fort");
+      liste.querySelector(`[data-id="${passage.id}"] .passage-lire span`).textContent = nom;
+      enregistrer();
+    }
+  });
+
+  /* Frise et onglets */
+
+  function afficherFrise() {
+    const bloc = (balise, secondes, texte, titre) => {
+      const cree = creer(balise, "", texte);
+      cree.style.flexGrow = String(secondes);
+      cree.title = titre;
+      return cree;
+    };
+    const blocs = passages.map((passage, rang) => {
+      const secondes = passage.fin - passage.debut;
+      const cree = bloc("button", secondes, String(rang + 1), `Passage ${rang + 1}, ${duree(secondes)}`);
+      cree.type = "button";
+      cree.dataset.id = passage.id;
+      cree.classList.toggle("garde", passage.garde);
+      cree.classList.toggle("courant", passage.id === courant);
+      cree.addEventListener("click", () => {
+        choisir(passage.id, true);
+        liste.children[passages.findIndex((autre) => autre.id === passage.id)]?.scrollIntoView({ block: "nearest" });
+      });
+      return cree;
+    });
+    if (etat.duree_intro) {
+      blocs.unshift(bloc("span", etat.duree_intro, "", `Intro, ${duree(etat.duree_intro)}`));
+    }
+    if (etat.duree_outro) {
+      blocs.push(bloc("span", etat.duree_outro, "", `Outro, ${duree(etat.duree_outro)}`));
+    }
+    element("frise-best-of").replaceChildren(...blocs);
+  }
+
+  const onglets = [...document.querySelectorAll(".onglets [role=tab]")];
+
+  function ouvrirOnglet(choisi) {
+    onglets.forEach((onglet) => {
+      onglet.setAttribute("aria-selected", String(onglet === choisi));
+      onglet.tabIndex = onglet === choisi ? 0 : -1;
+      element(onglet.getAttribute("aria-controls")).hidden = onglet !== choisi;
+    });
+  }
+
+  onglets.forEach((onglet, rang) => {
+    onglet.addEventListener("click", () => ouvrirOnglet(onglet));
+    onglet.addEventListener("keydown", (evenement) => {
+      const pas = { ArrowLeft: -1, ArrowRight: 1 }[evenement.key];
+      if (pas) {
+        const voisin = onglets[(rang + pas + onglets.length) % onglets.length];
+        ouvrirOnglet(voisin);
+        voisin.focus();
+      }
+    });
+  });
+
+  /* Intro, outro, création de la vidéo et YouTube */
+
+  const videoCreee = element("video-creee");
+  const boutonCreer = element("btn-creer");
+  const boutonEnvoyer = element("btn-youtube-envoyer");
+  const ECRANS = ["intro", "outro"];
+  const apercus = { intro: "", outro: "" }; // réglages de l'image affichée
+  let suiviMontage = null;
+
+  function montrerCreee(creee) {
+    video.hidden = creee;
+    videoCreee.hidden = !creee;
+    element("btn-voir-montage").setAttribute("aria-pressed", String(!creee));
+    element("btn-voir-video").setAttribute("aria-pressed", String(creee));
+    (creee ? video : videoCreee).pause();
+  }
+  element("btn-voir-montage").addEventListener("click", () => montrerCreee(false));
+  element("btn-voir-video").addEventListener("click", () => montrerCreee(true));
+
+  // Le reste de l'état ; les passages affichés peuvent être plus récents.
+  function completer(donnees) {
+    const { passages: _passages, ...reste } = donnees;
+    const durees = `${etat.duree_intro} ${etat.duree_outro}`;
+    Object.assign(etat, reste);
+    if (durees !== `${etat.duree_intro} ${etat.duree_outro}`) {
+      afficherListe();
+    }
+    afficherMontage();
+  }
+
+  function remplirMontage() {
+    ECRANS.forEach((nom) => {
+      const { type, texte, duree: secondes } = etat.montage[nom];
+      element(`${nom}-type`).value = type;
+      element(`${nom}-texte`).value = texte;
+      element(`${nom}-duree`).value = secondes;
+      element(`${nom}-message`).textContent = "";
+    });
+    const { titre, description, chapitres } = etat.montage.youtube;
+    element("youtube-titre").value = titre;
+    element("youtube-description").value = description;
+    element("youtube-chapitres").checked = chapitres;
+  }
+
+  function afficherApercu(nom) {
+    const { type, texte, duree: secondes, chemin } = etat.montage[nom];
+    const image = element(`${nom}-apercu`);
+    const borne = nom === "intro" ? passages[0].debut : passages[passages.length - 1].fin;
+    const cle =
+      type === "aucun" ? "" : [vod.id, type, type === "ecran" ? [texte, borne, etat.logo] : chemin].join();
+    if (cle === apercus[nom]) {
+      return;
+    }
+    apercus[nom] = cle;
+    image.hidden = true;
+    if (cle && (type === "video" || texte || etat.logo)) {
+      image.src = `${vod.url}/ecran/${nom}?v=${encodeURIComponent(`${cle},${secondes}`)}`;
+    }
+  }
+
+  function barre(nom, enCours, pourcentage) {
+    element(`${nom}-barre`).hidden = !enCours;
+    element(`${nom}-barre`).setAttribute("aria-valuenow", String(pourcentage || 0));
+    element(`${nom}-remplie`).style.width = `${pourcentage || 0}%`;
+  }
+
+  function ecrire(id, texte, erreur) {
+    if (element(id).textContent !== texte) {
+      element(id).textContent = texte;
+    }
+    element(id).classList.toggle("erreur", erreur);
+  }
+
+  function texteEnvoi() {
+    const { en_cours: enCours, progression, erreur, a_verifier: aVerifier, video: envoyee } = etat.youtube;
+    if (enCours) {
+      return progression < 100
+        ? `Envoi en cours : ${progression} %. Tu peux changer de page, mais laisse l'application ouverte.`
+        : "Vidéo reçue, YouTube termine…";
+    }
+    if (erreur) {
+      return erreur;
+    }
+    if (aVerifier) {
+      return "Un envoi a été interrompu. Regarde dans YouTube Studio si la vidéo est arrivée avant de la renvoyer.";
+    }
+    if (envoyee) {
+      const date = new Date(envoyee.date).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+      return `Envoyée en privé le ${date}.${envoyee.actuelle ? "" : " Tu as refait la vidéo depuis : YouTube garde l'ancienne."}`;
+    }
+    return etat.video?.actuelle ? "" : "Crée d'abord la vidéo avec le bouton en haut.";
+  }
+
+  function afficherMontage() {
+    const { creation, video: creee, youtube, montage } = etat;
+    ECRANS.forEach((nom) => {
+      const { type, chemin, duree_video: secondes } = montage[nom];
+      element(`${nom}-options-ecran`).hidden = type !== "ecran";
+      element(`${nom}-options-video`).hidden = type !== "video";
+      element(`${nom}-logo`).hidden = etat.logo;
+      element(`${nom}-fichier`).textContent = chemin
+        ? `${chemin.split(/[\\/]/).pop()}, ${duree(secondes)}`
+        : "60 secondes au plus.";
+      afficherApercu(nom);
+    });
+    boutonCreer.hidden = creation.en_cours;
+    boutonCreer.disabled = false;
+    boutonCreer.textContent = creee ? "Refaire la vidéo" : "Créer la vidéo";
+    boutonCreer.classList.toggle("action", !creee?.actuelle);
+    boutonCreer.classList.toggle("secondaire", Boolean(creee?.actuelle));
+    element("btn-creer-annuler").hidden = !creation.en_cours;
+    barre("creation", creation.en_cours, creation.pourcentage);
+    ecrire(
+      "creation-etat",
+      creation.en_cours
+        ? `Création de la vidéo : ${creation.pourcentage} %`
+        : creation.erreur ||
+            (!creee ? "" : creee.actuelle ? "Vidéo prête." : "Tu as changé le montage : refais la vidéo."),
+      Boolean(!creation.en_cours && creation.erreur)
+    );
+    const lien = element("lien-telecharger");
+    lien.hidden = !creee || creation.en_cours;
+    element("btn-voir-video").disabled = !creee;
+    if (creee) {
+      lien.href = `${creee.url}&telecharger=1`;
+      if (videoCreee.getAttribute("src") !== creee.url) {
+        videoCreee.src = creee.url;
+      }
+    } else {
+      videoCreee.removeAttribute("src");
+      montrerCreee(false);
+    }
+
+    element("chapitres").hidden = !montage.youtube.chapitres || !etat.chapitres;
+    element("chapitres").textContent = etat.chapitres;
+    element("chapitres-aide").hidden = !montage.youtube.chapitres || Boolean(etat.chapitres);
+    element("chapitres-aide").textContent =
+      "Pas encore de chapitres : donne un nom à au moins 3 passages, sous la vidéo. YouTube veut des chapitres de 10 secondes au moins.";
+    element("youtube-connexion").hidden = etat.youtube_connecte;
+    boutonEnvoyer.hidden = youtube.en_cours;
+    boutonEnvoyer.disabled = !etat.youtube_connecte || !creee?.actuelle || creation.en_cours;
+    boutonEnvoyer.textContent = youtube.video ? "Renvoyer en privé" : "Envoyer en privé";
+    element("btn-youtube-annuler").hidden = !youtube.en_cours;
+    element("youtube-studio").hidden = !youtube.video;
+    if (youtube.video) {
+      element("youtube-studio").href = youtube.video.url;
+    }
+    barre("youtube", youtube.en_cours, youtube.progression);
+    ecrire("youtube-etat", texteEnvoi(), !youtube.en_cours && Boolean(youtube.erreur || youtube.a_verifier));
+
+    window.clearTimeout(suiviMontage);
+    if (creation.en_cours || youtube.en_cours) {
+      suiviMontage = window.setTimeout(suivreMontage, 1000);
+    }
+  }
+
+  async function suivreMontage() {
+    const { id, url } = vod;
+    try {
+      const donnees = await demander(url);
+      if (vod.id === id && donnees.passages) {
+        completer(donnees);
+      }
+    } catch {
+      if (vod.id === id) {
+        suiviMontage = window.setTimeout(suivreMontage, 3000);
+      }
+    }
+  }
+
+  const lireEcran = (nom) => ({
+    ...etat.montage[nom],
+    type: element(`${nom}-type`).value,
+    texte: element(`${nom}-texte`).value,
+    duree: Number(element(`${nom}-duree`).value),
+  });
+
+  // Même file que les passages : la vidéo est créée avec tout ce qui est affiché.
+  function reglerMontage(partie, contenu, idMessage) {
+    const { id, url } = vod;
+    enregistrement = enregistrement.then(async () => {
+      try {
+        const donnees = await demander(`${url}/montage`, "PUT", { [partie]: contenu });
+        if (vod.id === id) {
+          ecrire(idMessage, "", false);
+          completer(donnees);
+        }
+        return true;
+      } catch (erreur) {
+        if (vod.id === id) {
+          ecrire(idMessage, erreur.message, true);
+        }
+        return false;
+      }
+    });
+    return enregistrement;
+  }
+
+  async function choisirVideo(nom) {
+    const bouton = element(`${nom}-choisir`);
+    const { id } = vod;
+    bouton.disabled = true;
+    try {
+      const { chemin } = await demander(page.dataset.parcourirUrl, "POST");
+      if (chemin && vod.id === id) {
+        await reglerMontage(nom, { ...lireEcran(nom), type: "video", chemin }, `${nom}-message`);
+      }
+    } catch (erreur) {
+      ecrire(`${nom}-message`, erreur.message, true);
+    }
+    bouton.disabled = false;
+  }
+
+  ECRANS.forEach((nom) => {
+    ["type", "texte", "duree"].forEach((champ) => {
+      element(`${nom}-${champ}`).addEventListener("change", () => {
+        const contenu = lireEcran(nom);
+        if (contenu.type === "video" && !contenu.chemin) {
+          // Rien à enregistrer tant que la vidéo n'est pas choisie.
+          element(`${nom}-options-ecran`).hidden = true;
+          element(`${nom}-options-video`).hidden = false;
+          return;
+        }
+        reglerMontage(nom, contenu, `${nom}-message`);
+      });
+    });
+    element(`${nom}-choisir`).addEventListener("click", () => choisirVideo(nom));
+    const image = element(`${nom}-apercu`);
+    image.addEventListener("load", () => { image.hidden = false; });
+    image.addEventListener("error", () => { image.hidden = true; });
+  });
+
+  const enregistrerTextes = () =>
+    reglerMontage(
+      "youtube",
+      {
+        titre: element("youtube-titre").value,
+        description: element("youtube-description").value,
+        chapitres: element("youtube-chapitres").checked,
+      },
+      "youtube-etat"
+    );
+  ["youtube-titre", "youtube-description", "youtube-chapitres"].forEach((id) => {
+    element(id).addEventListener("change", enregistrerTextes);
+  });
+
+  async function agir(action, idMessage, corps) {
+    const { id, url } = vod;
+    try {
+      const donnees = await demander(`${url}/${action}`, "POST", corps);
+      if (vod.id === id) {
+        completer(donnees);
+      }
+    } catch (erreur) {
+      if (vod.id === id) {
+        afficherMontage();
+        ecrire(idMessage, erreur.message, true);
+      }
+    }
+  }
+
+  boutonCreer.addEventListener("click", async () => {
+    const { id } = vod;
+    boutonCreer.disabled = true;
+    await enregistrement;
+    if (vod.id === id) {
+      agir("creer", "creation-etat");
+    }
+  });
+  element("btn-creer-annuler").addEventListener("click", () => agir("creer/annuler", "creation-etat"));
+
+  boutonEnvoyer.addEventListener("click", async () => {
+    const { id } = vod;
+    if (!element("youtube-titre").value.trim()) {
+      ecrire("youtube-etat", "Écris d'abord un titre.", true);
+      element("youtube-titre").focus();
+      return;
+    }
+    const deja = Boolean(etat.youtube.video || etat.youtube.a_verifier);
+    if (
+      deja &&
+      !window.confirm("Ce best of a déjà été envoyé. Le renvoyer peut créer une deuxième vidéo sur ta chaîne. Continuer ?")
+    ) {
+      return;
+    }
+    boutonEnvoyer.disabled = true;
+    if ((await enregistrerTextes()) && vod.id === id) {
+      agir("youtube", "youtube-etat", { renvoyer: deja });
+    } else {
+      boutonEnvoyer.disabled = false;
+    }
+  });
+  element("btn-youtube-annuler").addEventListener("click", () => agir("youtube/annuler", "youtube-etat"));
 
   /* Glisser-déposer */
 
@@ -567,6 +943,8 @@
 
   async function ouvrir(id) {
     window.clearTimeout(minuteur);
+    window.clearTimeout(suiviMontage);
+    montrerCreee(false);
     vod = vods.find((connue) => connue.id === id);
     refaire = false;
     historique = [];

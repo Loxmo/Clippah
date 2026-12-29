@@ -1692,6 +1692,144 @@ kbd {
   white-space: nowrap;
 }
 
+.best-of .bascule {
+  justify-self: start;
+}
+
+.frise-best-of {
+  display: flex;
+  gap: 2px;
+  height: 2.25rem;
+}
+
+.frise-best-of button,
+.frise-best-of span {
+  flex: 1 1 0;
+  min-width: 3px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 5px;
+  background: var(--teinte-3);
+  color: var(--texte);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 2.25rem;
+  text-align: center;
+}
+
+.frise-best-of button {
+  cursor: pointer;
+}
+
+.frise-best-of button.garde {
+  background: var(--teinte-5);
+}
+
+.frise-best-of button.courant {
+  background: var(--accent-vif);
+  color: var(--sur-couleur);
+  font-weight: 700;
+}
+
+.frise-best-of span {
+  background: var(--teinte-1);
+}
+
+.creation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.creation > div {
+  flex: 1 1 10rem;
+}
+
+.creation p {
+  margin: 0;
+}
+
+.atelier-reglages .barre-progression {
+  margin-top: 0.6rem;
+}
+
+.atelier-reglages .onglets {
+  margin-bottom: 0.75rem;
+}
+
+.reglages-best-of:not([hidden]) {
+  display: grid;
+  gap: 1rem;
+}
+
+.ecran-best-of,
+.ecran-options:not([hidden]) {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.ecran-best-of {
+  padding: 0.875rem;
+  border: 1px solid var(--bord);
+  border-radius: 12px;
+}
+
+.ecran-best-of legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+}
+
+.ecran-best-of .champ,
+.ecran-options,
+.bornes .champ {
+  width: 100%;
+}
+
+.ecran-best-of select,
+.reglages-best-of textarea {
+  width: 100%;
+}
+
+.reglages-best-of textarea {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: var(--panneau);
+  color: var(--texte);
+  font: inherit;
+  resize: vertical;
+}
+
+.ecran-apercu {
+  width: 100%;
+  border-radius: 8px;
+}
+
+.reglages-best-of p,
+.ecran-best-of p {
+  margin: 0;
+}
+
+.reglages-best-of .message:empty {
+  display: none;
+}
+
+.chapitres {
+  max-height: 12rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--creux);
+  font: inherit;
+  white-space: pre-wrap;
+}
+
 .recapitulatif {
   display: grid;
   gap: 0.5rem;
