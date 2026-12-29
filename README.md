@@ -4,17 +4,26 @@ Clippah trouve les moments forts d'une VOD et en fait des vidéos verticales
 sous-titrées pour YouTube Shorts ou TikTok. Tout tourne sur ton PC, et tes VOD ne
 sont jamais modifiées.
 
+## Télécharger
+
+[Télécharge Clippah v2 pour Windows](telechargement/Clippah-v2-windows.zip) (48 Mo),
+puis extrais tout le zip avant de lancer `Clippah.exe`. Garde toujours `Clippah.exe` à
+côté du dossier `Clippah-fichiers\` : il ne marche pas sans lui.
+
+FFmpeg et les outils de sous-titres ne sont pas dans le zip. Ils s'installent à part :
+suis [l'installation](docs/installation.md).
+
 ## Lancer Clippah
 
-Double-clique sur `Clippah.exe`, dans le dossier du projet. Clippah s'ouvre dans sa
+Double-clique sur `Clippah.exe`, dans le dossier extrait. Clippah s'ouvre dans sa
 propre fenêtre. Ferme-la pour l'arrêter : si un travail est en cours, Clippah te
 demande d'abord confirmation.
 
 Tu peux créer un raccourci vers `Clippah.exe`, mais laisse le fichier à sa place : il a
 besoin du dossier `Clippah-fichiers\` et retrouve tes clips à côté de lui.
 
-Première fois sur un PC, ou `Clippah.exe` absent ? Suis
-[l'installation](docs/installation.md).
+Pour créer `Clippah.exe` toi-même à partir du code, suis
+[l'installation](docs/installation.md#créer-clippahexe).
 
 ## Faire une vidéo
 
