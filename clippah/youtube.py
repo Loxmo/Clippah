@@ -11,7 +11,8 @@ affichés ni renvoyés à la page.
 from __future__ import annotations
 
 import base64
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from datetime import date
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -425,29 +426,65 @@ class Connexion:
         """
         trouvees: dict[str, dict[str, float]] = {}
         for rang in range(0, len(identifiants), PAR_RAPPORT):
-            parametres = {
-                "ids": "channel==MINE",
-                "startDate": debut,
-                "endDate": fin,
-                "dimensions": "video",
-                "metrics": ",".join(MESURES),
-                "filters": "video==" + ",".join(identifiants[rang : rang + PAR_RAPPORT]),
-                "sort": "-views",
-                "maxResults": str(PAR_RAPPORT),
-            }
-            reponse = _appeler(
-                f"{URL_RAPPORT}?{urllib.parse.urlencode(parametres)}",
-                jeton=self.jeton_acces(),
-            )
-            try:
-                noms = [colonne["name"] for colonne in reponse["columnHeaders"]]
-                for ligne in reponse.get("rows") or []:
-                    valeurs = dict(zip(noms, ligne, strict=True))
-                    ident = str(valeurs.pop("video"))
-                    trouvees[ident] = {nom: float(v or 0) for nom, v in valeurs.items()}
-            except (KeyError, TypeError, ValueError):
-                raise YouTubeErreur("Réponse de YouTube Analytics illisible.") from None
+            for valeurs in self.tableau(
+                debut,
+                fin,
+                MESURES,
+                "video",
+                filtres="video==" + ",".join(identifiants[rang : rang + PAR_RAPPORT]),
+                tri="-views",
+                maximum=PAR_RAPPORT,
+            ):
+                trouvees[valeurs.pop("video")] = valeurs
         return trouvees
+
+    def tableau(
+        self,
+        debut: date | str,
+        fin: date | str,
+        mesures: Sequence[str],
+        dimensions: str = "",
+        *,
+        filtres: str = "",
+        tri: str = "",
+        maximum: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Lignes d'un rapport de YouTube Analytics : dimensions, puis mesures."""
+        parametres = {
+            "ids": "channel==MINE",
+            "startDate": str(debut),
+            "endDate": str(fin),
+            "metrics": ",".join(mesures),
+            "dimensions": dimensions,
+            "filters": filtres,
+            "sort": tri,
+            "maxResults": "" if maximum is None else str(maximum),
+        }
+        utiles = {nom: valeur for nom, valeur in parametres.items() if valeur}
+        reponse = _appeler(
+            f"{URL_RAPPORT}?{urllib.parse.urlencode(utiles)}", jeton=self.jeton_acces()
+        )
+        try:
+            noms = [colonne["name"] for colonne in reponse["columnHeaders"]]
+            return [
+                {
+                    nom: float(valeur or 0) if nom in mesures else str(valeur)
+                    for nom, valeur in zip(noms, ligne, strict=True)
+                }
+                for ligne in reponse.get("rows") or []
+            ]
+        except (KeyError, TypeError, ValueError):
+            raise YouTubeErreur("Réponse de YouTube Analytics illisible.") from None
+
+    def compte(self) -> dict[str, int | None]:
+        """Abonnés et vues de toute la chaîne."""
+        chaines = self._lire_api("channels", part="statistics", mine="true")
+        chiffres = (chaines[0].get("statistics") if chaines else None) or {}
+        return {
+            # YouTube arrondit ce nombre au-delà de 1 000 abonnés.
+            "abonnes": _entier(chiffres.get("subscriberCount")),
+            "vues": _entier(chiffres.get("viewCount")),
+        }
 
     def activation_stats(self) -> str:
         """Page d'activation de YouTube Analytics, dans le bon projet Google."""

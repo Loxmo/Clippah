@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 from pathlib import Path
 import time
@@ -47,6 +47,8 @@ class FausseConnexion:
         self.rapports: dict[str, dict] = {}
         self.erreur: Exception | None = None
         self.lectures = 0
+        self.tableaux: list[tuple] = []
+        self.pannes: set[str] = set()
         self.demandes: list[tuple[str, str]] = []
 
     def etat(self) -> dict:
@@ -61,6 +63,21 @@ class FausseConnexion:
         if self.erreur:
             raise self.erreur
         return self.rapports.get(debut, {})
+
+    def compte(self) -> dict:
+        return {"abonnes": 7, "vues": 300}
+
+    def tableau(self, debut, fin, mesures, dimensions="", **options) -> list[dict]:
+        self.tableaux.append((str(debut), str(fin), dimensions, options))
+        if dimensions in self.pannes:
+            raise youtube.PanneYouTube("panne")
+        if dimensions == "day":
+            jour, dernier = date.fromisoformat(str(debut)), date(2026, 12, 26)
+            return [
+                {"day": str(jour + timedelta(days=n)), **dict.fromkeys(mesures, 1.0)}
+                for n in range((dernier - jour).days + 1)
+            ]
+        return [dict.fromkeys(mesures, 5.0)]
 
     def activation_stats(self) -> str:
         return "https://exemple"
@@ -140,12 +157,15 @@ def test_lecture_garde_les_shorts_publics_et_les_details(tmp_path, connexion) ->
     stats.actualiser()
     etat = stats.etat()
 
-    assert [s["id"] for s in etat["shorts"]] == ["a", "neuf"]
-    assert etat["shorts"][0]["retention"] == 80 and etat["shorts"][0]["partages"] == 3
+    assert [v["id"] for v in etat["videos"]] == ["a", "neuf", "long"]
+    # Une vidéo longue a ses stats, mais ne se compare pas aux shorts.
+    assert etat["nombre_shorts"] == 2 and etat["videos"].pop(2)["short"] is False
+    assert etat["videos"][0]["retention"] == 80 and etat["videos"][0]["partages"] == 3
     # (2 likes + 3 partages) pour 200 vues.
-    assert etat["shorts"][0]["engagement"] == 2.5
-    assert [s["recent"] for s in etat["shorts"]] == [False, True]
+    assert etat["videos"][0]["engagement"] == 2.5
+    assert [s["recent"] for s in etat["videos"]] == [False, True]
     assert etat["comparables"] == 1
+    assert etat["compte"]["abonnes"] == 7 and etat["direct"]["points"][0]["vues"] == 400
     assert etat["detail"] == "ok" and etat["a_relire"] is False
     [semaine] = etat["semaines"]
     assert semaine["debut"] == "2026-12-21" and semaine["vues"] == 150
@@ -155,7 +175,7 @@ def test_lecture_garde_les_shorts_publics_et_les_details(tmp_path, connexion) ->
     # Une autre instance retrouve tout, sans relire la chaîne.
     autre = creer(tmp_path, connexion)
     autre.actualiser()
-    assert autre.etat() == etat and connexion.lectures == 1
+    assert autre.etat() == stats.etat() and connexion.lectures == 1
     autre.actualiser(forcer=True)
     assert connexion.lectures == 2
 
@@ -189,7 +209,7 @@ def test_sans_analytics_les_vues_suffisent(tmp_path, connexion, erreur, detail) 
     stats.actualiser()
     etat = stats.etat()
     assert etat["detail"] == detail
-    assert etat["shorts"][0]["vues"] == 100 and etat["shorts"][0]["retention"] is None
+    assert etat["videos"][0]["vues"] == 100 and etat["videos"][0]["retention"] is None
     assert etat["semaines"][0]["vues"] == 100 and not etat["semaines"][0]["exact"]
 
 
@@ -199,7 +219,7 @@ def test_autorisation_expiree_ne_detruit_rien(tmp_path, connexion) -> None:
     connexion.erreur = youtube.ConnexionExpiree("expirée")
     with pytest.raises(youtube.ConnexionExpiree):
         stats.actualiser(forcer=True)
-    assert len(stats.etat()["shorts"]) == 1
+    assert len(stats.etat()["videos"]) == 1
     connexion.connecte = False
     with pytest.raises(StatsRefus):
         stats.actualiser()
@@ -209,7 +229,7 @@ def test_une_autre_chaine_n_affiche_pas_les_anciens_shorts(tmp_path, connexion) 
     stats = creer(tmp_path, connexion)
     stats.actualiser()
     connexion.chaine = "Autre"
-    assert stats.etat()["shorts"] == [] and stats.etat()["a_relire"] is True
+    assert stats.etat()["videos"] == [] and stats.etat()["a_relire"] is True
 
 
 def test_reaction_devinee_puis_corrigee(tmp_path, connexion) -> None:
@@ -224,12 +244,12 @@ def test_reaction_devinee_puis_corrigee(tmp_path, connexion) -> None:
     limite = time.monotonic() + 5
     while stats.etat()["classement"] and time.monotonic() < limite:
         time.sleep(0.01)
-    [lu] = stats.etat()["shorts"]
+    [lu] = stats.etat()["videos"]
     assert (lu["reaction"], lu["reaction_auto"]) == ("peur", True)
 
     stats.choisir_reaction("a", "rire")
     stats.actualiser(forcer=True)
-    [lu] = stats.etat()["shorts"]
+    [lu] = stats.etat()["videos"]
     assert (lu["reaction"], lu["reaction_auto"]) == ("rire", False)
     assert vus == ["Un titre"]
     for ident, reaction in (("inconnu", "rire"), ("a", "inventée"), ("a", [])):
@@ -239,7 +259,7 @@ def test_reaction_devinee_puis_corrigee(tmp_path, connexion) -> None:
 
 def test_fichier_abime_mis_de_cote(tmp_path, connexion) -> None:
     (tmp_path / "stats.json").write_text("{", encoding="utf-8")
-    assert creer(tmp_path, connexion).etat()["shorts"] == []
+    assert creer(tmp_path, connexion).etat()["videos"] == []
     assert (tmp_path / "stats.json.abime").read_text(encoding="utf-8") == "{"
 
 
@@ -309,3 +329,88 @@ def test_erreurs_d_analytics_reconnues() -> None:
     # L'API principale garde son propre message.
     autre = b'{"reason": "SERVICE_DISABLED", "service": "youtube.googleapis.com"}'
     assert str(youtube.erreur_google(403, autre)) == youtube.API_INACTIVE
+
+
+def test_detail_finit_au_dernier_jour_compte(tmp_path, connexion) -> None:
+    connexion.sur_youtube = {"a": video(jours=60), "b": video(jours=0)}
+    stats = creer(tmp_path, connexion)
+    stats.actualiser()
+
+    recu = stats.detail("7")
+    assert (recu["du"], recu["jusqu_au"]) == ("2026-12-20", "2026-12-26")
+    assert len(recu["jours"]) == 7 and recu["total"]["views"] == 5 and recu["avant"]
+    avant = [t for t in connexion.tableaux if t[:2] == ("2026-12-13", "2026-12-19")]
+    assert len(avant) == 1 and "retention" not in recu
+    appels = len(connexion.tableaux)
+    stats.detail("7")
+    assert len(connexion.tableaux) == appels
+
+    fiche = stats.detail("tout", "a")
+    assert fiche["retention"] and fiche["avant"] is None and "videos" not in fiche
+    recherches = connexion.tableaux[-1:] and [
+        t[3]["filtres"] for t in connexion.tableaux if t[2] == "insightTrafficSourceDetail"
+    ]
+    assert recherches[-1] == "insightTrafficSourceType==YT_SEARCH;video==a"
+    # Une vidéo toute neuve n'a encore aucun jour compté.
+    assert stats.detail("28", "b")["jours"] == []
+    for periode, ident in (("12", None), ("7", "inconnue"), (None, None)):
+        with pytest.raises(StatsRefus):
+            stats.detail(periode, ident)
+
+
+def test_un_rapport_en_panne_ne_cache_pas_les_autres(tmp_path, connexion) -> None:
+    connexion.pannes = {"country"}
+    stats = creer(tmp_path, connexion)
+    stats.actualiser()
+    recu = stats.detail("28")
+    assert recu["pays"] is None and recu["sources"] and recu["manquants"] == ["pays"]
+    # Rien n'est gardé : le prochain essai redemande tout.
+    connexion.pannes = set()
+    assert stats.detail("28")["pays"]
+
+
+def test_vues_gagnees_depuis_un_jour(tmp_path, connexion) -> None:
+    heure = [DEPART]
+    stats = creer(tmp_path, connexion, horloge=lambda: heure[0])
+    for ecart, vues in ((0, 100), (10, 130), (30, 190)):
+        heure[0] = DEPART + timedelta(hours=ecart)
+        connexion.sur_youtube["a"]["vues"] = vues
+        stats.actualiser(forcer=True)
+    direct = stats.resume()["direct"]
+    # Le relevé d'il y a 30 heures est le plus récent qui ait au moins un jour.
+    assert direct["gagnees"] == 90 and len(direct["points"]) == 3
+    heure[0] = DEPART + timedelta(days=10)
+    stats.actualiser(forcer=True)
+    # Anciens : un seul relevé par jour.
+    assert [p["vues"] for p in stats.resume()["direct"]["points"]] == [130, 190, 190]
+
+
+def test_fichier_d_une_ancienne_version(tmp_path, connexion) -> None:
+    stats = creer(tmp_path, connexion)
+    stats.actualiser()
+    stats.choisir_reaction("a", "peur")
+    fichier = tmp_path / "stats.json"
+    donnees = json.loads(fichier.read_text(encoding="utf-8"))
+    del donnees["releves"], donnees["compte"], donnees["videos"]["a"]["short"]
+    fichier.write_text(json.dumps(donnees), encoding="utf-8")
+    [lue] = creer(tmp_path, connexion).etat()["videos"]
+    assert lue["reaction"] == "peur" and lue["short"] is True
+
+
+def test_accueil_compte_ce_qui_reste_a_faire(tmp_path) -> None:
+    dossier = tmp_path / "clips" / "vod1"
+    lignes = ["nom,debut,fin,pic,score"]
+    for rang in (1, 2, 3):
+        clip = dossier / f"clip_0{rang}" / f"clip_0{rang}.mp4"
+        clip.parent.mkdir(parents=True)
+        clip.write_bytes(b"clip")
+        lignes.append(f"clip_0{rang}.mp4,{rang * 100},{rang * 100 + 30},{rang * 100 + 20},9")
+    (dossier / "clips.csv").write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    app = interface.create_app(tmp_path / "clips", tmp_path / "choix.csv", tmp_path / "yt")
+    app.extensions["choice_store"].set("vod1", 100, 130, "garder")
+    app.extensions["choice_store"].set("vod1", 200, 230, "jeter")
+    donnees = app.test_client().get("/api/accueil").get_json()
+    assert (donnees["a_trier"], donnees["a_creer"], donnees["a_publier"]) == (1, 1, 0)
+    [live] = donnees["lives"]
+    assert (live["total"], live["tries"], live["gardes"], live["publies"]) == (3, 2, 1, 0)
+    assert donnees["connecte"] is False and donnees["prochaines"] == []

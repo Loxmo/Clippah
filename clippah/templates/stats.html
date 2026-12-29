@@ -7,16 +7,18 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='graphiques.js') }}" defer></script>
   <script src="{{ url_for('static', filename='stats.js') }}" defer></script>
 </head>
 <body class="clippah">
   {% set page_active = "stats" %}
   {% include "_menu.html" %}
 
-  <main class="contenu stats" id="stats" data-url="{{ url_for('api_stats') }}">
+  <main class="contenu stats" id="stats" data-url="{{ url_for('api_stats') }}" data-export="{{ url_for('page_export') }}">
     <div class="page-entete">
       <div>
-        <h1 class="page-titre">Stats</h1>
+        <a id="retour-chaine" class="lien-retour" href="#" hidden>← Toute la chaîne</a>
+        <h1 id="stats-titre" class="page-titre">Stats</h1>
         <p id="stats-resume" class="page-sous-titre" aria-live="polite">Chargement…</p>
       </div>
       <button id="btn-actualiser" class="bouton secondaire" type="button" disabled>Actualiser</button>
@@ -38,6 +40,85 @@
       <button id="btn-autoriser" class="bouton secondaire" type="button">Autoriser chez Google</button>
     </p>
 
+    <div id="stats-filtres" class="stats-filtres" hidden>
+      <div class="stats-onglets" role="tablist" aria-label="Partie des stats">
+        <button type="button" role="tab" id="onglet-ensemble" aria-controls="partie-ensemble">Vue d'ensemble</button>
+        <button type="button" role="tab" id="onglet-contenu" aria-controls="partie-contenu">Contenu</button>
+        <button type="button" role="tab" id="onglet-public" aria-controls="partie-public">Public</button>
+        <button type="button" role="tab" id="onglet-marche" aria-controls="partie-marche">Ce qui marche</button>
+      </div>
+      <label for="periode" class="stats-periode">Période
+        <select id="periode">
+          <option value="7">7 derniers jours</option>
+          <option value="28" selected>28 derniers jours</option>
+          <option value="90">90 derniers jours</option>
+          <option value="365">365 derniers jours</option>
+          <option value="tout">Depuis le début</option>
+        </select>
+      </label>
+    </div>
+    <p id="stats-retard" class="aide" hidden></p>
+
+    <div id="partie-ensemble" role="tabpanel" aria-labelledby="onglet-ensemble" hidden>
+      <section class="panneau" aria-labelledby="titre-direct">
+        <h2 id="titre-direct">En direct</h2>
+        <div id="direct-chiffres" class="tuiles"></div>
+        <div id="direct-courbe"></div>
+        <p id="direct-note" class="aide"></p>
+      </section>
+      <section class="panneau" aria-labelledby="titre-evolution">
+        <h2 id="titre-evolution">Évolution</h2>
+        <div id="mesures" class="tuiles" role="group" aria-label="Chiffre affiché sur la courbe"></div>
+        <div id="courbe-jours"></div>
+        <details id="details-jours">
+          <summary>Voir les chiffres jour par jour</summary>
+          <div class="stats-defile"><table class="stats-table">
+            <thead id="entete-jours"></thead><tbody id="corps-jours"></tbody>
+          </table></div>
+        </details>
+      </section>
+      <section id="section-retention" class="panneau" aria-labelledby="titre-retention" hidden>
+        <h2 id="titre-retention">Quand les gens partent</h2>
+        <p class="aide">Part des spectateurs encore là à chaque instant. Au-dessus de 100&nbsp;%, le passage est revu plusieurs fois.</p>
+        <div id="courbe-retention"></div>
+        <p id="retention-note" class="aide"></p>
+      </section>
+      <section id="section-reperes" class="panneau" aria-labelledby="titre-reperes" hidden>
+        <h2 id="titre-reperes">Par rapport à tes autres shorts</h2>
+        <div class="stats-defile"><table class="stats-table">
+          <thead id="entete-reperes"></thead><tbody id="corps-reperes"></tbody>
+        </table></div>
+      </section>
+    </div>
+
+    <div id="partie-public" role="tabpanel" aria-labelledby="onglet-public" class="stats-colonnes" hidden>
+      <section class="panneau" aria-labelledby="titre-ages">
+        <h2 id="titre-ages">Âge</h2><ul id="liste-ages" class="barres"></ul>
+      </section>
+      <section class="panneau" aria-labelledby="titre-genres">
+        <h2 id="titre-genres">Genre</h2><ul id="liste-genres" class="barres"></ul>
+      </section>
+      <section class="panneau" aria-labelledby="titre-pays">
+        <h2 id="titre-pays">Pays</h2><ul id="liste-pays" class="barres"></ul>
+      </section>
+      <section class="panneau" aria-labelledby="titre-appareils">
+        <h2 id="titre-appareils">Appareils</h2><ul id="liste-appareils" class="barres"></ul>
+      </section>
+    </div>
+
+    <div id="partie-contenu" role="tabpanel" aria-labelledby="onglet-contenu" hidden>
+      <div class="stats-colonnes">
+        <section class="panneau" aria-labelledby="titre-sources">
+          <h2 id="titre-sources">D'où viennent les vues</h2><ul id="liste-sources" class="barres"></ul>
+        </section>
+        <section class="panneau" aria-labelledby="titre-recherches">
+          <h2 id="titre-recherches">Recherches tapées sur YouTube</h2><ul id="liste-recherches" class="barres"></ul>
+          <h2 id="titre-partages">Où c'est partagé</h2><ul id="liste-partages" class="barres"></ul>
+        </section>
+      </div>
+    </div>
+
+    <div id="partie-marche" role="tabpanel" aria-labelledby="onglet-marche" hidden>
     <section id="section-semaines" class="panneau" aria-labelledby="titre-semaines" hidden>
       <div class="file-section-entete">
         <h2 id="titre-semaines">Résumé de la semaine</h2>
@@ -69,9 +150,11 @@
       <div id="tableaux" class="stats-tableaux"></div>
     </section>
 
+    </div>
     <section id="section-shorts" class="panneau" aria-labelledby="titre-shorts" hidden>
-      <h2 id="titre-shorts">Tes shorts</h2>
+      <h2 id="titre-shorts">Tes vidéos</h2>
       <p class="aide">
+        Clique sur un titre pour ses stats complètes, ou sur une colonne pour trier.
         L'IA propose le type de moment. Corrige-le si elle se trompe&nbsp;: les comparaisons en dépendent.
         <span id="stats-classement" hidden>Classement en cours…</span>
       </p>

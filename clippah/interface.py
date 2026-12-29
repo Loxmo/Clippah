@@ -266,7 +266,11 @@ def create_app(
         )
 
     @app.get("/")
-    def accueil() -> str:
+    def page_accueil() -> str:
+        return render_template("accueil.html")
+
+    @app.get("/tri")
+    def page_tri() -> str:
         return render_template("interface.html")
 
     @app.get("/nouvelle-vod")
@@ -868,6 +872,79 @@ def create_app(
         except OSError:
             return jsonify({"erreur": "File d'attente non enregistrée."}), 500
         return jsonify(etat_file())
+
+    @app.get("/api/accueil")
+    def api_accueil():
+        """Ce qui attend une action, les prochaines sorties et la chaîne."""
+        noms = noms_series(racine_clips)
+        en_file = file_youtube.par_clip()
+        a_faire = dict.fromkeys(("a_trier", "a_creer", "a_publier"), 0)
+        lives: dict[str, dict[str, Any]] = {}
+        for clip in discover_clips(racine_clips):
+            live = lives.setdefault(
+                clip.serie,
+                {
+                    "nom": noms.get(clip.serie, clip.serie),
+                    "total": 0, "tries": 0, "gardes": 0, "publies": 0,
+                },
+            )  # fmt: skip
+            live["total"] += 1
+            choix = store.choix_pour(clip.vod, clip.debut, clip.fin)
+            if choix is None:
+                a_faire["a_trier"] += 1
+                continue
+            live["tries"] += 1
+            if choix != "garder":
+                continue
+            live["gardes"] += 1
+            envoye = envoi_youtube.lire(clip.video)["video"] is not None
+            live["publies"] += envoye
+            etat = file_export.etat(clip.cle, clip.video)["etat"]
+            if etat in export.A_CREER:
+                a_faire["a_creer"] += not envoye
+            elif etat == "prete" and not envoye and clip.cle not in en_file:
+                a_faire["a_publier"] += 1
+
+        def age_live(serie: str) -> float:
+            """Les lives découpés en dernier d'abord."""
+            try:
+                return -(racine_clips / serie / "clips.csv").stat().st_mtime
+            except OSError:
+                return 0
+
+        file = etat_file()
+        analyse = manager.etat()
+        return jsonify(
+            {
+                **a_faire,
+                "a_programmer": len(file["attente"]),
+                "alerte_file": file["avertissement"]
+                or (file["pause"] or {}).get("message"),
+                "prochaines": [
+                    {nom: e.get(nom) for nom in ("titre", "date", "etat", "studio_url")}
+                    for e in file["partis"]
+                ][:4],
+                "analyse": {
+                    "en_cours": analyse["etat"] == "en_cours",
+                    "erreur": analyse["etat"] == "erreur",
+                },
+                "connecte": connexion_youtube.etat()["connecte"],
+                "lives": [lives[serie] for serie in sorted(lives, key=age_live)[:5]],
+                "stats": stats.resume(),
+            }
+        )
+
+    @app.get("/api/stats/detail")
+    def api_stats_detail():
+        """Rapports de YouTube Analytics, lus au moment où la page les demande."""
+        try:
+            return jsonify(
+                stats.detail(request.args.get("periode", "28"), request.args.get("video"))
+            )
+        except statistiques.StatsRefus as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except youtube.YouTubeErreur as exc:
+            return jsonify({"erreur": str(exc)}), 502
 
     @app.get("/api/stats")
     def api_stats():

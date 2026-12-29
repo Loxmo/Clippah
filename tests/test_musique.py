@@ -161,5 +161,5 @@ def test_option_youtube_validee_et_cochee_par_defaut(tmp_path: Path) -> None:
     assert 'id="youtube" type="checkbox" checked>' in client.get("/nouvelle-vod").text
     client.post("/api/parametres", json={"decoupe": {"youtube": False}})
     assert 'id="youtube" type="checkbox">' in client.get("/nouvelle-vod").text
-    for page in ("/", "/export"):
+    for page in ("/tri", "/export"):
         assert "musique.js" in client.get(page).text

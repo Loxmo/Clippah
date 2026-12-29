@@ -16,6 +16,8 @@ clippah/            tout le code
   commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
   file_attente.py   file d'attente et dates de sortie des shorts
+  statistiques.py   stats des vidéos, comparaisons et résumé de la semaine
+  analytics.py      rapports détaillés de YouTube Analytics
   musique.py        alertes « musique possible » à côté des clips
   polices.py        polices au choix pour les textes des vidéos
   best_of.py        passages du best of de chaque VOD
@@ -411,7 +413,7 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   dans le navigateur avec les mêmes mesures que FFmpeg. Les corrections sont
   enregistrées toutes seules dans `clip_XX.montage.json` ; le clip et son SRT
   ne sont pas modifiés. Une seule vidéo est créée à la fois.
-- Une barre latérale commune aux pages (**Nouvelle VOD**, **Tri**, **Export**, **File d'attente**, **Best of**,
+- Une barre latérale commune aux pages (**Accueil**, **Nouvelle VOD**, **Tri**, **Export**, **Best of**, **File d'attente**, **Stats**,
   **Stockage**, **Paramètres**) met en évidence la page actuelle et signale une analyse en
   cours. Le nom affiché vient de `NOM_APPLICATION` dans `interface.py`.
 - **Mode sombre / Mode clair** : suit le réglage de Windows au

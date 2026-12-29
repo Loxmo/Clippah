@@ -21,13 +21,17 @@ import threading
 import traceback
 from typing import Any
 
+import analytics
 import youtube
 
 # Au-delà, ce n'est plus un Short pour YouTube.
 DUREE_SHORT = 180
 # Un short fait l'essentiel de ses vues au début : avant, il serait désavantagé.
 AGE_MIN = timedelta(days=3)
-FRAICHEUR = timedelta(hours=6)
+FRAICHEUR = timedelta(minutes=30)
+# Relevés des vues : un par lecture pendant 3 jours, puis un par jour.
+RELEVES_FINS = timedelta(days=3)
+RELEVES_MAX = 800
 # Pour retenir une différence entre deux groupes.
 GROUPE_MIN = 5
 ECART_MIN = 1.3
@@ -209,6 +213,16 @@ def consignes(tableaux: list[dict[str, Any]]) -> list[str]:
     return [consigne for consigne in trouvees if consigne]
 
 
+def alleger(releves: list[dict[str, Any]], maintenant: datetime) -> list[dict[str, Any]]:
+    """Garde un seul relevé par jour, le dernier, quand ils sont anciens."""
+    gardes: dict[str, dict[str, Any]] = {}
+    for releve in releves:
+        quand = lire_date(releve["t"])
+        recent = quand is not None and maintenant - quand < RELEVES_FINS
+        gardes[releve["t"] if recent else releve["t"][:10]] = releve
+    return list(gardes.values())[-RELEVES_MAX:]
+
+
 def lundi(jour: date) -> date:
     return jour - timedelta(days=jour.weekday())
 
@@ -235,6 +249,7 @@ class Statistiques:
         self._verrou = threading.RLock()
         self._lecture = threading.Lock()
         self._classement = False
+        self._rapports = analytics.Rapports(connexion)
         self._charger()
 
     # Fichier
@@ -242,17 +257,19 @@ class Statistiques:
     def _charger(self) -> None:
         self._donnees: dict[str, Any] = {
             "chaine": None, "lu": None, "detail": None, "vue": None,
-            "videos": {}, "reactions": {}, "semaines": {},
+            "videos": {}, "reactions": {}, "semaines": {}, "compte": {}, "releves": [],
         }  # fmt: skip
         try:
             lues = json.loads(self._chemin.read_text(encoding="utf-8"))
             for nom, defaut in self._donnees.items():
-                if isinstance(defaut, dict) and not isinstance(lues[nom], dict):
+                # Un fichier d'une version plus ancienne n'a pas tous les champs.
+                valeur = lues.get(nom, defaut)
+                if defaut is not None and type(valeur) is not type(defaut):
                     raise ValueError(nom)
-            self._donnees = {nom: lues[nom] for nom in self._donnees}
+                self._donnees[nom] = valeur
         except FileNotFoundError:
             return
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, AttributeError):
             # Les chiffres se relisent, mais pas les réactions choisies à la main.
             try:
                 os.replace(self._chemin, self._chemin.with_name(self._chemin.name + ".abime"))
@@ -286,13 +303,12 @@ class Statistiques:
                 return
             infos = self._infos_clips()
             shorts = {
-                ident: video
+                ident: {**video, "short": 0 < (video["duree"] or 0) <= DUREE_SHORT}
                 for ident, video in self._connexion.mesures().items()
-                if video["publique"]
-                and video["duree"] is not None
-                and 0 < video["duree"] <= DUREE_SHORT
-                and lire_date(video["publiee"]) is not None
+                if video["publique"] and lire_date(video["publiee"]) is not None
             }
+            compte = self._connexion.compte()
+            self._rapports.oublier()
             semaines, detail = self._lire_detail(shorts, maintenant)
             with self._verrou:
                 anciens = self._donnees["videos"]
@@ -302,8 +318,18 @@ class Statistiques:
                     for nom in ("cle", "jeu", "contexte", "paroles"):
                         valeur = infos.get(ident, {}).get(nom)
                         short[nom] = ancien.get(nom, "") if valeur is None else valeur
+                chaine = self._connexion.etat()["chaine"]
+                releves = self._donnees["releves"] if chaine == self._donnees["chaine"] else []
+                releves.append(
+                    {
+                        "t": maintenant.isoformat(timespec="seconds"),
+                        "vues": {i: s["vues"] or 0 for i, s in shorts.items()},
+                    }
+                )
                 self._donnees.update(
-                    chaine=self._connexion.etat()["chaine"],
+                    compte=compte,
+                    releves=alleger(releves, maintenant),
+                    chaine=chaine,
                     lu=maintenant.isoformat(timespec="seconds"),
                     detail=detail,
                     videos=shorts,
@@ -377,7 +403,7 @@ class Statistiques:
             manquants = [
                 (ident, dict(short))
                 for ident, short in self._donnees["videos"].items()
-                if ident not in self._donnees["reactions"]
+                if short.get("short", True) and ident not in self._donnees["reactions"]
             ]
             if not manquants:
                 return
@@ -405,6 +431,10 @@ class Statistiques:
     # Résultats
 
     def _shorts(self) -> list[dict[str, Any]]:
+        return [v for v in self._videos() if v["short"]]
+
+    def _videos(self) -> list[dict[str, Any]]:
+        """Vidéos publiques, de la plus vue à la moins vue."""
         shorts = []
         for ident, video in self._donnees["videos"].items():
             choix = self._donnees["reactions"].get(ident, {})
@@ -412,6 +442,7 @@ class Statistiques:
                 {
                     **video,
                     "id": ident,
+                    "short": video.get("short", True),
                     "vues": video["vues"] or 0,
                     "reaction": choix.get("type"),
                     "reaction_auto": choix.get("auto", False),
@@ -449,7 +480,8 @@ class Statistiques:
             resume["abonnes"] = None
             chiffres = {s["id"]: s["vues"] for s in sortis}
         else:
-            mesures = semaine["videos"]
+            connues = {s["id"] for s in shorts}
+            mesures = {i: m for i, m in semaine["videos"].items() if i in connues}
             resume["vues"] = int(sum(m["views"] for m in mesures.values()))
             resume["abonnes"] = int(sum(m["subscribersGained"] for m in mesures.values()))
             chiffres = {ident: int(m["views"]) for ident, m in mesures.items()}
@@ -488,12 +520,83 @@ class Statistiques:
                 self._donnees["vue"] = semaines[0]["debut"]
                 self._enregistrer()
 
+    def _direct(self, ident: str | None = None) -> dict[str, Any]:
+        """Vues relevées par Clippah, à jour, et celles gagnées depuis un jour environ."""
+
+        def vues(releve: dict[str, Any]) -> int:
+            return releve["vues"].get(ident, 0) if ident else sum(releve["vues"].values())
+
+        releves = [
+            r for r in self._donnees["releves"] if ident is None or ident in r["vues"]
+        ]
+        if not releves:
+            return {"points": [], "gagnees": None, "depuis": None}
+        limite = self._maintenant() - timedelta(hours=24)
+        anciens = [r for r in releves[:-1] if lire_date(r["t"]) <= limite]
+        repere = anciens[-1] if anciens else releves[0]
+        return {
+            "points": [{"t": r["t"], "vues": vues(r)} for r in releves],
+            "gagnees": vues(releves[-1]) - vues(repere) if repere is not releves[-1] else None,
+            "depuis": repere["t"],
+        }
+
+    def detail(self, periode: Any, ident: Any = None) -> dict[str, Any]:
+        """Rapports de YouTube Analytics pour la chaîne, ou pour une vidéo."""
+        if not isinstance(periode, str) or periode not in analytics.PERIODES:
+            raise StatsRefus("Période inconnue.")
+        if not self._connexion.etat()["connecte"]:
+            raise StatsRefus("Connecte d'abord ta chaîne YouTube dans Paramètres.")
+        with self._verrou:
+            videos = self._videos()
+            video = next((v for v in videos if v["id"] == ident), None)
+            if ident is not None and video is None:
+                raise StatsRefus("Cette vidéo n'est pas dans la liste.")
+            direct = self._direct(ident)
+        concernees = videos if video is None else [video]
+        if not concernees:
+            raise StatsRefus("Aucune vidéo publique pour l'instant.")
+        premier = min(lire_date(v["publiee"]) for v in concernees).date()
+        try:
+            rapports = self._rapports.lire(
+                # YouTube compte les jours à l'heure de Californie, en retard sur nous.
+                periode, premier - timedelta(days=1), self._maintenant().date(), ident
+            )  # fmt: skip
+        except youtube.StatsInactives:
+            raise StatsRefus("YouTube Analytics n'est pas encore active chez Google.") from None
+        return {**rapports, "direct": direct, "video": ident}
+
+    def resume(self) -> dict[str, Any]:
+        """Quelques chiffres pour la page d'accueil."""
+        connexion = self._connexion.etat()
+        with self._verrou:
+            memes = connexion["chaine"] in (None, self._donnees["chaine"])
+            videos = self._videos() if memes else []
+            lu = lire_date(self._donnees["lu"])
+            semaines = self._semaines([v for v in videos if v["short"]])
+            return {
+                "chaine": connexion["chaine"],
+                "lu": self._donnees["lu"] if memes else None,
+                "a_relire": connexion["connecte"]
+                and (not memes or lu is None or self._maintenant() - lu >= FRAICHEUR),
+                "abonnes": self._donnees["compte"].get("abonnes") if memes else None,
+                "vues": sum(v["vues"] for v in videos),
+                "likes": sum(v["likes"] or 0 for v in videos),
+                "commentaires": sum(v["commentaires"] or 0 for v in videos),
+                "direct": self._direct() if memes else None,
+                "videos": [
+                    {nom: v[nom] for nom in ("id", "titre", "vues", "likes", "publiee")}
+                    for v in videos[:3]
+                ],
+                "nouveau": bool(semaines) and self._donnees["vue"] != semaines[0]["debut"],
+            }
+
     def etat(self) -> dict[str, Any]:
         """Ce que la page affiche."""
         connexion = self._connexion.etat()
         with self._verrou:
             memes = connexion["chaine"] in (None, self._donnees["chaine"])
-            shorts = self._shorts() if memes else []
+            videos = self._videos() if memes else []
+            shorts = [v for v in videos if v["short"]]
             comparables = self._comparables(shorts)
             tableaux = comparer(comparables)
             lu = lire_date(self._donnees["lu"])
@@ -511,20 +614,23 @@ class Statistiques:
                 "reactions": REACTIONS,
                 "groupe_min": GROUPE_MIN,
                 "comparables": len(comparables),
-                "shorts": [
+                "nombre_shorts": len(shorts),
+                "compte": self._donnees["compte"] if memes else {},
+                "direct": self._direct() if memes else None,
+                "videos": [
                     {
                         **{
                             nom: short.get(nom)
                             for nom in (
                                 "id", "titre", "publiee", "vues", "likes", "commentaires",
                                 "partages", "abonnes", "retention", "reaction",
-                                "reaction_auto", "cle",
+                                "reaction_auto", "cle", "short", "duree", "jeu",
                             )
                         },
                         "engagement": engagement(short),
-                        "recent": short not in comparables,
+                        "recent": short["short"] and short not in comparables,
                     }
-                    for short in shorts
+                    for short in videos
                 ],
                 "tableaux": tableaux,
                 "lecons": lecons(tableaux),

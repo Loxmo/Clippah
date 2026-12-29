@@ -193,7 +193,8 @@ def _est_clippah(port: int, nom: str) -> bool:
         return False
     finally:
         connexion.close()
-    return f"<title>Tri · {nom}</title>" in page
+    # « Tri » était la première page avant l'accueil.
+    return any(f"<title>{titre} · {nom}</title>" in page for titre in ("Accueil", "Tri"))
 
 
 def choisir_port(nom: str, depart: int = PORT) -> tuple[int, bool]:

@@ -157,9 +157,16 @@ double de place libre pendant sa création.
 
 ### 7. Stats : voir ce qui marche
 
-La page **Stats** lit les chiffres de tes shorts publics : vues, likes, commentaires,
-partages, abonnés gagnés et part de la vidéo regardée. Elle compare les types de moment,
-les titres et les descriptions, et résume chaque semaine, du lundi au dimanche.
+La page **Stats** lit les chiffres de tes vidéos publiques, comme YouTube Analytics :
+
+- **Vue d'ensemble** : les vues du moment, puis neuf chiffres avec leur courbe.
+- **Contenu** : d'où viennent les vues, les recherches tapées et toutes tes vidéos.
+- **Public** : âge, genre, pays et appareils.
+- **Ce qui marche** : compare les types de moment, les titres et les descriptions, et
+  résume chaque semaine, du lundi au dimanche.
+
+Clique sur une vidéo pour sa fiche, avec le moment où les gens partent. YouTube donne ces
+détails avec 2 ou 3 jours de retard ; seule la partie **En direct** est à jour.
 
 L'IA de ton PC propose le type de moment de chaque short : corrige-le si elle se trompe.
 Une différence n'est retenue qu'avec au moins 5 shorts par groupe et un écart net. Elle
@@ -167,6 +174,7 @@ sert alors aux prochains titres proposés.
 
 ## Les autres pages
 
+- **Accueil** : ce qu'il te reste à faire, tes prochaines sorties, ta chaîne et tes lives.
 - **Paramètres** : tout s'enregistre tout seul et sert aux prochaines vidéos. Tu y
   règles la durée des clips, la sensibilité, la taille, la position et la police des
   textes, l'écran de fin (logo et texte) et la connexion à YouTube. Pour appliquer un

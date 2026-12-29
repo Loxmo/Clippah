@@ -3184,3 +3184,290 @@ kbd {
 .stats-defile .stats-table :is(th, td):first-child {
   min-width: 14rem;
 }
+
+/* Menu groupé, page Accueil, courbes et barres */
+
+.menu-groupe {
+  margin: 0.5rem 0 0;
+  padding: 0 0.5rem;
+  color: var(--second);
+  font-size: 0.75rem;
+}
+
+.accueil-grille,
+.stats-colonnes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  max-width: 64rem;
+}
+
+.accueil-large {
+  grid-column: 1 / -1;
+}
+
+.stats [role="tabpanel"] > .panneau,
+.stats [role="tabpanel"] > .stats-colonnes {
+  max-width: 64rem;
+  margin-bottom: 1rem;
+}
+
+.stats .stats-colonnes > .panneau {
+  margin: 0;
+}
+
+.stats .panneau h2:not(:first-child) {
+  margin-top: 1.5rem;
+}
+
+.accueil-faire,
+.accueil-liste,
+.accueil-lives,
+.stats ul.barres {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.accueil-faire li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.accueil-faire .alerte {
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--rouge-doux);
+}
+
+.accueil-faire .bouton {
+  flex: none;
+}
+
+.accueil-liste li,
+.accueil-lives li {
+  display: grid;
+  gap: 0.15rem;
+  overflow-wrap: anywhere;
+}
+
+:is(.accueil-liste, .accueil-lives) strong {
+  font-weight: 500;
+}
+
+:is(.accueil-liste, .accueil-lives, .barres) small {
+  color: var(--second);
+}
+
+.tuiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.tuile-stat {
+  display: grid;
+  align-content: start;
+  gap: 0.1rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--bord);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+}
+
+button.tuile-stat {
+  cursor: pointer;
+}
+
+button.tuile-stat:hover {
+  background: var(--survol);
+}
+
+button.tuile-stat[aria-pressed="true"] {
+  border-color: var(--vert-texte);
+  box-shadow: inset 0 0 0 1px var(--vert-texte);
+}
+
+.tuile-stat :is(span, small) {
+  color: var(--second);
+}
+
+.tuile-stat strong {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.courbe {
+  position: relative;
+  min-width: 0;
+}
+
+.courbe svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.courbe-grille {
+  stroke: var(--bord);
+}
+
+.courbe-texte {
+  fill: var(--second);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.courbe-ligne {
+  fill: none;
+  stroke: var(--vert-texte);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.courbe-aire {
+  fill: var(--vert-texte);
+  opacity: 0.1;
+}
+
+.courbe-repere {
+  stroke: var(--bord-champ);
+}
+
+.courbe-point {
+  fill: var(--vert-texte);
+  stroke: var(--carte);
+  stroke-width: 2;
+}
+
+.bulle {
+  position: absolute;
+  display: grid;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: var(--panneau);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.bulle span {
+  color: var(--second);
+}
+
+.barre-ligne {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 1rem;
+}
+
+.barre-nom {
+  overflow-wrap: anywhere;
+}
+
+.barre-ligne > :is(.barre-piste, small) {
+  grid-column: 1 / -1;
+}
+
+.barre-piste {
+  display: block;
+  height: 0.5rem;
+  border-radius: 4px;
+  background: var(--actif);
+}
+
+.barre-valeur {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--vert-texte);
+}
+
+.stats-filtres {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  max-width: 64rem;
+  margin-bottom: 1rem;
+}
+
+.stats-onglets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.stats-onglets button {
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--texte);
+  font: inherit;
+  cursor: pointer;
+}
+
+.stats-onglets button:hover {
+  background: var(--survol);
+}
+
+.stats-onglets [aria-selected="true"] {
+  background: var(--actif);
+  font-weight: 600;
+}
+
+.stats-periode select {
+  min-height: 2.25rem;
+  margin-left: 0.35rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: var(--panneau);
+  color: var(--texte);
+  font: inherit;
+}
+
+.stats[aria-busy="true"] [role="tabpanel"] {
+  opacity: 0.6;
+}
+
+.tri-colonne {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+[aria-sort] .tri-colonne {
+  color: var(--texte);
+  font-weight: 600;
+}
+
+[aria-sort="descending"] .tri-colonne::after {
+  content: " ↓";
+}
+
+[aria-sort="ascending"] .tri-colonne::after {
+  content: " ↑";
+}
+
+.lien-retour {
+  display: inline-block;
+  margin-bottom: 0.25rem;
+}
+
+.accueil .file-section-entete {
+  align-items: baseline;
+}

@@ -157,7 +157,7 @@ def test_nouveau_dossier_detecte_sans_redemarrer(arbre: dict[str, Path]) -> None
 
 def test_page_unique_et_aucune_ressource_externe(arbre: dict[str, Path]) -> None:
     client = _client(arbre)
-    reponse = client.get("/")
+    reponse = client.get("/tri")
     html = reponse.get_data(as_text=True)
 
     assert reponse.status_code == 200
@@ -235,6 +235,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         "parametres.html",
         "export.html",
         "file_attente.html",
+        "accueil.html",
         "stats.html",
         "best_of.html",
     ):
@@ -244,7 +245,8 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         assert "menu-lien" not in source
 
     for url, actif in (
-        ("/", "tri"),
+        ("/", "accueil"),
+        ("/tri", "tri"),
         ("/nouvelle-vod", "nouvelle_vod"),
         ("/stockage", "stockage"),
         ("/parametres", "parametres"),
@@ -256,7 +258,8 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         html = client.get(url).get_data(as_text=True)
         assert html.count('<nav class="menu-principal"') == 1
         for libelle, lien in (
-            ("Tri", 'href="/"'),
+            ("Accueil", 'href="/"'),
+            ("Tri", 'href="/tri"'),
             ("Nouvelle VOD", 'href="/nouvelle-vod"'),
             ("Stockage", 'href="/stockage"'),
             ("Paramètres", 'href="/parametres"'),
@@ -267,7 +270,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
             assert libelle in html
             assert lien in html
         assert re.findall(r'class="menu-lien[^"]*"\s+href="([^"]+)"', html) == [
-            "/nouvelle-vod", "/", "/export", "/file-attente", "/stats", "/best-of",
+            "/", "/nouvelle-vod", "/tri", "/export", "/best-of", "/file-attente", "/stats",
             "/stockage", "/parametres",
         ]  # fmt: skip
         assert re.findall(
@@ -311,7 +314,8 @@ def test_nom_defini_a_un_seul_endroit(
     monkeypatch.setattr(interface, "NOM_APPLICATION", "Autre nom")
     client = _client(arbre)
     for url, page in (
-        ("/", "Tri"),
+        ("/", "Accueil"),
+        ("/tri", "Tri"),
         ("/nouvelle-vod", "Nouvelle VOD"),
         ("/stockage", "Stockage"),
         ("/parametres", "Paramètres"),
@@ -325,7 +329,7 @@ def test_nom_defini_a_un_seul_endroit(
 
 def test_mode_sombre_et_polices_locales(arbre: dict[str, Path]) -> None:
     client = _client(arbre)
-    html = client.get("/").get_data(as_text=True)
+    html = client.get("/tri").get_data(as_text=True)
     assert 'id="btn-theme"' in html
     # Charge avant l'affichage : ni defer ni async.
     assert '<script src="/static/theme.js"></script>' in html
@@ -354,7 +358,7 @@ def test_tri_progression_et_etats_visibles_sans_couleur(
     arbre: dict[str, Path],
 ) -> None:
     client = _client(arbre)
-    html = client.get("/").get_data(as_text=True)
+    html = client.get("/tri").get_data(as_text=True)
 
     for attendu in (
         'id="progression-tri"',
@@ -773,7 +777,7 @@ def test_noms_lisibles_des_vod_et_des_clips(arbre: dict[str, Path]) -> None:
 
 def test_clips_replies_sous_leur_vod(arbre: dict[str, Path]) -> None:
     client = create_app(arbre["clips"], arbre["choix"]).test_client()
-    for page, script in (("/", "interface.js"), ("/export", "export.js")):
+    for page, script in (("/tri", "interface.js"), ("/export", "export.js")):
         html = client.get(page).get_data(as_text=True)
         assert html.index("liste_vod.js") < html.index(script)
         assert "ListeVod.montrer" in client.get(f"/static/{script}").get_data(as_text=True)
