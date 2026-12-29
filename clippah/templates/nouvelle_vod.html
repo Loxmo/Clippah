@@ -16,6 +16,7 @@
   <main
     class="contenu nouvelle-vod"
     id="nouvelle-vod"
+    tabindex="-1"
     data-parcourir-url="{{ url_for('api_nouvelle_vod_parcourir') }}"
     data-generer-url="{{ url_for('api_nouvelle_vod_generer') }}"
     data-etat-url="{{ url_for('api_nouvelle_vod_etat') }}"
@@ -62,7 +63,7 @@
       <h2>Générer des clips</h2>
       <form id="formulaire-vod" novalidate>
         <div class="champ">
-          <label for="vod-chemin">Chemin de la VOD</label>
+          <label for="vod-chemin">Chemin de la VOD (obligatoire)</label>
           <div class="ligne-chemin">
             <input
               id="vod-chemin"
@@ -71,6 +72,7 @@
               placeholder="Colle le chemin complet de la VOD"
               autocomplete="off"
               spellcheck="false"
+              aria-describedby="message-formulaire"
               required
             >
             <button id="btn-parcourir" class="bouton secondaire" type="button">
@@ -82,15 +84,15 @@
         <div class="grille-champs">
           <div class="champ">
             <label for="debut">Début (mm:ss)</label>
-            <input id="debut" name="debut" type="text" value="00:00" inputmode="numeric" autocomplete="off">
+            <input id="debut" name="debut" type="text" value="00:00" inputmode="numeric" aria-describedby="message-formulaire" autocomplete="off">
           </div>
           <div class="champ">
             <label for="fin">Fin (mm:ss)</label>
-            <input id="fin" name="fin" type="text" value="" placeholder="fin de la VOD" inputmode="numeric" autocomplete="off">
+            <input id="fin" name="fin" type="text" value="" placeholder="fin de la VOD" inputmode="numeric" aria-describedby="message-formulaire" autocomplete="off">
           </div>
           <div class="champ">
             <label for="nombre">Nombre de clips</label>
-            <input id="nombre" name="nombre" type="number" min="1" step="1" value="{{ decoupe.nombre }}">
+            <input id="nombre" name="nombre" type="number" min="1" step="1" aria-describedby="message-formulaire" value="{{ decoupe.nombre }}">
           </div>
         </div>
 

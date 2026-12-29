@@ -67,7 +67,9 @@ window.Musique = (() => {
       bouton.title = "Écouter ce passage";
       bouton.addEventListener("click", () => {
         aller(debut);
-        bouton.blur();
+        if (!bouton.matches(":focus-visible")) {
+          bouton.blur();
+        }
       });
       zone.append(bouton);
     });

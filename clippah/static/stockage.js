@@ -126,7 +126,7 @@
       boutonJetes.dataset.index = String(index);
       boutonJetes.setAttribute(
         "aria-label",
-        `Supprimer les clips jetés de ${dossier.nom}`
+        `Supprimer les clips jetés : ${dossier.nom}`
       );
       boutonJetes.addEventListener("click", () => {
         demanderApercu("clips_jetes", dossier.jeton);
@@ -138,7 +138,7 @@
       boutonDossier.dataset.index = String(index);
       boutonDossier.setAttribute(
         "aria-label",
-        `Supprimer le dossier de clips ${dossier.nom}`
+        `Supprimer ce dossier : ${dossier.nom}`
       );
       boutonDossier.addEventListener("click", () => {
         demanderApercu("dossier", dossier.jeton);
@@ -215,11 +215,7 @@
     ajouterListe(corpsDialogue, "Éléments concernés :", apercu.noms || []);
     ajouterTexte(
       corpsDialogue,
-      `${Number(apercu.clips) || 0} clip(s) seront supprimés définitivement.`
-    );
-    ajouterTexte(
-      corpsDialogue,
-      `${Number(apercu.fichiers) || 0} fichier(s) — ${formaterTaille(apercu.taille)} (${Number(apercu.taille) || 0} octets).`
+      `À supprimer définitivement : ${compter(Number(apercu.clips) || 0, "clip")}, ${compter(Number(apercu.fichiers) || 0, "fichier")}, ${formaterTaille(apercu.taille)}.`
     );
     if (apercu.clips_file?.length) {
       ajouterTexte(
@@ -235,7 +231,7 @@
       if (Array.isArray(apercu.clips_garder) && apercu.clips_garder.length) {
         ajouterTexte(
           corpsDialogue,
-          `Attention : ${apercu.clips_garder.length} clip(s) marqué(s) « garder » seront aussi supprimés :`,
+          `Attention, ces clips marqués « garder » seront aussi supprimés (${apercu.clips_garder.length}) :`,
           "dialogue-alerte"
         );
         const ul = creerElement("ul", "dialogue-liste dialogue-alerte");
@@ -252,7 +248,7 @@
       if (Number(apercu.clips_non_tries) > 0) {
         ajouterTexte(
           corpsDialogue,
-          `${apercu.clips_non_tries} clip(s) non trié(s) seront aussi supprimés.`
+          `Clips pas encore triés, supprimés aussi : ${apercu.clips_non_tries}.`
         );
       }
     } else {
@@ -279,7 +275,7 @@
       if (Number(apercu.clips_non_tries_conserves) > 0) {
         ajouterTexte(
           corpsDialogue,
-          `${apercu.clips_non_tries_conserves} clip(s) non trié(s) restent conservés.`
+          `Clips pas encore triés, conservés : ${apercu.clips_non_tries_conserves}.`
         );
       }
     }
@@ -293,7 +289,6 @@
     } else {
       dialogue.setAttribute("open", "");
     }
-    boutonConfirmer.focus();
   }
 
   function fermerDialogue() {
@@ -310,6 +305,7 @@
     if (etat.envoiEnCours) {
       return;
     }
+    etat.declencheur = document.activeElement;
     if (etat.analyseEnCours) {
       afficherMessage(
         "Analyse en cours : aucune suppression n'est possible pour le moment.",
@@ -349,6 +345,10 @@
     } finally {
       etat.envoiEnCours = false;
       majBoutons();
+      if (dialogue.open) {
+        // Suppression définitive : Entrée ne doit pas la lancer par erreur.
+        boutonAnnuler.focus();
+      }
     }
   }
 
@@ -360,7 +360,7 @@
     etat.envoiEnCours = true;
     erreurDialogue.textContent = "";
     majBoutons();
-    boutonConfirmer.textContent = "Suppression en cours...";
+    boutonConfirmer.textContent = "Suppression en cours…";
     try {
       const reponse = await fetch(application.dataset.supprimerUrl, {
         method: "POST",
@@ -401,6 +401,9 @@
   dialogue.addEventListener("close", () => {
     etat.confirmation = null;
     majBoutons();
+    // Le bouton de départ, ou la page s'il a disparu avec son dossier.
+    const { declencheur } = etat;
+    (declencheur?.isConnected && !declencheur.disabled ? declencheur : application).focus();
   });
   dialogue.addEventListener("cancel", () => {
     etat.confirmation = null;

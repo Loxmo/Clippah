@@ -13,6 +13,8 @@
   {%- elif nom == "theme" %}<circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12z"/>
   {%- endif %}</svg>
 {% endmacro %}
+{% set contenus = {"file_attente": "file", "tri": "application", "best_of": "best-of", "nouvelle_vod": "nouvelle-vod"} %}
+<a id="lien-evitement" class="lien-evitement" href="#{{ contenus.get(page_active, page_active) }}">Aller au contenu</a>
 <aside class="barre-laterale">
   <div class="barre-haut">
     <span class="marque">{{ nom_application }}</span>

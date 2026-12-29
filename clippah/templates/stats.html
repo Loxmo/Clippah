@@ -14,11 +14,11 @@
   {% set page_active = "stats" %}
   {% include "_menu.html" %}
 
-  <main class="contenu stats" id="stats" data-url="{{ url_for('api_stats') }}" data-export="{{ url_for('page_export') }}">
+  <main class="contenu stats" id="stats" tabindex="-1" data-url="{{ url_for('api_stats') }}" data-export="{{ url_for('page_export') }}">
     <div class="page-entete">
       <div>
         <a id="retour-chaine" class="lien-retour" href="#" hidden>← Toute la chaîne</a>
-        <h1 id="stats-titre" class="page-titre">Stats</h1>
+        <h1 id="stats-titre" class="page-titre" tabindex="-1">Stats</h1>
         <p id="stats-resume" class="page-sous-titre" aria-live="polite">Chargement…</p>
       </div>
       <button id="btn-actualiser" class="bouton secondaire" type="button" disabled>Actualiser</button>
@@ -31,7 +31,7 @@
     </p>
     <p id="stats-inactive" class="aide" hidden>
       Pour voir aussi la durée regardée, les partages et les abonnés gagnés,
-      <a id="stats-activation" target="_blank" rel="noopener noreferrer">active YouTube Analytics chez Google</a>,
+      <a id="stats-activation" target="_blank" rel="noopener noreferrer">active YouTube Analytics chez Google<span class="visuellement-cache"> (nouvel onglet)</span></a>,
       attends quelques minutes, puis clique sur Actualiser.
     </p>
     <p id="stats-autorisation" class="aide" hidden>
@@ -72,7 +72,7 @@
         <div id="courbe-jours"></div>
         <details id="details-jours">
           <summary>Voir les chiffres jour par jour</summary>
-          <div class="stats-defile"><table class="stats-table">
+          <div class="stats-defile" role="region" aria-label="Chiffres jour par jour" tabindex="0"><table class="stats-table">
             <thead id="entete-jours"></thead><tbody id="corps-jours"></tbody>
           </table></div>
         </details>

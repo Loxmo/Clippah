@@ -18,8 +18,10 @@
   <main
     class="contenu page-tri"
     id="application"
+    tabindex="-1"
     data-clips-url="{{ url_for('api_clips') }}"
     data-choix-url="{{ url_for('api_choix') }}"
+    data-export-url="{{ url_for('page_export') }}"
     data-musique-url="{{ url_for('api_musique') }}"
   >
     <h1 class="visuellement-cache">Tri des clips</h1>
@@ -54,6 +56,7 @@
         <div id="zone-video" class="zone-video">
           <video
             id="lecteur"
+            aria-label="Clip à trier"
             controls
             controlsList="nofullscreen"
             playsinline
@@ -77,8 +80,12 @@
 
       <div class="tri-bas">
         <p id="message" class="message" role="status"></p>
-        <span class="raccourci">R : relire depuis le début</span>
+        <button id="btn-relire" class="bouton-texte" type="button">R : relire depuis le début</button>
         <span class="raccourci">Échap : quitter le plein écran</span>
+        <label class="option raccourci" for="raccourcis">
+          <input id="raccourcis" type="checkbox" checked>
+          Raccourcis clavier
+        </label>
       </div>
     </section>
   </main>

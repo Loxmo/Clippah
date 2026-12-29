@@ -170,6 +170,7 @@
   }
 
   function effacerMessage() {
+    champChemin.removeAttribute("aria-invalid");
     messageFormulaire.textContent = "";
     messageFormulaire.classList.remove("erreur");
   }
@@ -246,6 +247,12 @@
   async function generer(evenement) {
     evenement.preventDefault();
     if (etatCourant === "en_cours" || dialogueEnCours) {
+      return;
+    }
+    if (!champChemin.value.trim()) {
+      afficherErreur("Choisis d'abord une VOD avec « Parcourir », ou colle son chemin.");
+      champChemin.setAttribute("aria-invalid", "true");
+      champChemin.focus();
       return;
     }
     const nombreTexte = champNombre.value.trim();

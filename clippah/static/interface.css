@@ -31,7 +31,7 @@
   --accent-vif: #90d788;
   --accent-doux: #d9f1d1;
   --sur-couleur: #232424;
-  --vert-texte: #337046;
+  --vert-texte: #2e6840;
   --rouge: #ffb2a8;
   --rouge-vif: #ff8575;
   --rouge-doux: #ffe0dc;
@@ -105,6 +105,40 @@ p {
   outline-offset: 2px;
 }
 
+/* Le champ d'heure et les vidéos donnent le clavier à leurs parties internes. */
+input[type="time"]:focus-within,
+:is(.zone-video, .ecran-vertical):has(video:focus-visible) {
+  outline: 2px solid var(--vert-texte);
+  outline-offset: 2px;
+}
+
+/* Choisis par un lien ou un script, pas par une touche : pas de contour. */
+:is(main, .page-titre):focus {
+  outline: none;
+}
+
+input[type="range"] {
+  min-height: 1.5rem;
+}
+
+/* Visible seulement au clavier : premier arrêt de chaque page. */
+.lien-evitement {
+  position: absolute;
+  z-index: 10;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.6rem 1rem;
+  border-radius: 8px;
+  background: var(--texte);
+  color: var(--panneau);
+  font-weight: 600;
+}
+
+.lien-evitement:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
 .visuellement-cache {
   position: absolute;
   width: 1px;
@@ -129,6 +163,9 @@ p {
   flex-direction: column;
   min-height: 0;
   height: 100vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bord-champ) transparent;
 }
 
 .barre-haut {
@@ -179,9 +216,11 @@ p {
 
 .barre-clips {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 0 12rem;
   flex-direction: column;
   min-height: 0;
+  /* Écran bas ou agrandi : la barre entière défile, la liste garde sa place. */
+  height: 12rem;
   padding-top: 1.25rem;
 }
 
@@ -255,7 +294,7 @@ p {
   width: 0;
   height: 100%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--vert-texte);
   transition: width 0.25s ease-out;
 }
 
@@ -542,6 +581,7 @@ p {
   color: var(--second);
   font-size: 0.8125rem;
   font-weight: 500;
+  line-height: 1.5rem;
   text-decoration: none;
 }
 
@@ -558,8 +598,9 @@ p {
   flex: none;
   align-content: center;
   justify-items: center;
+  position: relative;
   width: 3.25rem;
-  height: 3.5rem;
+  min-height: 3.5rem;
   border-radius: 10px;
   background: var(--creux);
   line-height: 1.15;
@@ -694,7 +735,13 @@ kbd {
   cursor: pointer;
 }
 
+.option:has(select) {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 .option select {
+  max-width: 100%;
   min-height: 2.25rem;
   padding: 0 0.5rem;
   border: 1px solid var(--bord-champ);
@@ -822,9 +869,33 @@ kbd {
   flex: 1 1 auto;
 }
 
-.raccourci {
+.raccourci,
+.bouton-texte {
   color: var(--second);
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
+}
+
+.tri-bas {
+  align-items: center;
+}
+
+.bouton-texte {
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.bouton-texte:hover {
+  color: var(--texte);
+}
+
+.sans-raccourcis kbd {
+  display: none;
 }
 
 /* Page Nouvelle VOD */
@@ -1008,7 +1079,7 @@ kbd {
 }
 
 .en-erreur .barre-progression-remplie {
-  background: var(--rouge-vif);
+  background: var(--rouge-texte);
 }
 
 .suivi-vod .lien-tri,
@@ -1088,6 +1159,7 @@ kbd {
 
 .formulaire-reglages {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
 }
 
@@ -1110,6 +1182,7 @@ kbd {
 
 .zones {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   min-width: 0;
   margin: 0;
@@ -1490,9 +1563,11 @@ kbd {
 }
 
 .rythme-jours span {
-  display: grid;
-  place-items: center;
-  min-width: 2.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 3.75rem;
   min-height: 2.25rem;
   padding: 0 0.5rem;
   border: 1px solid var(--bord-champ);
@@ -1502,10 +1577,14 @@ kbd {
 }
 
 .rythme-jours input:checked + span {
-  border-color: transparent;
+  border-color: var(--vert-texte);
   background: var(--accent);
   color: var(--sur-couleur);
   font-weight: 600;
+}
+
+.rythme-jours input:checked + span::before {
+  content: "✓";
 }
 
 .rythme-jours input:focus-visible + span {
@@ -1766,6 +1845,11 @@ kbd {
   width: 100%;
 }
 
+.piste-element > button[aria-pressed="true"] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+
 .option input[type="number"] {
   width: 4.5rem;
   min-height: 2.25rem;
@@ -1877,6 +1961,10 @@ kbd {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.courant .passage-lire span {
+  color: var(--texte);
 }
 
 .passage-lire strong {
@@ -2235,6 +2323,7 @@ kbd {
 .ecran-bloc,
 .ecran-bloc-interne {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   min-width: 0;
   margin: 0;
@@ -2465,7 +2554,8 @@ kbd {
 }
 
 .bascule button[aria-pressed="true"] {
-  background: var(--actif);
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  background: var(--panneau);
   color: var(--texte);
 }
 
@@ -2483,8 +2573,9 @@ kbd {
 
 .editeur-entete {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
 }
 
 .editeur-nom {
@@ -2499,7 +2590,8 @@ kbd {
 
 .editeur-actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -2600,6 +2692,8 @@ kbd {
   margin-inline: -4px;
   padding: 0.75rem 4px 0;
   overflow-y: auto;
+  /* Un champ choisi au clavier ne se cache pas sous les boutons du bas. */
+  scroll-padding-bottom: 4rem;
   scrollbar-width: thin;
   scrollbar-color: var(--bord-champ) transparent;
 }
@@ -2868,6 +2962,7 @@ kbd {
 
 .commandes {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
 }
@@ -2894,6 +2989,7 @@ kbd {
 
 .commandes-coupe {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -2913,7 +3009,7 @@ kbd {
 
 /* Le curseur dépasse d'un demi-rond : son centre suit exactement la tête. */
 .piste-position {
-  height: 1.25rem;
+  height: 1.5rem;
   margin-inline: -0.5rem;
 }
 
@@ -2928,7 +3024,7 @@ kbd {
 
 .piste-position input::-webkit-slider-runnable-track {
   height: 2px;
-  background: var(--bord);
+  background: var(--bord-champ);
 }
 
 .piste-position input::-webkit-slider-thumb {
@@ -2943,7 +3039,7 @@ kbd {
 
 .piste-position input::-moz-range-track {
   height: 2px;
-  background: var(--bord);
+  background: var(--bord-champ);
 }
 
 .piste-position input::-moz-range-thumb {
@@ -3021,7 +3117,7 @@ kbd {
 
 .pistes-dessus {
   position: absolute;
-  inset: 1rem 0 0 5.5rem;
+  inset: 1.25rem 0 0 5.5rem;
   background: var(--coupes, none);
   pointer-events: none;
 }
@@ -3049,16 +3145,6 @@ kbd {
   .editeur {
     --largeur-ecran: min(24vw, calc((100vh - 6.75rem) * 9 / 16));
     gap: 1.25rem;
-  }
-
-  .editeur-entete,
-  .commandes,
-  .commandes-coupe {
-    flex-wrap: wrap;
-  }
-
-  .editeur-entete {
-    gap: 0.5rem 1rem;
   }
 
   .editeur-entete .message {
@@ -3093,8 +3179,7 @@ kbd {
   }
 
   .atelier-image {
-    z-index: 1;
-    background: var(--panneau);
+    position: static;
   }
 
   .clippah {
@@ -3105,7 +3190,8 @@ kbd {
   }
 
   .barre-laterale {
-    display: contents;
+    height: auto;
+    overflow: visible;
   }
 
   .barre-haut {
@@ -3132,22 +3218,30 @@ kbd {
   }
 
   .contenu {
-    order: 1;
     width: auto;
     height: auto;
-    margin: 0 0.5rem;
+    margin: 0 0.5rem 0.5rem;
     --marge-haut: 1.25rem;
     padding: var(--marge-haut) 1rem;
   }
 
+  /* Le même ordre à l'écran et au clavier : la liste, puis le clip. */
   .barre-clips {
-    order: 2;
-    max-height: 70vh;
+    flex: none;
+    height: auto;
+    max-height: 16rem;
+    padding-top: 0.5rem;
   }
 
   .barre-bas {
-    order: 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     margin-top: 0;
+  }
+
+  .suivi {
+    flex: 1 1 12rem;
   }
 
   .page-tri .colonne {
@@ -3170,6 +3264,10 @@ kbd {
 }
 
 @media (max-width: 620px) {
+  .bouton {
+    white-space: normal;
+  }
+
   .file-ligne {
     flex-wrap: wrap;
   }
@@ -3493,14 +3591,14 @@ kbd {
 }
 
 :is(.accueil-sorties, .accueil-vues) :is(div > strong, a) {
-  display: -webkit-box;
-  overflow: hidden;
   color: var(--texte);
   font-weight: 500;
   line-height: 1.4;
-  text-decoration: none;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+}
+
+.accueil-vues a {
+  text-decoration-color: var(--bord-champ);
+  text-underline-offset: 0.2em;
 }
 
 .accueil-sorties small::first-letter {
@@ -3508,7 +3606,7 @@ kbd {
 }
 
 .accueil-vues a:hover {
-  text-decoration: underline;
+  text-decoration-color: currentColor;
 }
 
 .accueil-vues li {
@@ -3777,6 +3875,7 @@ button.tuile-stat[aria-pressed="true"] {
 }
 
 .tri-colonne {
+  min-height: 1.5rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -3810,5 +3909,34 @@ button.tuile-stat[aria-pressed="true"] {
 @media (max-width: 1180px) {
   .accueil-grille {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Contraste élevé de Windows : les fonds disparaissent, donc les barres prennent
+   la couleur du texte et ce qui est choisi reçoit un contour. */
+@media (forced-colors: active) {
+  :is(.barre-progression, .barre-piste, .piste, .piste-rail) {
+    border: 1px solid CanvasText;
+  }
+
+  :is(.barre-progression-remplie, .barre-valeur, .piste-barre, .tete-lecture, .puce-analyse) {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .courbe-ligne {
+    stroke: CanvasText;
+  }
+
+  :is(.menu-lien.actif, .clip-item.selectionne, .file-ligne.courant, .liste-textes .courant),
+  :is([aria-selected="true"], [aria-pressed="true"]),
+  .piste button.actif,
+  .rythme-jours input:checked + span {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  :focus-visible {
+    outline: 3px solid CanvasText;
   }
 }

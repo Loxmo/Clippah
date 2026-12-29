@@ -17,6 +17,7 @@
   <main
     class="contenu best-of"
     id="best-of"
+    tabindex="-1"
     data-url="{{ url_for('api_best_of') }}"
     data-parcourir-url="{{ url_for('api_nouvelle_vod_parcourir') }}"
     data-images-url="{{ url_for('api_best_of_images') }}"
@@ -63,15 +64,15 @@
       <button id="vue-miniature" role="tab" type="button" aria-controls="editeur-ecran" aria-selected="false" tabindex="-1" data-ecran="miniature">Miniature</button>
     </div>
 
-    <div id="atelier" class="atelier" hidden>
+    <div id="atelier" class="atelier" role="tabpanel" aria-labelledby="vue-montage" hidden>
       <section class="atelier-image" aria-label="Aperçu">
         <div class="bascule" role="group" aria-label="Vidéo affichée">
           <button id="btn-voir-montage" type="button" aria-pressed="true">Passages</button>
           <button id="btn-voir-video" type="button" aria-pressed="false" disabled>Vidéo créée</button>
         </div>
         <div class="zone-video">
-          <video id="video-vod" preload="metadata" playsinline></video>
-          <video id="video-creee" controls playsinline preload="metadata" hidden></video>
+          <video id="video-vod" aria-label="Passages du best of" preload="metadata" playsinline></video>
+          <video id="video-creee" aria-label="Vidéo créée" controls playsinline preload="metadata" hidden></video>
         </div>
         <div id="frise-best-of" class="frise-best-of" role="group" aria-label="Frise du best of"></div>
         <div class="atelier-commandes">
@@ -131,7 +132,7 @@
         <div id="panneau-youtube" class="reglages-best-of" role="tabpanel" aria-labelledby="onglet-youtube" hidden>
           <div class="champ">
             <label for="youtube-titre">Titre</label>
-            <input id="youtube-titre" type="text" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">
+            <input id="youtube-titre" type="text" aria-describedby="youtube-etat" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">
           </div>
           <div class="champ">
             <label for="youtube-description">Description (facultative)</label>
@@ -159,7 +160,7 @@
           <div class="actions">
             <button id="btn-youtube-envoyer" class="bouton action" type="button">Envoyer en privé</button>
             <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
-            <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio</a>
+            <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio<span class="visuellement-cache"> (nouvel onglet)</span></a>
           </div>
           <p id="youtube-connexion" class="aide" hidden>
             Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
@@ -172,7 +173,7 @@
       </section>
     </div>
 
-    <div id="editeur-ecran" class="editeur-ecran" hidden>
+    <div id="editeur-ecran" class="editeur-ecran" role="tabpanel" aria-labelledby="vue-intro" hidden>
       <div id="ecran-vide" class="panneau ecran-vide" hidden>
         <h2 id="ecran-vide-titre"></h2>
         <p id="ecran-vide-aide" class="aide"></p>
@@ -181,7 +182,7 @@
 
       <div id="ecran-atelier" class="atelier" hidden>
         <section class="atelier-image" aria-label="Aperçu">
-          <div id="scene" class="scene" tabindex="0" aria-label="Écran : glisse un élément pour le déplacer, ou utilise les flèches du clavier">
+          <div id="scene" class="scene" role="application" tabindex="0" aria-label="Écran : glisse un élément pour le déplacer, ou utilise les flèches du clavier">
             <div id="scene-fond" class="scene-fond"><img id="fond-image" alt="" hidden><video id="fond-video" playsinline preload="auto" hidden></video></div>
             <div id="scene-elements"></div>
             <div id="scene-noir" class="scene-noir"></div>
@@ -201,7 +202,7 @@
             <input id="ecran-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position dans l'écran">
             <div id="pistes-elements" class="pistes-elements"></div>
           </div>
-          <p class="aide" data-anime>Glisse une barre pour changer le moment où l'élément apparaît, ou ses bords pour sa durée.</p>
+          <p class="aide" data-anime>Glisse une barre pour changer le moment où l'élément apparaît, ou ses bords pour sa durée. Les mêmes réglages s'écrivent dans les cases « Apparaît à » et « Disparaît à ».</p>
         </section>
 
         <section class="reglages-best-of" aria-label="Réglages de l'écran">
@@ -233,6 +234,14 @@
                 <select id="element-police">{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
               </label>
               <label id="element-couleur2-champ" class="option" for="element-couleur2"><span id="element-couleur2-nom"></span> <input id="element-couleur2" type="color"></label>
+            </div>
+            <div class="ecran-rangee">
+              <label class="option" for="element-x">Gauche à droite <input id="element-x" type="number" min="0" max="100" step="1"> %</label>
+              <label class="option" for="element-y">Haut en bas <input id="element-y" type="number" min="0" max="100" step="1"> %</label>
+            </div>
+            <div class="ecran-rangee" data-anime>
+              <label class="option" for="element-debut">Apparaît à <input id="element-debut" type="number" min="0" step="0.1"> s</label>
+              <label class="option" for="element-fin">Disparaît à <input id="element-fin" type="number" min="0" step="0.1"> s</label>
             </div>
             <label class="option" for="element-animation" data-anime>Animation
               <select id="element-animation">

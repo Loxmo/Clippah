@@ -127,6 +127,7 @@
     element("preparation").hidden = !enCours;
     element("preparation").setAttribute("aria-valuenow", String(pourcentage || 0));
     element("preparation-remplie").style.width = `${pourcentage || 0}%`;
+    element("best-of-message").setAttribute("aria-live", enCours && pourcentage ? "off" : "polite");
     if (enCours) {
       afficherMessage(`J'écoute la VOD pour trouver les moments forts : ${pourcentage} %`);
     } else if (erreur) {
@@ -186,7 +187,7 @@
       ? `Trop long : retire ou raccourcis des passages pour descendre à ${duree(DUREE_MAX)}.`
       : somme < etat.minutes * 60 - 60
         ? `Plus court que les ${etat.minutes} minutes voulues.`
-        : "Clique sur un passage pour le lire. Glisse-le pour le déplacer.";
+        : "Clique sur un passage pour le lire. Glisse-le, ou utilise les flèches, pour le déplacer.";
     boutonAnnuler.disabled = historique.length === 0;
     element("btn-ordre").hidden = passages.every(
       (passage, rang) => rang === 0 || passages[rang - 1].debut <= passage.debut
@@ -246,7 +247,12 @@
     [...liste.children].forEach((enfant) => {
       const actif = enfant.dataset.id === id;
       enfant.classList.toggle("courant", actif);
-      enfant.querySelector(".passage-lire").toggleAttribute("aria-current", actif);
+      const lecteur = enfant.querySelector(".passage-lire");
+      if (actif) {
+        lecteur.setAttribute("aria-current", "true");
+      } else {
+        lecteur.removeAttribute("aria-current");
+      }
     });
     [...element("frise-best-of").querySelectorAll("button")].forEach((bloc) => {
       bloc.classList.toggle("courant", bloc.dataset.id === id);
@@ -334,7 +340,8 @@
       demander(url, "PUT", corps)
         .then((donnees) => {
           if (vod.id === id) {
-            afficherMessage("");
+            afficherMessage(dernierDeplacement);
+            dernierDeplacement = "";
             completer(donnees);
           }
         })
@@ -359,6 +366,9 @@
     enregistrer();
   }
 
+  // Dit après l'enregistrement, qui efface le message.
+  let dernierDeplacement = "";
+
   function deplacer(depuis, vers) {
     const nouveaux = copie();
     const [passage] = nouveaux.splice(depuis, 1);
@@ -368,6 +378,7 @@
     const fleches = liste.children[vers].querySelectorAll(".fleche");
     const choisie = fleches[vers < depuis ? 0 : 1];
     (choisie.disabled ? fleches[vers < depuis ? 1 : 0] : choisie).focus();
+    dernierDeplacement = `Le passage est maintenant en position ${vers + 1} sur ${passages.length}.`;
   }
 
   function retirer(id) {
@@ -468,6 +479,7 @@
       const secondes = passage.fin - passage.debut;
       const cree = bloc("button", secondes, String(rang + 1), `Passage ${rang + 1}, ${duree(secondes)}`);
       cree.type = "button";
+      cree.setAttribute("aria-label", `Passage ${rang + 1}, ${duree(secondes)}`);
       cree.dataset.id = passage.id;
       cree.classList.toggle("garde", passage.garde);
       cree.classList.toggle("courant", passage.id === courant);
@@ -653,6 +665,10 @@
     element("btn-youtube-miniature").disabled = !etat.youtube_connecte || youtube.en_cours;
     barre("youtube", youtube.en_cours, youtube.progression);
     ecrire("youtube-etat", texteEnvoi(), !youtube.en_cours && Boolean(youtube.erreur || youtube.a_verifier));
+
+    // Un pourcentage par seconde couvrirait le reste : seule la fin est annoncée.
+    element("creation-etat").setAttribute("aria-live", creation.en_cours ? "off" : "polite");
+    element("youtube-etat").setAttribute("aria-live", youtube.en_cours ? "off" : "polite");
 
     window.clearTimeout(suiviMontage);
     if (creation.en_cours || youtube.en_cours) {

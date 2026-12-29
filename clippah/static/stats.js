@@ -405,6 +405,7 @@
     const resume = element("stats-resume");
     if (video) {
       const youtube = creer("a", "voir sur YouTube");
+      youtube.append(creer("span", " (nouvel onglet)", "visuellement-cache"));
       youtube.href = video.short
         ? `https://www.youtube.com/shorts/${encodeURIComponent(video.id)}`
         : `https://www.youtube.com/watch?v=${encodeURIComponent(video.id)}`;
@@ -595,6 +596,7 @@
     onglet = "ensemble";
     page.scrollTop = 0;
     afficherParties();
+    element("stats-titre").focus();
     chargerDetail();
   });
 

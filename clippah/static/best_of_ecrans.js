@@ -139,6 +139,9 @@
       return;
     }
     position.value = instant;
+    if (lecture === null) {
+      position.setAttribute("aria-valuetext", `${instant.toFixed(1).replace(".", ",")} s`);
+    }
     element("ecran-temps").textContent =
       `${instant.toFixed(1).replace(".", ",")} / ${ecran.duree.toFixed(1).replace(".", ",")} s`;
   }
@@ -331,9 +334,16 @@
         const libelle = document.createElement("button");
         libelle.type = "button";
         libelle.textContent = objet.type === "texte" ? objet.texte.trim() || "Texte" : LIBELLES[objet.type];
-        libelle.addEventListener("click", () => choisir(objet.id));
+        libelle.setAttribute("aria-pressed", String(objet.id === choisi));
+        libelle.addEventListener("click", () => {
+          const rang = ecran.elements.indexOf(objet);
+          choisir(objet.id);
+          // La liste vient d'être redessinée.
+          conteneur.children[rang].querySelector("button").focus();
+        });
         const rail = document.createElement("div");
         rail.className = "piste-rail";
+        rail.hidden = fixe();
         const barre = document.createElement("div");
         barre.className = "piste-barre";
         barre.classList.toggle("choisi", objet.id === choisi);
@@ -373,6 +383,10 @@
       document.querySelectorAll("[data-pour=texte]").forEach((bloc) => { bloc.hidden = !texte; });
       ["texte", "couleur", "couleur2", "style", "police", "animation"].forEach((cle) => remplir(`element-${cle}`, objet[cle]));
       element("element-taille").max = texte ? 400 : HAUTEUR;
+      remplir("element-x", Math.round(objet.x * 100));
+      remplir("element-y", Math.round(objet.y * 100));
+      remplir("element-debut", Math.round(objet.debut * 100) / 100);
+      remplir("element-fin", Math.round(objet.fin * 100) / 100);
       remplir("element-taille", objet.taille);
       element("element-couleur2-champ").hidden = objet.style === "simple";
       element("element-couleur2-nom").textContent = objet.style === "bande" ? "Bande" : "Contour";
@@ -396,10 +410,13 @@
     );
     element("ecran-volume-champ").hidden = !ecran.musique;
     remplir("ecran-volume", ecran.volume);
+    ["fond-sombre", "fond-volume", "ecran-volume"].forEach((id) => {
+      element(id).setAttribute("aria-valuetext", `${Math.round(element(id).valueAsNumber * 100)} %`);
+    });
     element("btn-ecran-annuler").disabled = historiques[nom].length === 0;
     element("btn-ecran-retirer").textContent = `Retirer ${ARTICLES[nom]}`;
     document.querySelectorAll("#editeur-ecran [data-anime]").forEach((bloc) => { bloc.hidden = fixe(); });
-    ["btn-ecran-lire", "ecran-temps", "pistes-elements"].forEach((id) => { element(id).hidden = fixe(); });
+    ["btn-ecran-lire", "ecran-temps"].forEach((id) => { element(id).hidden = fixe(); });
     element("btn-miniature-telecharger").hidden = !fixe();
     element("images-passages").hidden = !fixe();
     element("ecran-position-nom").textContent = fixe() ? "Image" : "";
@@ -726,6 +743,24 @@
       });
     }
   );
+
+  // Les mêmes réglages qu'à la souris, sans rien glisser.
+  function reglerNombre(cle, regler) {
+    element(`element-${cle}`).addEventListener("change", (evenement) => {
+      const objet = elementChoisi();
+      const valeur = evenement.currentTarget.valueAsNumber;
+      if (objet && Number.isFinite(valeur)) {
+        changer(() => regler(objet, valeur), `${cle}-${objet.id}`);
+        evenement.currentTarget.value = ["x", "y"].includes(cle)
+          ? Math.round(objet[cle] * 100)
+          : Math.round(objet[cle] * 100) / 100;
+      }
+    });
+  }
+  reglerNombre("x", (objet, valeur) => { objet.x = borner(valeur / 100, 0, 1); });
+  reglerNombre("y", (objet, valeur) => { objet.y = borner(valeur / 100, 0, 1); });
+  reglerNombre("debut", (objet, valeur) => { objet.debut = borner(valeur, 0, objet.fin - DUREE_ELEMENT); });
+  reglerNombre("fin", (objet, valeur) => { objet.fin = borner(valeur, objet.debut + DUREE_ELEMENT, ecran.duree); });
 
   /* Fond, durée et musique */
 
@@ -1085,6 +1120,9 @@
     }
     nom = detail;
     element("editeur-ecran").hidden = !nom;
+    if (nom) {
+      element("editeur-ecran").setAttribute("aria-labelledby", `vue-${nom}`);
+    }
     if (!nom) {
       fondVideo.removeAttribute("src");
       return;

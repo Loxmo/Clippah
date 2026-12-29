@@ -172,6 +172,11 @@
       menuPlus.open = false;
     }
   });
+  menuPlus.addEventListener("focusout", (evenement) => {
+    if (evenement.relatedTarget && !menuPlus.contains(evenement.relatedTarget)) {
+      menuPlus.open = false;
+    }
+  });
   menuPlus.addEventListener("keydown", (evenement) => {
     if (evenement.key === "Escape") {
       menuPlus.open = false;
@@ -742,7 +747,16 @@
     bouton.textContent = "✕";
     bouton.title = libelle;
     bouton.setAttribute("aria-label", libelle);
-    bouton.addEventListener("click", action);
+    bouton.addEventListener("click", () => {
+      // La ligne disparaît : le clavier passe à la suivante, ou à l'onglet.
+      const lignes = bouton.closest("ol");
+      const rang = [...lignes.children].indexOf(bouton.closest("li"));
+      action();
+      const restantes = [...lignes.children];
+      const voisine = restantes[Math.min(rang, restantes.length - 1)];
+      const onglet = element(lignes.closest("[role=tabpanel]").getAttribute("aria-labelledby"));
+      (voisine?.querySelector(".bouton-retirer") || onglet).focus();
+    });
     return bouton;
   }
 
@@ -976,6 +990,7 @@
     volumeMusique.value = String(volume);
     volumeMusique.disabled = !musique;
     element("sortie-volume").textContent = `${Math.round(volume * 100)} %`;
+    volumeMusique.setAttribute("aria-valuetext", `${Math.round(volume * 100)} %`);
     lecteurMusique.volume = volume;
     const url = musique
       ? page.dataset.mediaMusiqueUrl + encodeURIComponent(musique)
@@ -1207,6 +1222,8 @@
     if (etatYoutube.textContent !== texte) {
       etatYoutube.textContent = texte;
     }
+    // Un pourcentage par seconde couvrirait le reste : seule la fin est annoncée.
+    etatYoutube.setAttribute("aria-live", enCours ? "off" : "polite");
     etatYoutube.classList.toggle("erreur", !enCours && Boolean(erreur || aVerifier));
   }
 
@@ -1237,7 +1254,10 @@
   [titreYoutube, descriptionYoutube].forEach((champ) => {
     champ.addEventListener("change", garderTextes);
   });
-  titreYoutube.addEventListener("input", () => majFile(clipActuel()));
+  titreYoutube.addEventListener("input", () => {
+    titreYoutube.removeAttribute("aria-invalid");
+    majFile(clipActuel());
+  });
 
   boutonFile.addEventListener("click", async () => {
     const clip = clipActuel();
@@ -1368,6 +1388,7 @@
     const deja = Boolean(clip.youtube.video || clip.youtube.a_verifier);
     if (!titreYoutube.value.trim()) {
       erreurYoutube(clip, new Error("Écris d'abord un titre."));
+      titreYoutube.setAttribute("aria-invalid", "true");
       titreYoutube.focus();
       return;
     }
@@ -1424,6 +1445,7 @@
     hauteurTexte.min = String(donnees.geometrie.decalage_min);
     hauteurTexte.max = String(donnees.geometrie.decalage_max);
     hauteurTexte.value = String(donnees.decalage_texte);
+    decrireCurseurs();
     afficherPlans();
     afficherTextes();
     afficherCoupes();
@@ -1574,6 +1596,9 @@
     source.addEventListener(nom, dessiner);
   });
   position.addEventListener("input", () => allerA(position.valueAsNumber));
+  source.addEventListener("seeked", () => {
+    position.setAttribute("aria-valuetext", formaterTemps(source.currentTime));
+  });
   // Un clic dans le vide d'une piste y place la lecture.
   pistes.querySelectorAll(".piste").forEach((piste) => {
     piste.addEventListener("click", (evenement) => {
@@ -1584,6 +1609,18 @@
     });
   });
 
+  // Un lecteur d'écran dit « 50 % » ou « 40 px plus bas », pas « 0.5 ».
+  function decrireCurseurs() {
+    [centreJeu, centreCamera].forEach((champ) => {
+      champ.setAttribute("aria-valuetext", `${Math.round(champ.valueAsNumber * 100)} %`);
+    });
+    const ecart = hauteurTexte.valueAsNumber;
+    hauteurTexte.setAttribute(
+      "aria-valuetext",
+      ecart ? `${Math.abs(ecart)} px plus ${ecart < 0 ? "haut" : "bas"}` : "normale"
+    );
+  }
+
   [
     [centreJeu, "centre_jeu"],
     [centreCamera, "centre_camera"],
@@ -1591,6 +1628,7 @@
   ].forEach(([champ, nom]) => {
     champ.addEventListener("input", () => {
       etat.montage[nom] = champ.valueAsNumber;
+      decrireCurseurs();
       modifier();
     });
   });

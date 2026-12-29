@@ -652,7 +652,7 @@ def _executer_suppression(plan: dict[str, Any]) -> dict[str, Any]:
         "fichiers": plan["fichiers"],
         "taille": plan["taille"],
         "message": (
-            f"{plan['clips']} clip(s) supprime(s) definitivement "
+            f"{plan['clips']} clip(s) supprimé(s) définitivement "
             f"({plan['fichiers']} fichier(s), {plan['taille']} octets)."
         ),
     }

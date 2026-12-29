@@ -18,6 +18,7 @@
   <main
     class="contenu page-export"
     id="export"
+    tabindex="-1"
     data-export-url="{{ url_for('api_export') }}"
     data-musique-url="{{ url_for('api_musique') }}"
     data-musiques-url="{{ url_for('api_musiques') }}"
@@ -34,8 +35,8 @@
     <div id="editeur" class="editeur" hidden>
       <section class="editeur-image" aria-label="Aperçu de la vidéo verticale">
         <div class="ecran-vertical">
-          <canvas id="apercu" width="720" height="1280" aria-label="Aperçu du montage"></canvas>
-          <video id="video-finale" controls playsinline preload="metadata" hidden></video>
+          <canvas id="apercu" width="720" height="1280" role="img" aria-label="Aperçu du montage"></canvas>
+          <video id="video-finale" aria-label="Vidéo créée" controls playsinline preload="metadata" hidden></video>
           <video id="video-source" playsinline preload="auto" hidden></video>
         </div>
         <div class="bascule" role="group" aria-label="Image affichée">
@@ -167,7 +168,7 @@
           </div>
           <div class="champ">
             <label for="youtube-titre">Titre</label>
-            <input id="youtube-titre" type="text" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">
+            <input id="youtube-titre" type="text" aria-describedby="youtube-etat" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">
           </div>
           <div class="champ">
             <label for="youtube-description">Description (facultative)</label>
@@ -188,7 +189,7 @@
             <a id="lien-file" class="bouton action" href="{{ url_for('page_file_attente') }}" hidden>Voir la file d'attente</a>
             <button id="btn-youtube-envoyer" class="bouton secondaire" type="button">Envoyer en privé</button>
             <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
-            <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio</a>
+            <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio<span class="visuellement-cache"> (nouvel onglet)</span></a>
             <div class="youtube-suivi">
               <p id="youtube-connexion" class="aide" hidden>
                 Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.

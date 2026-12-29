@@ -881,3 +881,26 @@ def test_dates_de_sortie_communes(arbre: dict[str, Path]) -> None:
         html = client.get(page).get_data(as_text=True)
         assert html.index("dates.js") < html.index(script)
         assert "Dates.tuile" in client.get(f"/static/{script}").get_data(as_text=True)
+
+
+def test_accessibilite_commune(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    for url in (
+        "/", "/nouvelle-vod", "/tri", "/export", "/best-of", "/file-attente", "/stats",
+        "/stockage", "/parametres",
+    ):  # fmt: skip
+        html = client.get(url).get_data(as_text=True)
+        # Le lien d'évitement passe avant le menu et vise vraiment le contenu.
+        cible = re.search(r'class="lien-evitement" href="#([^"]+)"', html)
+        assert cible and cible.start() < html.index("<aside")
+        principal = re.search(r"<main[^>]*>", html)[0]
+        assert f'id="{cible[1]}"' in principal and 'tabindex="-1"' in principal
+        assert '<html lang="fr">' in html
+        assert html.count("<h1") == 1
+
+    # Une lettre seule trie un clip : ces raccourcis doivent pouvoir être coupés.
+    assert 'id="raccourcis" type="checkbox"' in client.get("/tri").get_data(as_text=True)
+    assert "!etat.raccourcis" in client.get("/static/interface.js").get_data(as_text=True)
+    # Une suppression définitive ne part pas d'un simple appui sur Entrée.
+    js = client.get("/static/stockage.js").get_data(as_text=True)
+    assert "boutonAnnuler.focus()" in js and "boutonConfirmer.focus()" not in js

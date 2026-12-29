@@ -256,6 +256,11 @@
   // Le curseur va de peu à beaucoup de moments ; l'écart en dB fait l'inverse.
   const SOMME_SENSIBILITE = 15;
 
+  // Un lecteur d'écran dit « 12 s avant, 8 s après », pas « 67 ».
+  function decrire(curseur, sortie) {
+    curseur.setAttribute("aria-valuetext", element(sortie).textContent);
+  }
+
   function majDecoupe() {
     const duree = decoupe.duree.valueAsNumber;
     const avant = Math.round((duree * decoupe.avant.valueAsNumber) / 100);
@@ -266,6 +271,7 @@
     const niveau = ecart > 7 ? "basse" : ecart < 5 ? "haute" : "normale";
     element("sortie-sensibilite").textContent =
       `${niveau} (pic de ${nombreFrancais(ecart)} dB)`;
+    ["duree", "avant", "sensibilite"].forEach((nom) => decrire(decoupe[nom], `sortie-${nom}`));
     // Des clips répartis sont choisis au volume seul.
     decoupe.accroche.disabled = decoupe.repartir.checked;
   }
@@ -350,6 +356,8 @@
       decalage === 0
         ? "normale"
         : `${Math.abs(decalage)} px plus ${decalage < 0 ? "haut" : "bas"}`;
+    decrire(champTaille, "sortie-taille");
+    decrire(champDecalage, "sortie-decalage");
   }
 
   function dessinerZones() {
@@ -485,6 +493,7 @@
   });
 
   function placerVideo() {
+    positionZone.setAttribute("aria-valuetext", `${Math.round(positionZone.valueAsNumber * 100)} %`);
     if (Number.isFinite(videoZone.duration)) {
       videoZone.currentTime = positionZone.valueAsNumber * (videoZone.duration - 0.1);
     }

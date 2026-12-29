@@ -14,7 +14,7 @@
   {% set page_active = "file_attente" %}
   {% include "_menu.html" %}
 
-  <main class="contenu file-attente" id="file" data-url="{{ url_for('api_file') }}">
+  <main class="contenu file-attente" id="file" tabindex="-1" data-url="{{ url_for('api_file') }}">
     <div class="page-entete">
       <div>
         <h1 class="page-titre">File d'attente</h1>
@@ -61,7 +61,7 @@
 
     <section id="section-attente" aria-labelledby="titre-attente" hidden>
       <h2 id="titre-attente" class="file-titre">À programmer <span id="compte-attente" class="file-compte"></span></h2>
-      <p class="aide">Glisse les clips pour changer l'ordre. Rien ne part tant que tu n'as pas confirmé.</p>
+      <p class="aide">Glisse les clips, ou utilise les flèches, pour changer l'ordre. Rien ne part tant que tu n'as pas confirmé.</p>
       <ol id="liste-attente" class="liste-file"></ol>
     </section>
 

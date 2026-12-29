@@ -76,6 +76,8 @@ d'une VOD pour dérouler ou replier ses clips.
 | `F` | Plein écran |
 | `Échap` | Quitter le plein écran |
 
+Décoche **Raccourcis clavier**, sous la vidéo, si ces lettres te gênent.
+
 **⚠ musique** à côté d'un clip veut dire que Clippah y entend peut-être de la musique.
 Clique sur le passage indiqué pour l'écouter, puis garde le clip, jette-le ou coupe le
 passage dans **Export**. Clippah se trompe parfois et ne sait pas si la musique sera
@@ -141,7 +143,7 @@ format du live. Rien n'est automatique : tu choisis les VOD qui le méritent.
 3. Retire, déplace, rallonge ou raccourcis les passages. **Ajouter un moment** propose
    le meilleur moment suivant, et **Annuler** revient en arrière.
 4. Dans les onglets **Intro** et **Outro**, compose ton écran : ajoute des textes, ton
-   logo ou des images, glisse-les à la souris, choisis le fond, les animations et la
+   logo ou des images, place-les, choisis le fond, les animations et la
    musique. Sous l'image, les barres règlent le moment où chaque élément apparaît.
    **Reprendre pour mes prochains best of** évite de tout refaire à chaque VOD.
 5. Dans **Miniature**, choisis une image de la VOD et écris un gros titre. Tu peux la
@@ -183,6 +185,17 @@ sert alors aux prochains titres proposés.
 - **Stockage** : montre la place prise par chaque dossier de clips. Tu peux supprimer
   les clips jetés ou un dossier entier. La suppression est définitive, mais elle ne
   touche jamais une VOD.
+
+## Clavier, lecteur d'écran et zoom
+
+- Tout se fait au clavier : `Tab` pour avancer, `Entrée` pour valider. Sur chaque page,
+  le premier `Tab` propose **Aller au contenu** pour passer le menu.
+- Rien n'oblige à glisser : la file d'attente et le best of ont des flèches, et l'intro,
+  l'outro et la miniature ont des cases pour écrire la position et les moments.
+- Les pages restent utilisables avec un zoom de 200 % et en contraste élevé de Windows.
+
+Clippah vise les règles WCAG 2.2, niveau AA. Elles ont été vérifiées avec un outil
+automatique et au clavier, mais pas avec un vrai lecteur d'écran ni par un auditeur.
 
 ## Où sont tes fichiers
 

@@ -2,7 +2,8 @@
   "use strict";
 
   const element = (id) => document.getElementById(id);
-  const url = element("file").dataset.url;
+  const page = element("file");
+  const url = page.dataset.url;
   const message = element("file-message");
   const listeAttente = element("liste-attente");
   const boutonProgrammer = element("btn-programmer");
@@ -131,6 +132,7 @@
     cree.href = adresse;
     if (externe) {
       cree.target = "_blank";
+      cree.setAttribute("aria-label", `${texte} : « ${externe} » (nouvel onglet)`);
       cree.rel = "noopener noreferrer";
     }
     return cree;
@@ -181,13 +183,15 @@
       remplie.style.width = `${clip.progression || 0}%`;
       barre.setAttribute("role", "progressbar");
       barre.setAttribute("aria-label", "Avancement de l'envoi");
+      barre.setAttribute("aria-valuemin", "0");
+      barre.setAttribute("aria-valuemax", "100");
       barre.setAttribute("aria-valuenow", String(clip.progression || 0));
       barre.append(remplie);
       infos.append(barre);
     }
     const actions = creer("div", "file-actions");
     if (clip.studio_url) {
-      actions.append(lien("YouTube Studio", clip.studio_url, true));
+      actions.append(lien("YouTube Studio", clip.studio_url, clip.titre));
     }
     if (clip.etat === "attente") {
       if (clip.export_url) {
@@ -240,6 +244,31 @@
         : `Je ne sais pas quels jours sont déjà pris sur ta chaîne : ${etat.erreur_lecture} Rien ne partira avant une lecture réussie.`;
   }
 
+  // La liste est redessinée à chaque nouvelle : le clavier garde sa place.
+  function placeClavier() {
+    const actif = document.activeElement;
+    const ligneActive = actif?.closest?.("main .file-ligne");
+    if (!ligneActive) {
+      return () => {};
+    }
+    const liste = ligneActive.parentElement;
+    const ident = ligneActive.dataset.id;
+    const rang = [...liste.children].indexOf(ligneActive);
+    const nom = actif.getAttribute("aria-label") || actif.textContent;
+    return () => {
+      if (actif.isConnected) {
+        return;
+      }
+      const lignes = [...page.querySelectorAll("li.file-ligne")];
+      const retrouvee = lignes.find((candidate) => ident && candidate.dataset.id === ident);
+      // Un clip retiré laisse sa place au suivant.
+      const voisine = retrouvee || liste.children[Math.min(rang, liste.children.length - 1)];
+      const controles = voisine ? [...voisine.querySelectorAll("a, button:not(:disabled)")] : [];
+      const meme = controles.find((controle) => (controle.getAttribute("aria-label") || controle.textContent) === nom);
+      (meme || controles.at(-1) || page).focus();
+    };
+  }
+
   const prets = () => etat.attente.filter((clip) => clip.date);
 
   function afficher(donnees) {
@@ -253,6 +282,7 @@
     }
     affiche = contenu;
     etat = donnees;
+    const rendreClavier = placeClavier();
     casesJours.forEach((champ) => {
       champ.checked = etat.rythme.jours.includes(Number(champ.value));
     });
@@ -270,7 +300,7 @@
           creer("p", "file-nom", sortie.titre),
           creer("p", "file-date", `Sortie ${Dates.phrase(sortie.date)}`)
         );
-        cree.append(Dates.tuile(sortie.date), infos, lien("YouTube Studio", sortie.studio_url, true));
+        cree.append(Dates.tuile(sortie.date), infos, lien("YouTube Studio", sortie.studio_url, sortie.titre));
         return cree;
       })
     );
@@ -278,6 +308,7 @@
     remplir("attente", etat.attente);
     remplir("partis", etat.partis);
     remplir("termines", etat.termines);
+    rendreClavier();
     const total = etat.attente.length + etat.partis.length;
     element("file-vide").hidden = total > 0;
     element("file-resume").textContent = etat.derniere
@@ -303,7 +334,10 @@
     const ids = etat.attente.map((clip) => clip.id);
     const [ident] = ids.splice(depuis, 1);
     ids.splice(vers, 0, ident);
-    await ranger(ids);
+    if (await agir("ordre", { ids })) {
+      const { titre } = etat.attente.find((clip) => clip.id === ident) || {};
+      afficherMessage(`« ${titre} » passe en position ${vers + 1} sur ${ids.length}.`);
+    }
     // Le bouton utilisé garde le focus, pour déplacer plusieurs fois de suite.
     const boutons = listeAttente.children[vers]?.querySelectorAll(".fleche");
     const choisi = boutons?.[vers < depuis ? 0 : 1];

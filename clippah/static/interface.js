@@ -20,10 +20,13 @@
   const selectVitesse = document.getElementById("vitesse");
   const casePresPic = document.getElementById("pres-pic");
 
+  const boutonRelire = document.getElementById("btn-relire");
+  const caseRaccourcis = document.getElementById("raccourcis");
   const alerteMusique = document.getElementById("alerte-musique");
 
   const CLE_VITESSE = "tri-clips.vitesse";
   const CLE_PRES_PIC = "tri-clips.pres-pic";
+  const CLE_RACCOURCIS = "tri-clips.raccourcis";
   const VITESSES = [1, 1.5, 2];
   const AVANT_PIC = 5;
   const RATIO_PIC = 2 / 3;
@@ -38,6 +41,8 @@
     historique: [],
     vitesse: 1,
     presPic: true,
+    // Une seule lettre suffit à trier : il faut pouvoir couper ces raccourcis.
+    raccourcis: true,
   };
 
   function lireMemoire(cle) {
@@ -67,7 +72,17 @@
     }
     selectVitesse.value = String(etat.vitesse);
     casePresPic.checked = etat.presPic;
+    etat.raccourcis = lireMemoire(CLE_RACCOURCIS) !== "0";
+    majRaccourcis();
     lecteur.playbackRate = etat.vitesse;
+  }
+
+  function majRaccourcis() {
+    caseRaccourcis.checked = etat.raccourcis;
+    application.classList.toggle("sans-raccourcis", !etat.raccourcis);
+    boutonRelire.textContent = etat.raccourcis
+      ? "R : relire depuis le début"
+      : "Relire depuis le début";
   }
 
   function afficherMessage(texte, estErreur = false) {
@@ -442,8 +457,12 @@
       } else {
         majSelectionEtBadges();
         afficherMessage(
-          `Tous les clips sont triés (${donnees.tries}/${donnees.total}).`
+          `Tous les clips sont triés (${donnees.tries}/${donnees.total}). `
         );
+        const suite = document.createElement("a");
+        suite.href = application.dataset.exportUrl;
+        suite.textContent = "Passer à Export";
+        message.append(suite);
       }
     } catch (erreur) {
       afficherMessage("Erreur : choix non enregistré.", true);
@@ -507,8 +526,16 @@
   boutonJeter.addEventListener("click", () => choisir("jeter"));
   boutonAnnuler.addEventListener("click", annulerChoix);
   boutonAgrandir.addEventListener("click", basculerPleinEcran);
+  boutonRelire.addEventListener("click", relireDepuisDebut);
   document.addEventListener("fullscreenchange", majBoutonAgrandir);
   document.addEventListener("webkitfullscreenchange", majBoutonAgrandir);
+
+  // Après un clic, G et J remarchent tout de suite ; au clavier, on garde sa place.
+  function rendreClavier(champ) {
+    if (!champ.matches(":focus-visible")) {
+      champ.blur();
+    }
+  }
 
   selectVitesse.addEventListener("change", () => {
     const valeur = Number(selectVitesse.value);
@@ -518,13 +545,19 @@
     etat.vitesse = valeur;
     lecteur.playbackRate = valeur;
     ecrireMemoire(CLE_VITESSE, String(valeur));
-    selectVitesse.blur();
+    rendreClavier(selectVitesse);
   });
 
   casePresPic.addEventListener("change", () => {
     etat.presPic = casePresPic.checked;
     ecrireMemoire(CLE_PRES_PIC, etat.presPic ? "1" : "0");
-    casePresPic.blur();
+    rendreClavier(casePresPic);
+  });
+
+  caseRaccourcis.addEventListener("change", () => {
+    etat.raccourcis = caseRaccourcis.checked;
+    ecrireMemoire(CLE_RACCOURCIS, etat.raccourcis ? "1" : "0");
+    majRaccourcis();
   });
 
   document.addEventListener("keydown", (evenement) => {
@@ -547,11 +580,14 @@
     const cible = evenement.target;
     if (
       cible &&
-      (cible.tagName === "INPUT" ||
+      ((cible.tagName === "INPUT" && cible.type !== "checkbox") ||
         cible.tagName === "TEXTAREA" ||
         cible.tagName === "SELECT" ||
         cible.isContentEditable)
     ) {
+      return;
+    }
+    if (!etat.raccourcis) {
       return;
     }
     if (touche === "f") {

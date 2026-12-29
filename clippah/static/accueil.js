@@ -16,7 +16,11 @@
     const [, nombre, suite] = texte.match(/^(\d[\d\s]*) (.+)$/) || [];
     const lien = creer("a", action, "bouton secondaire");
     lien.href = adresse;
-    item.append(creer("strong", nombre || (alerte ? "!" : "✓")), creer("span", suite || texte), lien);
+    const signe = creer("strong", nombre || (alerte ? "!" : "✓"));
+    if (!nombre) {
+      signe.setAttribute("aria-hidden", "true");
+    }
+    item.append(signe, creer("span", suite || texte), lien);
     return item;
   }
 
@@ -92,7 +96,15 @@
     element(id).replaceChildren(...(items.length ? items : [creer("li", vide, "aide")]));
   }
 
+  let affiche = "";
+
   function afficher(donnees) {
+    // Redessiner sans raison ferait perdre sa place au clavier.
+    const contenu = `${new Date().toDateString()} ${JSON.stringify(donnees)}`;
+    if (contenu === affiche) {
+      return;
+    }
+    affiche = contenu;
     const { stats } = donnees;
     element("accueil-resume").textContent = stats.chaine ? `Chaîne ${stats.chaine}` : "Tout ce qui attend une action";
     afficherTaches(donnees);
