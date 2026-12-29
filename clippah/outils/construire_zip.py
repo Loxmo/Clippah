@@ -1,9 +1,9 @@
 """Crée le zip complet à donner : Clippah, whisper-cli et le script d'installation.
 
     .\\.venv\\Scripts\\python.exe clippah\\outils\\construire_whisper.py
-    .\\.venv\\Scripts\\python.exe clippah\\outils\\construire_zip.py 3.1
+    .\\.venv\\Scripts\\python.exe clippah\\outils\\construire_zip.py 4
 
-Le zip va dans ``archives\\release-v3.1``, avec une copie d'``Installer.bat`` : publie les
+Le zip va dans ``archives\\release-v4``, avec une copie d'``Installer.bat`` : publie les
 deux dans la release, c'est à ça qu'un Installer.bat téléchargé seul reconnaît un zip
 qu'il sait installer. ``Clippah.exe`` à la racine du projet n'est pas touché. FFmpeg et
 les modèles de sous-titres ne sont pas dans le zip : Installer.bat les télécharge.

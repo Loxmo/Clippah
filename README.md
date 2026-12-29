@@ -1,5 +1,9 @@
 # Clippah
 
+<p align="center">
+  <img src="docs/logo.png" alt="Logo de Clippah" width="128">
+</p>
+
 Clippah trouve les moments forts d'une VOD et en fait des vidéos verticales
 sous-titrées pour YouTube Shorts ou TikTok. Tout tourne sur ton PC, et tes VOD ne
 sont jamais modifiées.
@@ -250,11 +254,6 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
 - **L'IA ne propose pas de titres** : ouvre Ollama, puis réessaie.
 - **YouTube refuse la connexion** : refais les étapes de
   [la partie YouTube](docs/installation.md#youtube-facultatif).
-
-## Prochaine version
-
-La v4, en préparation, ajoute TikTok : clips de plus d'une minute, onglet **TikTok** dans
-**Export** et envoi en brouillon.
 
 ## Pour aller plus loin
 
