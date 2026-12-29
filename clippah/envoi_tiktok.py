@@ -147,6 +147,32 @@ class Envois:
 
     def envoyer(self, cle: str, clip: Path, video: Path, *, renvoyer: bool = False) -> None:
         """Commence l'envoi dans les brouillons ; ``renvoyer`` accepte un doublon."""
+        contenu, version = self._reserver(cle, clip, video, renvoyer)
+        threading.Thread(
+            target=self._travailler, args=(cle, clip, contenu, version), daemon=True
+        ).start()
+
+    def envoyer_et_attendre(self, cle: str, clip: Path, video: Path) -> None:
+        """Le même envoi, mais rend la main à la fin et lève l'erreur éventuelle."""
+        contenu, version = self._reserver(cle, clip, video, False)
+        erreur = self._travailler(cle, clip, contenu, version)
+        if erreur is not None:
+            raise erreur
+
+    def connecte(self) -> bool:
+        return self._connexion.etat()["connecte"]
+
+    def verifier_connexion(self) -> None:
+        """Oublie un jeton mort : les pages proposent alors de se reconnecter."""
+        try:
+            self._connexion.verifier()
+        except TikTokErreur:
+            pass
+
+    def _reserver(
+        self, cle: str, clip: Path, video: Path, renvoyer: bool
+    ) -> tuple[bytes, int]:
+        """Vérifie que l'envoi est possible et prend la seule place."""
         with self._verrou:
             if self._cle is not None:
                 raise EnvoiOccupe("Un envoi TikTok est déjà en cours. Attends la fin.")
@@ -160,24 +186,26 @@ class Envois:
             self._cle, self._progression = cle, 0
             self._arret = threading.Event()
             self._erreurs.pop(cle, None)
-        threading.Thread(
-            target=self._travailler, args=(cle, clip, contenu, version), daemon=True
-        ).start()
+        return contenu, version
 
-    def _travailler(self, cle: str, clip: Path, contenu: bytes, version: int) -> None:
-        erreur = None
+    def _travailler(
+        self, cle: str, clip: Path, contenu: bytes, version: int
+    ) -> Exception | None:
+        erreur = cause = None
         try:
             self._transferer(clip, contenu, version)
-        except EnvoiAnnule:
-            erreur = "Envoi annulé."
+        except EnvoiAnnule as exc:
+            erreur, cause = "Envoi annulé.", exc
         except TikTokErreur as exc:
-            erreur = str(exc)
+            erreur, cause = str(exc), exc
         except Exception as exc:  # Le bouton ne doit jamais rester bloqué.
+            cause = exc
             erreur = f"Envoi interrompu ({type(exc).__name__})."
         with self._verrou:
             if erreur is not None:
                 self._erreurs[cle] = erreur
             self._cle = None
+        return cause
 
     def _transferer(self, clip: Path, contenu: bytes, version: int) -> None:
         total = len(contenu)

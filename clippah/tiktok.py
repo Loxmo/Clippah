@@ -47,6 +47,10 @@ class PanneTikTok(TikTokErreur):
     """Coupure ou panne passagère : il suffit de réessayer plus tard."""
 
 
+class LimiteBrouillons(TikTokErreur):
+    """Trop de brouillons attendent déjà dans l'application TikTok."""
+
+
 ERREURS = {
     "invalid_client": "TikTok ne reconnaît pas la clé ou le secret. Vérifie-les.",
     "scope_not_authorized": "Il manque une autorisation. Reconnecte-toi et accepte tout.",
@@ -68,6 +72,8 @@ def _erreur(statut: int, donnees: dict[str, Any]) -> TikTokErreur | None:
         return None
     if code in EXPIREES:
         return ConnexionExpiree("L'autorisation TikTok n'est plus valable. Reconnecte-toi.")
+    if code == "spam_risk_too_many_pending_share":
+        return LimiteBrouillons(ERREURS[code])
     if code in ERREURS:
         return TikTokErreur(ERREURS[code])
     if code == "rate_limit_exceeded" or statut == 429 or statut >= 500:

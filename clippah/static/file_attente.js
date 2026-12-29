@@ -152,6 +152,43 @@
     return `Sortie ${Dates.phrase(clip.date)}`;
   }
 
+  // Case « Aussi sur TikTok », ou ce que le brouillon est devenu.
+  function choixTiktok(clip) {
+    const suivi = clip.tiktok;
+    if (clip.tiktok_en_cours) {
+      return creer("p", "aide", "Envoi du brouillon sur TikTok…");
+    }
+    if (suivi?.etat === "parti") {
+      return creer(
+        "p", suivi.message ? "file-note" : "aide",
+        suivi.message || "✓ Brouillon envoyé : ouvre TikTok sur ton téléphone pour le publier."
+      );
+    }
+    const actif = ["attente", "confirme", "envoi", "incertain", "programme"].includes(clip.etat);
+    if (!actif && !suivi) {
+      return null;
+    }
+    const bloc = creer("div", "file-tiktok");
+    if (suivi?.message) {
+      bloc.append(creer("p", "file-note", suivi.message));
+    }
+    const etiquette = creer("label", "");
+    const champ = document.createElement("input");
+    champ.type = "checkbox";
+    champ.checked = suivi?.etat === "prevu";
+    champ.setAttribute("aria-label", `Aussi sur TikTok : « ${clip.titre} »`);
+    champ.addEventListener("change", async () => {
+      affiche = "";
+      if (!(await agir("tiktok", { id: clip.id, voulu: champ.checked }))) {
+        // Refusé ou occupé : la case revient à ce qui est enregistré.
+        champ.checked = suivi?.etat === "prevu";
+      }
+    });
+    etiquette.append(champ, creer("span", "", actif ? "Aussi sur TikTok, en brouillon, à l'heure de sortie" : "Envoyer en brouillon sur TikTok"));
+    bloc.append(etiquette);
+    return bloc;
+  }
+
   function ligne(clip, index) {
     const cree = creer("li", "file-ligne");
     cree.dataset.id = clip.id;
@@ -176,6 +213,10 @@
           `Le même jour, il y a aussi « ${clip.meme_jour.join(" », « ")} ». Tu peux changer la date dans YouTube Studio.`
         )
       );
+    }
+    const tiktok = choixTiktok(clip);
+    if (tiktok) {
+      infos.append(tiktok);
     }
     if (clip.etat === "envoi") {
       const barre = creer("div", "barre-progression");
@@ -263,7 +304,7 @@
       const retrouvee = lignes.find((candidate) => ident && candidate.dataset.id === ident);
       // Un clip retiré laisse sa place au suivant.
       const voisine = retrouvee || liste.children[Math.min(rang, liste.children.length - 1)];
-      const controles = voisine ? [...voisine.querySelectorAll("a, button:not(:disabled)")] : [];
+      const controles = voisine ? [...voisine.querySelectorAll("a, input, button:not(:disabled)")] : [];
       const meme = controles.find((controle) => (controle.getAttribute("aria-label") || controle.textContent) === nom);
       (meme || controles.at(-1) || page).focus();
     };
@@ -278,7 +319,11 @@
       return;
     }
     if (etat?.a_envoyer > 0 && donnees.a_envoyer === 0) {
-      afficherMessage("Les envois sont finis. YouTube s'occupe des sorties.");
+      afficherMessage(
+        donnees.partis.some((clip) => clip.tiktok?.etat === "prevu")
+          ? "Les envois sur YouTube sont finis. Pour TikTok, ouvre l'application à l'heure de sortie."
+          : "Les envois sont finis. YouTube s'occupe des sorties."
+      );
     }
     affiche = contenu;
     etat = donnees;
@@ -319,6 +364,8 @@
     element("file-connexion").hidden = etat.connecte || total === 0;
     element("file-pause").hidden = !etat.pause;
     element("file-pause-texte").textContent = etat.pause ? etat.pause.message : "";
+    element("file-tiktok").hidden = !etat.tiktok_message;
+    element("file-tiktok").textContent = etat.tiktok_message || "";
     element("btn-reprendre").hidden = !etat.connecte;
     element("file-avertissement").hidden = !etat.avertissement;
     element("file-avertissement").textContent = etat.avertissement || "";
@@ -398,6 +445,7 @@
       incertain:
         "Cette vidéo est peut-être déjà sur ta chaîne. Si tu retires le clip, l'application ne la cherchera plus. Continuer ?",
       confirme: "Retirer ce clip ? Il ne sera pas envoyé.",
+      publie: clip.tiktok?.etat === "prevu" && "Retirer ce clip ? Il ne partira pas sur TikTok.",
     }[clip.etat];
     if (!texte || window.confirm(texte)) {
       agir("retirer", { id: clip.id });
@@ -447,7 +495,11 @@
     element("recapitulatif").replaceChildren(
       ...clips.map((clip) => {
         const cree = document.createElement("li");
-        cree.append(creer("strong", "", clip.titre), creer("span", "", dateLisible(clip.date)));
+        const aussi = clip.tiktok?.etat === "prevu" ? " + brouillon TikTok" : "";
+        cree.append(
+          creer("strong", "", clip.titre),
+          creer("span", "", dateLisible(clip.date) + aussi)
+        );
         return cree;
       })
     );
@@ -464,6 +516,7 @@
       exclus > 1
         ? `${exclus} clips à corriger restent dans la file sans partir.`
         : "1 clip à corriger reste dans la file sans partir.";
+    element("recapitulatif-tiktok").hidden = !clips.some((clip) => clip.tiktok?.etat === "prevu");
     element("recapitulatif-chaine").textContent = etat.chaine ? ` sur « ${etat.chaine} »` : "";
     boutonConfirmer.textContent =
       clips.length > 1 ? `Programmer les ${clips.length} shorts` : "Programmer ce short";

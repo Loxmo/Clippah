@@ -1769,6 +1769,22 @@ kbd {
   color: var(--rouge-texte);
 }
 
+.file-tiktok label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.file-tiktok input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--vert-texte);
+}
+
 .file-actions {
   display: flex;
   flex: none;

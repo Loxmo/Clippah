@@ -53,6 +53,7 @@
   const boutonEnvoyer = element("btn-youtube-envoyer");
   const boutonFile = element("btn-file");
   const etatFile = element("file-etat");
+  const fileTiktok = element("file-tiktok");
   const boutonAnnulerEnvoi = element("btn-youtube-annuler");
   const lienStudio = element("youtube-studio");
   const barreYoutube = element("youtube-barre");
@@ -1223,7 +1224,12 @@
       supprime: "La vidéo n'est plus sur YouTube.",
       refuse: "YouTube a refusé la vidéo.",
     }[file.etat];
-    return file.actif && file.message ? `${texte} ${file.message}` : texte;
+    const tiktok = {
+      prevu: "Le brouillon TikTok partira à la même heure, si l'application est ouverte.",
+      parti: file.tiktok?.message || "Le brouillon est parti sur TikTok.",
+      arret: file.tiktok?.message,
+    }[file.tiktok?.etat];
+    return [texte, file.actif && file.message, tiktok].filter(Boolean).join(" ");
   }
 
   function majFile(clip) {
@@ -1235,6 +1241,9 @@
       ? "Il faut une vidéo à jour et un titre."
       : "";
     element("lien-file").hidden = !dedans;
+    // Une fois dans la file, la case se trouve dans la page File d'attente.
+    const dejaTiktok = Boolean(clip.tiktok.brouillon || clip.tiktok.publiee);
+    fileTiktok.closest("label").hidden = dedans || dejaTiktok;
     const texte = texteFile(clip);
     if (etatFile.textContent !== texte) {
       etatFile.textContent = texte;
@@ -1302,6 +1311,20 @@
     majFile(clipActuel());
   });
 
+  // Le dernier choix est gardé pour les clips suivants.
+  try {
+    fileTiktok.checked = localStorage.getItem("file-tiktok") === "1";
+  } catch {
+    // Sans stockage, la case est simplement décochée au départ.
+  }
+  fileTiktok.addEventListener("change", () => {
+    try {
+      localStorage.setItem("file-tiktok", fileTiktok.checked ? "1" : "0");
+    } catch {
+      // Le choix vaut alors pour cette page seulement.
+    }
+  });
+
   boutonFile.addEventListener("click", async () => {
     const clip = clipActuel();
     const deja = Boolean(clip.youtube.video || clip.youtube.a_verifier);
@@ -1311,7 +1334,11 @@
     ) {
       return;
     }
-    const corps = { ...textesYoutube(), renvoyer: deja };
+    const corps = {
+      ...textesYoutube(),
+      renvoyer: deja,
+      tiktok: fileTiktok.checked && !fileTiktok.closest("label").hidden,
+    };
     boutonFile.disabled = true;
     try {
       if (await enregistrer()) {

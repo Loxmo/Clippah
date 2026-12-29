@@ -165,6 +165,7 @@ def create_app(
         connexion_youtube,
         clips_gardes,
         lambda clip: file_export.etat(clip.cle, clip.video)["etat"],
+        envois_tiktok=envois_tiktok,
     )
     best_ofs = best_of.BestOfs(
         Path(choix_csv).resolve().parent / "parametres" / "best_of"
@@ -515,7 +516,7 @@ def create_app(
                             jeton,
                             racine_clips,
                             store,
-                            file_youtube.cles_a_envoyer(),
+                            file_youtube.cles_a_garder(),
                         )
                     )
                 )
@@ -549,7 +550,7 @@ def create_app(
 
             def executer() -> dict[str, Any]:
                 plan = _construire_plan_suppression(
-                    action, jeton, racine_clips, store, file_youtube.cles_a_envoyer()
+                    action, jeton, racine_clips, store, file_youtube.cles_a_garder()
                 )
                 if plan["jeton_apercu"] != jeton_apercu:
                     raise StockageErreur(
@@ -871,7 +872,11 @@ def create_app(
             envois.enregistrer_textes(
                 clip.video, donnees.get("titre"), donnees.get("description")
             )
-            file_youtube.ajouter(clip, renvoyer=donnees.get("renvoyer") is True)
+            file_youtube.ajouter(
+                clip,
+                renvoyer=donnees.get("renvoyer") is True,
+                tiktok=donnees.get("tiktok") is True,
+            )
         except file_attente.FileRefus as exc:
             return jsonify({"erreur": str(exc)}), 409
         except ValueError as exc:
@@ -964,6 +969,9 @@ def create_app(
             "rythme": lambda: file_youtube.regler(donnees),
             "retirer": lambda: file_youtube.retirer(donnees.get("id")),
             "programmer": lambda: file_youtube.programmer(donnees.get("jeton")),
+            "tiktok": lambda: file_youtube.regler_tiktok(
+                donnees.get("id"), donnees.get("voulu")
+            ),
             "arreter": file_youtube.arreter,
             "reprendre": file_youtube.reprendre,
             "suivre": file_youtube.suivre,

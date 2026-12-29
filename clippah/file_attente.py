@@ -22,7 +22,9 @@ from typing import Any
 import uuid
 
 from bibliotheque import ClipEntry
+import envoi_tiktok
 import envoi_youtube
+import file_tiktok
 from montage_fichier import chemin_vertical
 import youtube
 
@@ -150,6 +152,7 @@ class FileAttente:
         gardes: Callable[[], Iterable[ClipEntry]],
         etat_video: Callable[[ClipEntry], str],
         *,
+        envois_tiktok: envoi_tiktok.Envois | None = None,
         horloge: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         fuseau: tzinfo | None = None,
         automatique: bool = True,
@@ -176,6 +179,11 @@ class FileAttente:
         self._illisible = False
         self.avertissement: str | None = None
         self._charger()
+        self.tiktok = (
+            None
+            if envois_tiktok is None
+            else file_tiktok.EnvoiTikTok(self, envois_tiktok)
+        )
         self._demarrer()
 
     def _charger(self) -> None:
@@ -206,6 +214,10 @@ class FileAttente:
         elements = elements if isinstance(elements, list) else [None]
         self._elements = [e for e in elements if _element_valide(e)]
         abime = abime or len(self._elements) != len(elements)
+        for element in self._elements:
+            if "tiktok" in element and not file_tiktok.valide(element["tiktok"]):
+                # Mieux vaut un brouillon oublié qu'un envoi non voulu.
+                del element["tiktok"]
         pause = donnees.get("pause")
         if isinstance(pause, dict) and isinstance(pause.get("message"), str):
             self._pause = pause
@@ -286,6 +298,7 @@ class FileAttente:
                     "date_sure": not attend or self._jours_connus(),
                     "actif": element["etat"] in ACTIFS,
                     "message": element.get("message"),
+                    "tiktok": element.get("tiktok"),
                 }
             return resume
 
@@ -303,7 +316,16 @@ class FileAttente:
         with self._verrou:
             return {e["cle"]: e["titre"] for e in self._de(*A_ENVOYER)}
 
-    def ajouter(self, clip: ClipEntry, *, renvoyer: bool = False) -> None:
+    def cles_a_garder(self) -> dict[str, str]:
+        """Clips dont la vidéo servira encore, sur YouTube ou sur TikTok."""
+        with self._verrou:
+            prevus = [e for e in self._de(PROGRAMME, PUBLIE) if self._tiktok_prevu(e)]
+            return {**{e["cle"]: e["titre"] for e in prevus}, **self.cles_a_envoyer()}
+
+    def ajouter(
+        self, clip: ClipEntry, *, renvoyer: bool = False, tiktok: bool = False
+    ) -> None:
+        """``tiktok`` : le clip partira aussi en brouillon TikTok, à la même heure."""
         with self._verrou:
             if any(e["cle"] == clip.cle and e["etat"] in ACTIFS for e in self._elements):
                 raise FileRefus("Ce clip est déjà dans la file d'attente.")
@@ -315,14 +337,15 @@ class FileAttente:
                 raise FileRefus(raison)
             if (fiche["video"] or fiche["a_verifier"]) and not renvoyer:
                 raise FileRefus("Ce clip a déjà été envoyé sur YouTube.")
-            self._elements.append(
-                {
-                    "id": uuid.uuid4().hex,
-                    "cle": clip.cle,
-                    "titre": fiche["titre"],
-                    "etat": ATTENTE,
-                }
-            )
+            element = {
+                "id": uuid.uuid4().hex,
+                "cle": clip.cle,
+                "titre": fiche["titre"],
+                "etat": ATTENTE,
+            }
+            if tiktok:
+                self._prevoir_tiktok(element, clip)
+            self._elements.append(element)
             self._enregistrer()
 
     def retirer(self, ident: str) -> None:
@@ -330,6 +353,7 @@ class FileAttente:
             element = self._par_id(ident)
             if ident == self._envoi_id:
                 raise FileRefus("Ce clip est en cours d'envoi.")
+            self._refuser_pendant_tiktok(ident)
             if element["etat"] == PROGRAMME:
                 raise FileRefus(
                     "Cette vidéo est déjà sur YouTube. Annule sa sortie dans YouTube Studio."
@@ -419,6 +443,96 @@ class FileAttente:
             if element["id"] == ident:
                 return element
         raise FileRefus("Ce clip n'est plus dans la file.")
+
+    # Brouillons TikTok
+
+    @property
+    def verrou(self) -> threading.RLock:
+        return self._verrou
+
+    def maintenant(self) -> datetime:
+        return self._maintenant()
+
+    def clip(self, cle: str) -> ClipEntry | None:
+        return self._clips().get(cle)
+
+    def regler_tiktok(self, ident: Any, voulu: Any) -> None:
+        """Coche ou décoche « aussi sur TikTok » ; recocher relance après un échec."""
+        if not isinstance(voulu, bool):
+            raise FileRefus("Oui ou non attendu.")
+        with self._verrou:
+            element = self._par_id(ident)
+            self._refuser_pendant_tiktok(ident)
+            suivi = element.get("tiktok")
+            if suivi and suivi["etat"] == file_tiktok.PARTI:
+                raise FileRefus("Ce clip est déjà parti sur TikTok.")
+            if not voulu:
+                element.pop("tiktok", None)
+            elif element["etat"] not in ACTIFS and not suivi:
+                raise FileRefus("Ce Short est déjà sorti. Envoie-le depuis Export.")
+            else:
+                self._prevoir_tiktok(element, self.clip(element["cle"]))
+                if self.tiktok is not None:
+                    self.tiktok.relancer()
+            self._enregistrer()
+        self._demarrer()
+
+    def _prevoir_tiktok(self, element: dict[str, Any], clip: ClipEntry | None) -> None:
+        if clip is None:
+            raise FileRefus("Ce clip a été supprimé, ou n'est plus gardé dans Tri.")
+        fiche = envoi_tiktok.lire(clip.video)
+        if fiche["brouillon"] or fiche["publiee"]:
+            raise FileRefus(
+                "Ce clip a déjà été envoyé sur TikTok. Pour le renvoyer, passe par Export."
+            )
+        element["tiktok"] = {"etat": file_tiktok.PREVU, "message": None}
+
+    def _refuser_pendant_tiktok(self, ident: Any) -> None:
+        if self.tiktok is not None and self.tiktok.envoi_id == ident:
+            raise FileRefus("Ce clip est en cours d'envoi sur TikTok.")
+
+    @staticmethod
+    def _tiktok_prevu(element: dict[str, Any]) -> bool:
+        return (element.get("tiktok") or {}).get("etat") == file_tiktok.PREVU
+
+    def tiktok_prevus(self) -> bool:
+        """Vrai si un clip confirmé doit encore partir sur TikTok."""
+        with self._verrou:
+            return any(
+                e["etat"] != ATTENTE and self._tiktok_prevu(e) for e in self._elements
+            )
+
+    def tiktok_a_l_heure(self, ident: str | None = None) -> dict[str, Any] | None:
+        """Premier clip (ou celui demandé) dont le Short est sorti."""
+        with self._verrou:
+            for element in self._de(PROGRAMME, PUBLIE):
+                if (
+                    ident in (None, element["id"])
+                    and self._tiktok_prevu(element)
+                    and lire_date(element["date"]) <= self._maintenant()
+                ):
+                    return element
+            return None
+
+    def noter_tiktok(self, element: dict[str, Any], etat: str, message: str | None) -> None:
+        with self._verrou:
+            element["tiktok"] = {"etat": etat, "message": message}
+            self._enregistrer()
+
+    def verifier_sortie(self, element: dict[str, Any]) -> None:
+        """Relit la vidéo sur YouTube, sauf si on sait déjà qu'elle est sortie."""
+        if element["etat"] != PROGRAMME:
+            return
+        video = element["video"]
+        try:
+            videos = self._connexion.videos([video])
+        except youtube.ConnexionExpiree:
+            self._connexion.verifier()
+            raise
+        with self._verrou:
+            if element["etat"] == PROGRAMME:
+                self._appliquer_suivi(element, videos.get(video))
+                self._enregistrer()
 
     # Dates prévues
 
@@ -588,6 +702,7 @@ class FileAttente:
                         fiche["titre"],
                         fiche["description"],
                         chemin_vertical(clip.video).stat().st_mtime_ns,
+                        self._tiktok_prevu(element),
                     ]
                 )
         return hashlib.sha256(json.dumps(contenu).encode("utf-8")).hexdigest()
@@ -616,6 +731,9 @@ class FileAttente:
                     else element["date"],
                     "raison": raison,
                     "message": element.get("message"),
+                    "tiktok": element.get("tiktok"),
+                    "tiktok_en_cours": self.tiktok is not None
+                    and self.tiktok.envoi_id == element["id"],
                     "meme_jour": self._meme_jour(element)
                     if element["etat"] == PROGRAMME
                     else [],
@@ -644,6 +762,10 @@ class FileAttente:
                 "derniere": max([*plan.values(), *(e["date"] for e in partis)], default=None),
                 "a_envoyer": a_envoyer,
                 "pause": self._pause if a_envoyer else None,
+                "tiktok_message": self.tiktok.message()
+                if self.tiktok is not None
+                and any(self._tiktok_prevu(e) for e in self._elements)
+                else None,
                 "connecte": connexion["connecte"],
                 "chaine": connexion["chaine"],
                 "avertissement": self.avertissement,
@@ -652,7 +774,9 @@ class FileAttente:
     # Envoi
 
     def _demarrer(self) -> None:
-        """Lance le fil d'envoi s'il y a quelque chose de confirmé."""
+        """Lance les fils d'envoi s'il y a quelque chose de confirmé."""
+        if self._automatique and not self._illisible and self.tiktok is not None:
+            self.tiktok.demarrer()
         with self._verrou:
             self._reveil.set()
             if (

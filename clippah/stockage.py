@@ -298,7 +298,7 @@ def _construire_plan_suppression(
     store: ChoiceStore,
     en_file: Collection[str] = (),
 ) -> dict[str, Any]:
-    """``en_file`` : clés des clips qui attendent leur envoi sur YouTube."""
+    """``en_file`` : clés des clips qui attendent leur envoi sur YouTube ou TikTok."""
     if action not in ("dossier", "clips_jetes"):
         raise StockageErreur("Action inconnue.", 400)
     if not isinstance(jeton, str) or not jeton.strip():
