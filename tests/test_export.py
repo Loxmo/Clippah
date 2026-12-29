@@ -211,3 +211,69 @@ def test_creation_refusee_pendant_une_analyse(
     monkeypatch.setattr(manager, "est_en_cours", lambda: True)
     assert client.post(f"{URL}/creer").status_code == 409
     assert client.post("/api/export/manquantes").status_code == 409
+
+
+def _attendre_la_fin(file: export.FileExport) -> None:
+    limite = time.monotonic() + 10
+    while time.monotonic() < limite:
+        try:
+            return file.executer_si_inactive(lambda: None)
+        except export.ExportOccupe:
+            time.sleep(0.01)
+    raise AssertionError("file bloquée")
+
+
+def test_le_clip_suivant_est_analyse_pendant_l_encodage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b_analyse = threading.Event()
+    analyses: list[str] = []
+    encodes: list[str] = []
+    repris: list[str] = []
+
+    def analyser(clip: Path, parametres) -> dict:
+        analyses.append(clip.stem)
+        if clip.stem == "b":
+            b_analyse.set()
+        if clip.stem == "c":
+            raise MediaError("illisible")
+        return parametres.lire()
+
+    def encoder(clip: Path, parametres) -> Path:
+        if clip.stem == "a":
+            assert b_analyse.wait(10)
+        encodes.append(clip.stem)
+        return clip
+
+    def creer(clip: Path, parametres) -> Path:
+        repris.append(clip.stem)
+        raise MediaError("illisible")
+
+    monkeypatch.setattr(export, "analyser", analyser)
+    monkeypatch.setattr(export, "encoder", encoder)
+    monkeypatch.setattr(export, "creer_verticale", creer)
+    file = export.FileExport()
+    with file._verrou:  # Les quatre demandes arrivent avant le premier travail.
+        file._attente = {nom: tmp_path / f"{nom}.mp4" for nom in "abcd"}
+    file._travailler()
+
+    assert analyses == ["a", "b", "c", "d"]
+    assert encodes == ["a", "b", "d"] and repris == ["c"]
+    assert file.etat("c", tmp_path / "c.mp4")["erreur"] == "illisible"
+    assert file.etat("b", tmp_path / "b.mp4")["erreur"] is None
+
+
+def test_un_reglage_change_apres_l_analyse_la_fait_refaire(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refaits: list[str] = []
+    monkeypatch.setattr(export, "analyser", lambda clip, parametres: {"ancien": True})
+    monkeypatch.setattr(export, "encoder", lambda clip, parametres: pytest.fail("ancien"))
+    monkeypatch.setattr(
+        export, "creer_verticale", lambda clip, parametres: refaits.append(clip.stem)
+    )
+    file = export.FileExport()
+    assert file.ajouter("a", tmp_path / "a.mp4")
+    _attendre_la_fin(file)
+    assert refaits == ["a"]
+    assert file.etat("a", tmp_path / "a.mp4")["erreur"] is None

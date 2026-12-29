@@ -99,6 +99,24 @@ def test_analyses_garde_les_resultats_et_reecoute_une_video_changee(
     assert musique.Analyses(fichier, Faux)._resultats == {}
 
 
+def test_les_resultats_sont_gardes_meme_si_l_analyse_est_coupee(tmp_path: Path) -> None:
+    fichier = tmp_path / "musique.json"
+    gardes: list[list[str]] = []
+
+    class Faux:
+        def analyser(self, chemin: Path) -> list[list[float]]:
+            gardes.append(sorted(musique.Analyses(fichier, Faux)._resultats))
+            return []
+
+    clips = []
+    for nom in ("a", "b", "c"):
+        (tmp_path / f"{nom}.mp4").write_bytes(b"1")
+        clips.append(SimpleNamespace(cle=nom, video=tmp_path / f"{nom}.mp4"))
+    analyses = musique.Analyses(fichier, Faux)
+    _attendre(lambda: analyses.etat(clips))
+    assert gardes == [[], ["a"], ["a", "b"]]
+
+
 def test_modele_absent_est_dit_sans_relancer_sans_fin(tmp_path: Path) -> None:
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"1")

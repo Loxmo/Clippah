@@ -6,12 +6,13 @@ Une seule vidéo verticale est créée à la fois, dans un fil d'exécution sép
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 import threading
 from typing import Any, TypeVar
 
-from media import probe_media
+from media import find_ffmpeg_tools, probe_media
 import montage_fichier
 from montage_fichier import chemin_vertical
 from parametres import Parametres
@@ -32,6 +33,22 @@ def creer_verticale(clip: Path, parametres: Parametres) -> Path:
     import montage_auto
 
     return montage_auto.creer_verticale(clip, parametres)
+
+
+def analyser(clip: Path, parametres: Parametres) -> dict[str, Any]:
+    """Prépare le montage d'un clip ; renvoie les réglages utilisés."""
+    import montage_auto
+
+    reglages = parametres.lire()
+    montage_auto.preparer(clip, parametres, tools=find_ffmpeg_tools())
+    return reglages
+
+
+def encoder(clip: Path, parametres: Parametres) -> Path:
+    """Crée la vidéo d'un clip déjà analysé."""
+    import montage_auto
+
+    return montage_auto.encoder(clip, parametres, tools=find_ffmpeg_tools())
 
 
 class FileExport:
@@ -57,17 +74,35 @@ class FileExport:
             return True
 
     def _travailler(self) -> None:
-        while True:
-            with self._verrou:
-                self._en_cours = next(iter(self._attente), None)
-                if self._en_cours is None:
-                    return
-                cle, clip = self._en_cours, self._attente.pop(self._en_cours)
-            try:
-                creer_verticale(clip, self._parametres)
-            except Exception as exc:
+        # Le clip suivant est analysé (processeur) pendant que celui-ci est encodé
+        # (carte graphique). Une seule analyse et un seul encodage à la fois.
+        avance: tuple[str, Future[dict[str, Any]]] | None = None
+        with ThreadPoolExecutor(1) as analyses:
+            while True:
                 with self._verrou:
-                    self._erreurs[cle] = str(exc)
+                    self._en_cours = next(iter(self._attente), None)
+                    if self._en_cours is None:
+                        return
+                    cle, clip = self._en_cours, self._attente.pop(self._en_cours)
+                if avance is None or avance[0] != cle:
+                    avance = cle, analyses.submit(analyser, clip, self._parametres)
+                analyse, avance = avance[1], None
+                try:
+                    pret = analyse.exception() is None
+                    with self._verrou:
+                        suivant = next(iter(self._attente.items()), None)
+                    if suivant is not None:
+                        avance = suivant[0], analyses.submit(
+                            analyser, suivant[1], self._parametres
+                        )
+                    # Réglages changés ou analyse ratée : tout est repris au propre.
+                    if pret and analyse.result() == self._parametres.lire():
+                        encoder(clip, self._parametres)
+                    else:
+                        creer_verticale(clip, self._parametres)
+                except Exception as exc:
+                    with self._verrou:
+                        self._erreurs[cle] = str(exc)
 
     def executer_si_inactive(self, action: Callable[[], T]) -> T:
         """Exécute ``action`` sans qu'une création puisse commencer pendant."""

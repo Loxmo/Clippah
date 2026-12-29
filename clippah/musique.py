@@ -171,6 +171,11 @@ class Analyses:
                     traceback.print_exc()
                 with self._verrou:
                     self._resultats[clip.cle] = {"date": date, "passages": trouves}
+                    try:
+                        # Fermer Clippah en route ne fait pas tout réécouter.
+                        self._enregistrer()
+                    except OSError:
+                        pass  # Nouvel essai au clip suivant, puis à la fin.
             with self._verrou:
                 self._enregistrer()
         except Exception:

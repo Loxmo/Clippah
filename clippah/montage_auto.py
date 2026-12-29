@@ -566,7 +566,7 @@ def creer_verticale(
     """Crée la vidéo verticale d'un clip, avec ses corrections s'il y en a."""
     tools = tools or find_ffmpeg_tools()
     preparer(clip, parametres, tools=tools)
-    return _encoder(clip, parametres, encodeur=encodeur, tools=tools)
+    return encoder(clip, parametres, encodeur=encodeur, tools=tools)
 
 
 def preparer(clip: Path, parametres: Parametres, *, tools: FFmpegTools) -> None:
@@ -580,8 +580,12 @@ def preparer(clip: Path, parametres: Parametres, *, tools: FFmpegTools) -> None:
             montage_fichier.ecrire(clip, proposition)
 
 
-def _encoder(
-    clip: Path, parametres: Parametres, *, encodeur: str | None, tools: FFmpegTools
+def encoder(
+    clip: Path,
+    parametres: Parametres,
+    *,
+    encodeur: str | None = None,
+    tools: FFmpegTools,
 ) -> Path:
     """Crée la vidéo d'un clip avec le montage enregistré à cet instant."""
     enregistre = montage_fichier.lire(clip, parametres)
@@ -651,7 +655,7 @@ def creer_verticales(
                 finally:
                     if index < len(clips):
                         suivante = analyser(clips[index])
-                _encoder(clip, parametres, encodeur=encodeur, tools=tools)
+                encoder(clip, parametres, encodeur=encodeur, tools=tools)
             except (MediaError, OSError, ValueError) as exc:
                 echecs.append(f"{clip.stem} : {exc}")
     if echecs:
