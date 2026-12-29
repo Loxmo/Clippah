@@ -27,6 +27,12 @@ LONGUEUR_TEXTE_MAX = 60
 # Au-delà d'une minute, YouTube bloque un short dont la musique est réclamée. Une
 # seconde de marge, écran de fin compris.
 DUREE_MAX_YOUTUBE = 59.0
+# TikTok ne rémunère que les vidéos d'une minute ou plus : quelques secondes de marge,
+# sans compter l'écran de fin.
+DUREE_MIN_TIKTOK = 65.0
+DEUX_MONETISATIONS = (
+    "Choisis YouTube ou TikTok : YouTube veut moins d'une minute, TikTok plus d'une minute."
+)
 DUREE_MIN, DUREE_MAX = 1.0, 3.0
 TAILLE_LOGO_MAX = 10 * 1024 * 1024
 TAILLE_MUSIQUE_MAX = 50 * 1024 * 1024
@@ -45,6 +51,7 @@ DEFAUTS: dict[str, Any] = {
         "repartir": False,
         "accroche": False,
         "youtube": True,
+        "tiktok": False,
         "ecart_min": MIN_EXCESS_ABOVE_MEDIAN_DB,
         "filtrer_souffle": True,
     },
@@ -130,6 +137,8 @@ def _valider_section(nom: str, donnees: Any) -> dict[str, Any]:
             else:
                 valeur = float(valeur)
         resultat[cle] = valeur
+    if resultat.get("youtube") and resultat.get("tiktok"):
+        raise ValueError(DEUX_MONETISATIONS)
     return resultat
 
 
@@ -294,9 +303,11 @@ class Parametres:
             os.replace(provisoire, sortie)
         return sortie.name
 
-    def duree_clip(self, youtube: bool) -> float:
-        """Durée des prochains clips, raccourcie s'ils doivent être monétisables."""
+    def duree_clip(self, youtube: bool, tiktok: bool = False) -> float:
+        """Durée des prochains clips, ajustée s'ils doivent être monétisables."""
         duree = self.lire()["decoupe"]["duree"]
+        if tiktok:
+            return max(duree, DUREE_MIN_TIKTOK)
         if not youtube:
             return duree
         outro = self.outro()

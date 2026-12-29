@@ -15,6 +15,7 @@ from typing import Any
 
 import avancement
 from bibliotheque import (
+    CLE_TIKTOK,
     CLE_YOUTUBE,
     ECHEC_FILENAME,
     SOURCE_FILENAME,
@@ -22,7 +23,7 @@ from bibliotheque import (
     info_source_vod,
 )
 from commun import format_mmss, noms_des_clips
-from parametres import DEFAUTS, Parametres
+from parametres import DEFAUTS, DEUX_MONETISATIONS, Parametres
 import transcription
 
 _MMSS_RE = re.compile(r"^\s*(\d+):([0-5]\d)\s*$")
@@ -262,6 +263,7 @@ class GenerationManager:
         repartir: bool,
         accroche: bool = False,
         youtube: bool = False,
+        tiktok: bool = False,
     ) -> list[str]:
         commande = [
             self.python,
@@ -282,7 +284,7 @@ class GenerationManager:
         if accroche:
             commande.append("--accroche")
         decoupe = self.parametres.lire()["decoupe"]
-        decoupe["duree"] = self.parametres.duree_clip(youtube)
+        decoupe["duree"] = self.parametres.duree_clip(youtube, tiktok)
         for option, cle in (
             ("--duree", "duree"),
             ("--avant", "avant"),
@@ -303,17 +305,20 @@ class GenerationManager:
         repartir: bool,
         accroche: bool = False,
         youtube: bool = False,
+        tiktok: bool = False,
     ) -> dict[str, Any]:
         info = info_source_vod(vod)
         info[CLE_YOUTUBE] = youtube
+        info[CLE_TIKTOK] = tiktok
         with self._verrou:
             if self._etat["etat"] == "en_cours":
                 raise GenerationOccupee("une analyse est deja en cours")
             dossier = creer_dossier_unique(self.racine, info["chemin"])
             _ecrire_json(dossier / SOURCE_FILENAME, info)
             commande = self._commande(
-                info["chemin"], dossier, debut, fin, nombre, repartir, accroche, youtube
-            )
+                info["chemin"], dossier, debut, fin, nombre, repartir, accroche,
+                youtube, tiktok,
+            )  # fmt: skip
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
             env["PYTHONUNBUFFERED"] = "1"
@@ -322,7 +327,7 @@ class GenerationManager:
                 nombre,
                 texte=accroche and not repartir,
                 minutes=None if fin is None else (fin - debut) / 60,
-                duree_clip=self.parametres.duree_clip(youtube),
+                duree_clip=self.parametres.duree_clip(youtube, tiktok),
             )
             self._etat = {
                 "etat": "en_cours",
@@ -466,7 +471,7 @@ def creer_verticales(
 
 def _valider_generation(
     donnees: Any,
-) -> tuple[str, float, float | None, int, bool, bool, bool]:
+) -> tuple[str, float, float | None, int, bool, bool, bool, bool]:
     if not isinstance(donnees, dict):
         raise ValueError("corps JSON attendu")
     vod = donnees.get("vod")
@@ -505,4 +510,9 @@ def _valider_generation(
     youtube = donnees.get("youtube", True)
     if not isinstance(youtube, bool):
         raise ValueError("youtube doit etre un booleen")
-    return vod.strip(), debut, fin, nombre, repartir, accroche, youtube
+    tiktok = donnees.get("tiktok", False)
+    if not isinstance(tiktok, bool):
+        raise ValueError("tiktok doit etre un booleen")
+    if youtube and tiktok:
+        raise ValueError(DEUX_MONETISATIONS)
+    return vod.strip(), debut, fin, nombre, repartir, accroche, youtube, tiktok

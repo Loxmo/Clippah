@@ -10,6 +10,7 @@
   const caseRepartir = document.getElementById("repartir");
   const caseAccroche = document.getElementById("accroche");
   const caseYoutube = document.getElementById("youtube");
+  const caseTiktok = document.getElementById("tiktok");
   const dureeClip = document.getElementById("duree-clip");
   const boutonParcourir = document.getElementById("btn-parcourir");
   const boutonGenerer = document.getElementById("btn-generer");
@@ -272,6 +273,7 @@
       repartir: caseRepartir.checked,
       accroche: caseAccroche.checked,
       youtube: caseYoutube.checked,
+      tiktok: caseTiktok.checked,
     };
     effacerMessage();
     boutonGenerer.disabled = true;
@@ -300,9 +302,15 @@
 
   boutonParcourir.addEventListener("click", parcourir);
   formulaire.addEventListener("submit", generer);
-  caseYoutube.addEventListener("change", () => {
-    const { youtube, normale } = dureeClip.dataset;
-    dureeClip.textContent = caseYoutube.checked ? youtube : normale;
+  // YouTube veut moins d'une minute, TikTok plus d'une minute : jamais les deux.
+  [[caseYoutube, caseTiktok], [caseTiktok, caseYoutube]].forEach(([choisie, autre]) => {
+    choisie.addEventListener("change", () => {
+      if (choisie.checked) {
+        autre.checked = false;
+      }
+      const { youtube, tiktok, normale } = dureeClip.dataset;
+      dureeClip.textContent = caseTiktok.checked ? tiktok : caseYoutube.checked ? youtube : normale;
+    });
   });
 
   // Des clips répartis sont choisis au volume seul.

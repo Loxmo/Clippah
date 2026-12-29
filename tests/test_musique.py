@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from bibliotheque import CLE_YOUTUBE
+from bibliotheque import CLE_TIKTOK, CLE_YOUTUBE
 import generation
 from interface import create_app
 import musique
@@ -137,6 +137,7 @@ def test_api_ecoute_seulement_les_clips_a_monetiser(tmp_path: Path) -> None:
     racine = tmp_path / "clips"
     oui = _serie(racine, "oui", **{CLE_YOUTUBE: True})
     _serie(racine, "non", **{CLE_YOUTUBE: False})
+    tiktok = _serie(racine, "tiktok", **{CLE_YOUTUBE: False, CLE_TIKTOK: True})
     ancien = _serie(racine, "ancien")
     app = create_app(racine, tmp_path / "choix.csv")
     demandes: list[set[Path]] = []
@@ -149,7 +150,10 @@ def test_api_ecoute_seulement_les_clips_a_monetiser(tmp_path: Path) -> None:
     client.post("/api/parametres", json={"decoupe": {"youtube": False}})
     client.get("/api/musique")
 
-    assert demandes == [{oui.resolve(), ancien.resolve()}, {oui.resolve()}]
+    assert demandes == [
+        {oui.resolve(), tiktok.resolve(), ancien.resolve()},
+        {oui.resolve(), tiktok.resolve()},
+    ]
 
 
 def test_option_youtube_limite_la_duree_avec_l_ecran_de_fin(tmp_path: Path) -> None:
@@ -170,8 +174,8 @@ def test_option_youtube_limite_la_duree_avec_l_ecran_de_fin(tmp_path: Path) -> N
 
 def test_option_youtube_validee_et_cochee_par_defaut(tmp_path: Path) -> None:
     valider = generation._valider_generation
-    assert valider({"vod": "v.mp4"})[-1] is True
-    assert valider({"vod": "v.mp4", "youtube": False})[-1] is False
+    assert valider({"vod": "v.mp4"})[-2:] == (True, False)
+    assert valider({"vod": "v.mp4", "youtube": False})[-2:] == (False, False)
     with pytest.raises(ValueError, match="youtube"):
         valider({"vod": "v.mp4", "youtube": "oui"})
 
@@ -181,3 +185,32 @@ def test_option_youtube_validee_et_cochee_par_defaut(tmp_path: Path) -> None:
     assert 'id="youtube" type="checkbox">' in client.get("/nouvelle-vod").text
     for page in ("/tri", "/export"):
         assert "musique.js" in client.get(page).text
+
+
+def test_option_tiktok_depasse_une_minute(tmp_path: Path) -> None:
+    parametres = Parametres(tmp_path / "parametres")
+    assert parametres.lire()["decoupe"]["tiktok"] is False
+    assert parametres.duree_clip(False, True) == 65
+    parametres.enregistrer({"decoupe": {"duree": 80}})
+    assert parametres.duree_clip(False, True) == 80
+    manager = generation.GenerationManager(tmp_path / "clips", parametres=parametres)
+    commande = manager._commande(
+        "v.mp4", tmp_path, 0, None, 10, False, False, False, True
+    )
+    assert commande[commande.index("--duree") + 1] == "80"
+
+
+def test_youtube_et_tiktok_ne_vont_pas_ensemble(tmp_path: Path) -> None:
+    valider = generation._valider_generation
+    assert valider({"vod": "v.mp4", "youtube": False, "tiktok": True})[-2:] == (False, True)
+    with pytest.raises(ValueError, match="YouTube ou TikTok"):
+        valider({"vod": "v.mp4", "youtube": True, "tiktok": True})
+    with pytest.raises(ValueError, match="YouTube ou TikTok"):
+        Parametres(tmp_path).enregistrer({"decoupe": {"youtube": True, "tiktok": True}})
+
+    client = create_app(tmp_path / "clips", tmp_path / "choix.csv").test_client()
+    assert 'id="tiktok" type="checkbox">' in client.get("/nouvelle-vod").text
+    client.post("/api/parametres", json={"decoupe": {"youtube": False, "tiktok": True}})
+    page = client.get("/nouvelle-vod").text
+    assert 'id="tiktok" type="checkbox" checked>' in page
+    assert 'data-tiktok="65">65</span>' in page

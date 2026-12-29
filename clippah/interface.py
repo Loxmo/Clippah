@@ -36,6 +36,7 @@ from flask import (
 import best_of
 from bibliotheque import (
     CHOIX_AUTORISES,
+    CLE_TIKTOK,
     CLE_YOUTUBE,
     _lire_source_donnees,
     _parse_nombre,
@@ -279,6 +280,7 @@ def create_app(
             "nouvelle_vod.html",
             decoupe=parametres.lire()["decoupe"],
             duree_youtube=parametres.duree_clip(True),
+            duree_tiktok=parametres.duree_clip(False, True),
         )
 
     @app.get("/export")
@@ -592,7 +594,10 @@ def create_app(
             if clip.serie not in voulues:
                 source = _lire_source_donnees(racine_clips / clip.serie) or {}
                 # Les clips d'avant cette option suivent le réglage de Paramètres.
-                voulues[clip.serie] = source.get(CLE_YOUTUBE, defaut) is True
+                voulues[clip.serie] = (
+                    source.get(CLE_YOUTUBE, defaut) is True
+                    or source.get(CLE_TIKTOK) is True
+                )
             if voulues[clip.serie]:
                 clips.append(clip)
         return jsonify(analyses_musique.etat(clips))

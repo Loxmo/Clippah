@@ -105,6 +105,14 @@
           où il y a peut-être de la musique. Ce n'est pas une garantie&nbsp;: YouTube
           décide après l'envoi.
         </p>
+        <label class="option" for="tiktok">
+          <input id="tiktok" type="checkbox"{% if decoupe.tiktok %} checked{% endif %}>
+          Monétisable sur TikTok
+        </label>
+        <p class="aide">
+          Les clips durent plus d'une minute, comme TikTok le demande pour rémunérer
+          une vidéo. Tu choisis YouTube ou TikTok, car les durées sont opposées.
+        </p>
         <label class="option" for="repartir">
           <input id="repartir" type="checkbox"{% if decoupe.repartir %} checked{% endif %}>
           Répartir les clips sur toute la VOD
@@ -127,7 +135,7 @@
       </form>
 
       <p class="aide">
-        Chaque clip dure <span id="duree-clip" data-normale="{{ '%g'|format(decoupe.duree) }}" data-youtube="{{ '%g'|format(duree_youtube) }}">{{ "%g"|format(duree_youtube if decoupe.youtube else decoupe.duree) }}</span> secondes, à changer dans
+        Chaque clip dure <span id="duree-clip" data-normale="{{ '%g'|format(decoupe.duree) }}" data-youtube="{{ '%g'|format(duree_youtube) }}" data-tiktok="{{ '%g'|format(duree_tiktok) }}">{{ "%g"|format(duree_tiktok if decoupe.tiktok else duree_youtube if decoupe.youtube else decoupe.duree) }}</span> secondes, à changer dans
         <a href="{{ url_for('page_parametres') }}">Paramètres</a>. Ta VOD n'est ni copiée ni modifiée.
       </p>
       <details class="reglage-avance">

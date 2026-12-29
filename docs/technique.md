@@ -552,6 +552,13 @@ clip a été repérée dans les 18. Seul un passage réel a été vérifié à l
 Le modèle `clippah/modeles/yamnet.onnx` vient du `yamnet.tflite` de Google MediaPipe
 (licence Apache 2.0, `LICENCE-yamnet.txt`), converti avec tf2onnx sans autre changement.
 
+## Monétisation sur TikTok
+
+La case **Monétisable sur TikTok** (réglage `decoupe.tiktok`, `monetisable_tiktok` dans
+`source.json`) est décochée au départ et exclut celle de YouTube, car les durées sont
+opposées. TikTok ne rémunère que les vidéos d'une minute ou plus : les clips durent au
+moins 65 s, sans compter l'écran de fin. L'alerte musique est la même que pour YouTube.
+
 ## Page « Stockage »
 
 Depuis le lien **Stockage** en haut des écrans de tri et **Nouvelle VOD** (ou

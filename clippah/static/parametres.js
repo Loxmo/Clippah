@@ -251,6 +251,7 @@
     repartir: element("decoupe-repartir"),
     accroche: element("decoupe-accroche"),
     youtube: element("decoupe-youtube"),
+    tiktok: element("decoupe-tiktok"),
     souffle: element("decoupe-souffle"),
   };
   // Le curseur va de peu à beaucoup de moments ; l'écart en dB fait l'inverse.
@@ -284,6 +285,7 @@
     decoupe.repartir.checked = valeurs.repartir;
     decoupe.accroche.checked = valeurs.accroche;
     decoupe.youtube.checked = valeurs.youtube;
+    decoupe.tiktok.checked = valeurs.tiktok;
     decoupe.souffle.checked = valeurs.filtrer_souffle;
     majDecoupe();
   }
@@ -302,6 +304,7 @@
       repartir: decoupe.repartir.checked,
       accroche: decoupe.accroche.checked,
       youtube: decoupe.youtube.checked,
+      tiktok: decoupe.tiktok.checked,
       filtrer_souffle: decoupe.souffle.checked,
     };
   }
@@ -316,7 +319,13 @@
         : "le nombre de clips va de 1 à 50.",
   );
   formulaireDecoupe.addEventListener("submit", (evenement) => evenement.preventDefault());
-  formulaireDecoupe.addEventListener("input", () => {
+  formulaireDecoupe.addEventListener("input", ({ target }) => {
+    // YouTube veut moins d'une minute, TikTok plus d'une minute : jamais les deux.
+    if (target === decoupe.youtube && target.checked) {
+      decoupe.tiktok.checked = false;
+    } else if (target === decoupe.tiktok && target.checked) {
+      decoupe.youtube.checked = false;
+    }
     majDecoupe();
     sauvegardeDecoupe.programmer();
   });
