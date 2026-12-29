@@ -149,8 +149,8 @@ format du live. Rien n'est automatique : tu choisis les VOD qui le méritent.
 6. Clique sur **Créer la vidéo**. Tu peux ensuite la regarder dans **Vidéo créée** et la
    télécharger.
 7. Dans **YouTube**, écris le titre et la description, puis **Envoyer en privé**. Tu
-   publies la vidéo toi-même dans YouTube Studio. Si tu donnes un nom à au moins trois
-   passages, Clippah ajoute les chapitres.
+   publies la vidéo toi-même dans YouTube Studio. Les chapitres sont facultatifs :
+   coche la case, et Clippah regroupe les clips proches en quelques chapitres à nommer.
 
 Tout s'enregistre tout seul. Une vidéo de 12 minutes pèse environ 1 Go, et il faut le
 double de place libre pendant sa création.

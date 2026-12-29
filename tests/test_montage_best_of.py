@@ -478,3 +478,26 @@ def test_la_miniature_part_avec_la_video(client, faux, monkeypatch) -> None:  # 
     etat = client.put(f"{client.url}/montage", json={"miniature": autre}).get_json()
     assert etat["video"]["actuelle"]
     assert etat["youtube"]["video"]["miniature"] != etat["signature_miniature"]
+
+
+def test_les_clips_proches_font_un_seul_chapitre() -> None:
+    # Heures d'un vrai best of : 22 passages, donc surtout pas 22 chapitres.
+    minutes = [13.6, 14.3, 20.8, 23.4, 27.9, 29.6, 33.6, 37.1, 56.7, 64.7, 81.0, 91.8,
+               105.2, 106.4, 113.4, 153.9, 159.1, 171.8, 174.8, 175.5, 178.0, 182.7]  # fmt: skip
+    passages = [passage(60 * m, 60 * m + (62 if m == 153.9 else 30)) for m in minutes]
+    debuts = [passages[rang]["id"] for rang in (0, 8, 12, 15, 17)]
+    assert montage.proposer_chapitres(passages) == debuts
+
+
+def test_pas_de_chapitres_proposes_sans_vrai_besoin() -> None:
+    proches = [passage(100 * i, 100 * i + 60) for i in range(12)]
+    assert montage.proposer_chapitres(proches) == []
+    assert montage.proposer_chapitres([passage(0, 100), passage(5000, 5100)]) == []
+    assert montage.proposer_chapitres([]) == []
+
+
+def test_chapitres_seulement_si_on_les_a_choisis() -> None:
+    fiche = {"passages": [passage(0, 30)], "montage": REGLAGES}
+    assert not montage.lire_reglages(fiche, {}, {})["youtube"]["chapitres"]
+    fiche["passages"] = [passage(0, 30, "Le pont")]
+    assert montage.lire_reglages(fiche, {}, {})["youtube"]["chapitres"]

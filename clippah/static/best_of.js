@@ -158,7 +158,7 @@
     }
     lire.append(
       creer("strong", "", `${temps(passage.debut)}, ${duree(passage.fin - passage.debut)}`),
-      creer("span", "", passage.titre || passage.phrase || (passage.garde ? "Clip gardé" : "Moment fort"))
+      creer("span", "", passage.phrase || (passage.garde ? "Clip gardé" : "Moment fort"))
     );
     lire.addEventListener("click", () => choisir(passage.id, true));
     const actions = creer("div", "file-actions");
@@ -201,11 +201,6 @@
       return;
     }
     element("titre-bornes").textContent = `Passage ${rang + 1}, ${duree(passage.fin - passage.debut)}`;
-    const titre = element("titre-passage");
-    if (document.activeElement !== titre || titre.dataset.id !== passage.id) {
-      titre.value = passage.titre || "";
-      titre.dataset.id = passage.id;
-    }
     element("borne-debut").textContent = temps(passage.debut);
     element("borne-fin").textContent = temps(passage.fin);
     element("btn-precedent").disabled = rang === 0;
@@ -460,22 +455,6 @@
     bouton.disabled = false;
   });
 
-  element("titre-passage").addEventListener("change", (evenement) => {
-    const { value, dataset } = evenement.currentTarget;
-    const nouveaux = copie();
-    const passage = nouveaux.find((autre) => autre.id === dataset.id);
-    if (passage && (passage.titre || "") !== value.trim()) {
-      passage.titre = value.replace(/[<>]/g, "").trim();
-      historique.push(copie());
-      passages = nouveaux;
-      boutonAnnuler.disabled = false;
-      // La liste n'est pas refaite : le clic qui quitte le champ serait perdu.
-      const nom = passage.titre || passage.phrase || (passage.garde ? "Clip gardé" : "Moment fort");
-      liste.querySelector(`[data-id="${passage.id}"] .passage-lire span`).textContent = nom;
-      enregistrer();
-    }
-  });
-
   /* Frise et onglets */
 
   function afficherFrise() {
@@ -581,10 +560,10 @@
   }
 
   function remplirMontage() {
-    const { titre, description, chapitres } = etat.montage.youtube;
+    const { titre, description } = etat.montage.youtube;
     element("youtube-titre").value = titre;
     element("youtube-description").value = description;
-    element("youtube-chapitres").checked = chapitres;
+    element("chapitres-aide").textContent = "";
   }
 
   function barre(nom, enCours, pourcentage) {
@@ -650,11 +629,8 @@
       montrerCreee(false);
     }
 
-    element("chapitres").hidden = !montage.youtube.chapitres || !etat.chapitres;
-    element("chapitres").textContent = etat.chapitres;
-    element("chapitres-aide").hidden = !montage.youtube.chapitres || Boolean(etat.chapitres);
-    element("chapitres-aide").textContent =
-      "Pas encore de chapitres : donne un nom à au moins 3 passages, sous la vidéo. YouTube veut des chapitres de 10 secondes au moins.";
+    element("youtube-chapitres").checked = montage.youtube.chapitres;
+    afficherChapitres();
     element("youtube-connexion").hidden = etat.youtube_connecte;
     boutonEnvoyer.hidden = youtube.en_cours;
     boutonEnvoyer.disabled = !etat.youtube_connecte || !creee?.actuelle || creation.en_cours;
@@ -719,6 +695,122 @@
     return enregistrement;
   }
 
+  /* Chapitres : chacun commence à un passage qui a un nom */
+
+  function groupes() {
+    const trouves = [];
+    let instant = etat.duree_intro;
+    passages.forEach((passage, rang) => {
+      if (rang === 0 || passage.titre) {
+        // Le premier chapitre de YouTube est toujours à 0:00.
+        trouves.push({ id: passage.id, titre: passage.titre || "", instant: rang ? instant : 0, passages: [] });
+      }
+      trouves[trouves.length - 1].passages.push(passage);
+      instant += passage.fin - passage.debut;
+    });
+    return trouves;
+  }
+
+  // Donne un nom, ou l'enlève avec « » : le chapitre rejoint alors le précédent.
+  function nommer(noms) {
+    changer(copie().map((passage) => (passage.id in noms ? { ...passage, titre: noms[passage.id] } : passage)));
+  }
+
+  function proposerChapitres() {
+    const proposes = etat.chapitres_proposes;
+    if (proposes.length === 0) {
+      return false;
+    }
+    const noms = Object.fromEntries(passages.map(({ id }) => [id, ""]));
+    proposes.forEach((id, rang) => {
+      noms[id] = passages.find((passage) => passage.id === id)?.titre || `Partie ${rang + 1}`;
+    });
+    nommer(noms);
+    return true;
+  }
+
+  function couper({ titre, passages: contenus }) {
+    // Au plus grand saut dans la VOD.
+    const sauts = contenus.slice(1).map((passage, rang) => Math.abs(passage.debut - contenus[rang].fin));
+    const suivant = contenus[sauts.indexOf(Math.max(...sauts)) + 1];
+    nommer({ [suivant.id]: `${(titre || "Début").slice(0, 70)} (suite)` });
+  }
+
+  function ligneChapitre(groupe, rang) {
+    const cree = creer("li");
+    const nom = document.createElement("input");
+    nom.type = "text";
+    nom.maxLength = Number(page.dataset.titreMax);
+    nom.autocomplete = "off";
+    nom.placeholder = "Début";
+    nom.setAttribute("aria-label", `Nom du chapitre ${rang + 1}`);
+    nom.addEventListener("change", () => {
+      const actuel = groupes()[rang];
+      const voulu = nom.value.replace(/[<>]/g, "").trim();
+      if (!voulu && rang > 0) {
+        nom.value = actuel.titre; // Sans nom, le chapitre disparaîtrait.
+      } else if (voulu !== actuel.titre) {
+        nommer({ [actuel.id]: voulu });
+      }
+    });
+    const nombre = groupe.passages.length;
+    const actions = creer("div", "file-actions");
+    const bouton = (texte, aide, action, eteint) => {
+      const b = creer("button", "bouton secondaire", texte);
+      b.type = "button";
+      b.title = aide;
+      b.disabled = eteint;
+      b.addEventListener("click", () => action(groupes()[rang]));
+      actions.append(b);
+    };
+    bouton("Couper", "Faire deux chapitres avec celui-ci", couper, nombre === 1);
+    if (rang > 0) {
+      bouton("Regrouper", "Mettre avec le chapitre du dessus", ({ id }) => nommer({ [id]: "" }), false);
+    }
+    cree.append(creer("strong"), nom, creer("span", "aide", `${nombre} passage${nombre > 1 ? "s" : ""}`), actions);
+    return cree;
+  }
+
+  function afficherChapitres() {
+    const actifs = etat.montage.youtube.chapitres;
+    element("bloc-chapitres").hidden = !actifs;
+    if (!actifs) {
+      return;
+    }
+    const trouves = groupes();
+    const conteneur = element("chapitres");
+    // Même découpage : les lignes restent, sinon un clic en quittant un champ serait perdu.
+    const cle = JSON.stringify(trouves.map((groupe) => groupe.passages.map(({ id }) => id)));
+    if (conteneur.dataset.cle !== cle) {
+      conteneur.dataset.cle = cle;
+      conteneur.replaceChildren(...trouves.map(ligneChapitre));
+    }
+    trouves.forEach((groupe, rang) => {
+      const [instant, nom] = conteneur.children[rang].children;
+      instant.textContent = temps(groupe.instant);
+      if (document.activeElement !== nom) {
+        nom.value = groupe.titre;
+      }
+    });
+    element("btn-chapitres-refaire").hidden = etat.chapitres_proposes.length === 0;
+    element("chapitres-aide").textContent = etat.chapitres
+      ? ""
+      : "YouTube demande au moins 3 chapitres de 10 secondes : pour l'instant, il n'y en aura pas dans la description.";
+  }
+
+  element("youtube-chapitres").addEventListener("change", (evenement) => {
+    const case_ = evenement.currentTarget;
+    element("chapitres-aide").textContent = "";
+    if (case_.checked && !passages.some((passage) => passage.titre) && !proposerChapitres()) {
+      case_.checked = false;
+      element("chapitres-aide").textContent =
+        "Pas besoin de chapitres ici : tes passages sont trop peu nombreux ou trop proches dans la VOD.";
+      return;
+    }
+    enregistrerTextes();
+  });
+  element("btn-chapitres-refaire").addEventListener("click", proposerChapitres);
+
   // Ce dont l'éditeur d'intro, d'outro et de miniature a besoin.
   window.bestOf = {
     demander,
@@ -737,7 +829,7 @@
       },
       "youtube-etat"
     );
-  ["youtube-titre", "youtube-description", "youtube-chapitres"].forEach((id) => {
+  ["youtube-titre", "youtube-description"].forEach((id) => {
     element(id).addEventListener("change", enregistrerTextes);
   });
 

@@ -955,6 +955,7 @@ def create_app(
             "duree_intro": montage_best_of.duree_ecran(reglages["intro"]),
             "duree_outro": montage_best_of.duree_ecran(reglages["outro"]),
             "chapitres": montage_best_of.chapitres(fiche["passages"], reglages),
+            "chapitres_proposes": montage_best_of.proposer_chapitres(fiche["passages"]),
             "logo": parametres.logo.is_file(),
             "creation": creations.etat(ident),
             "video": None

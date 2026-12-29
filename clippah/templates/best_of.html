@@ -26,6 +26,7 @@
     data-media-musique-url="{{ url_for('media_musique', nom='') }}"
     data-duree-max="{{ duree_max }}"
     data-duree-min="{{ duree_min }}"
+    data-titre-max="{{ titre_max }}"
   >
     <div id="best-of-entete" class="page-entete">
       <div>
@@ -94,10 +95,6 @@
             <button class="bouton secondaire" type="button" data-borne="{{ borne }}" data-ici>{{ ici }}</button>
           </div>
           {% endfor %}
-          <div class="champ">
-            <label for="titre-passage">Nom de ce passage (facultatif, sert aux chapitres YouTube)</label>
-            <input id="titre-passage" type="text" maxlength="{{ titre_max }}" autocomplete="off" placeholder="Le pont s'écroule">
-          </div>
         </div>
       </section>
 
@@ -142,10 +139,14 @@
           </div>
           <label class="option" for="youtube-chapitres">
             <input id="youtube-chapitres" type="checkbox">
-            Ajouter les chapitres à la fin de la description
+            Ajouter des chapitres (facultatif)
           </label>
-          <pre id="chapitres" class="chapitres" hidden></pre>
-          <p id="chapitres-aide" class="aide"></p>
+          <div id="bloc-chapitres" class="bloc-chapitres" hidden>
+            <p class="aide">Les clips proches dans la VOD sont regroupés. Donne un nom à chaque chapitre.</p>
+            <ol id="chapitres" class="chapitres"></ol>
+            <button id="btn-chapitres-refaire" class="bouton secondaire" type="button">Refaire les groupes</button>
+          </div>
+          <p id="chapitres-aide" class="aide" role="status"></p>
           <div class="ecran-rangee">
             <p id="youtube-miniature" class="aide"></p>
             <button id="btn-youtube-miniature" class="bouton secondaire" type="button" hidden>Envoyer la miniature</button>

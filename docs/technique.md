@@ -357,6 +357,9 @@ publication : le PC peut être éteint.
   doivent changer ensemble. L'outro reprend au départ l'écran de fin des clips, sauf si un
   modèle est gardé dans `parametres/best_of_modeles.json`. Les images ajoutées sont dans
   `parametres/best_of/images/`.
+- **Chapitres** : désactivés au départ. `proposer_chapitres` coupe aux plus grands sauts
+  dans la VOD (5 minutes au moins), en 5 chapitres au plus d'au moins 90 secondes. Il
+  regarde seulement l'heure des passages, pas leur contenu.
 - **Miniature** : même éditeur, sur une image nette de la VOD. C'est un JPEG de
   1920 x 1080 et 2 Mo au plus, envoyé juste après la vidéo (`thumbnails.set`, déjà permis
   par l'autorisation d'envoi). S'il est refusé, la vidéo reste notée comme envoyée et la

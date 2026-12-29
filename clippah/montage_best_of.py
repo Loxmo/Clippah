@@ -42,6 +42,8 @@ CADENCES = tuple(
 DEBIT = 12  # Mbit/s, conseillé par YouTube pour du 1080p à 60 images par seconde
 # Règles de YouTube pour les chapitres.
 CHAPITRES_MIN, CHAPITRE_DUREE_MIN = 3, 10.0
+# Chapitres proposés : peu nombreux, et coupés seulement où la VOD fait un grand saut.
+CHAPITRES_PROPOSES_MAX, CHAPITRE_PROPOSE_MIN, SAUT_MIN = 5, 90.0, 300.0
 MINIATURE_MAX = 2_000_000  # octets : assez léger partout sur YouTube
 PREFIXE_PROVISOIRE = "en-cours_"
 
@@ -91,7 +93,7 @@ def reglages_defaut(
     return {
         **ecrans,
         "miniature": _miniature_defaut(modeles),
-        "youtube": {"titre": "", "description": "", "chapitres": True},
+        "youtube": {"titre": "", "description": "", "chapitres": False},
     }
 
 
@@ -139,6 +141,9 @@ def lire_reglages(
             pass
     if reglages is None:
         reglages = reglages_defaut(parametres, modeles)
+    if not any(passage.get("titre") for passage in fiche.get("passages", ())):
+        # Réglage d'avant, coché d'office : aucun chapitre n'a jamais été choisi.
+        reglages["youtube"]["chapitres"] = False
     fond = reglages["miniature"]["fond"]
     if fond["instant"] is None and fiche.get("passages"):
         # Au départ, le milieu du passage le plus long.
@@ -185,8 +190,34 @@ def signature_miniature(reglages: dict[str, Any], logo: Path) -> str:
     return _empreinte(_contenu_ecran(reglages["miniature"], logo))
 
 
+def proposer_chapitres(passages: Sequence[dict[str, Any]]) -> list[str]:
+    """Passages où commencent les chapitres proposés ; vide s'ils ne servent à rien.
+
+    Des clips proches dans la VOD parlent en général de la même chose : on ne coupe
+    qu'aux plus grands sauts.
+    """
+    durees = [passage["fin"] - passage["debut"] for passage in passages]
+    sauts = [
+        (abs(suivant["debut"] - passage["fin"]), rang)
+        for rang, (passage, suivant) in enumerate(zip(passages, passages[1:]), 1)
+    ]
+    debuts = [0]
+    for saut, rang in sorted(sauts, key=lambda saut: (-saut[0], saut[1])):
+        if saut < SAUT_MIN or len(debuts) == CHAPITRES_PROPOSES_MAX:
+            break
+        essai = sorted([*debuts, rang])
+        if all(
+            sum(durees[debut:fin]) >= CHAPITRE_PROPOSE_MIN
+            for debut, fin in zip(essai, [*essai[1:], len(passages)])
+        ):
+            debuts = essai
+    if len(debuts) < CHAPITRES_MIN:
+        return []
+    return [passages[debut]["id"] for debut in debuts]
+
+
 def chapitres(passages: Sequence[dict[str, Any]], reglages: dict[str, Any]) -> str:
-    """Chapitres YouTube des passages nommés, ou « » si YouTube les refuserait."""
+    """Un chapitre à chaque passage nommé, ou « » si YouTube les refuserait."""
     instant = duree_ecran(reglages["intro"])
     trouves: list[tuple[float, str]] = []
     for rang, passage in enumerate(passages):

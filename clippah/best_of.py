@@ -182,7 +182,7 @@ def _fiche_valide(fiche: Any) -> bool:
 
 
 def _titre(valeur: Any) -> str:
-    """Nom d'un passage, qui sert aux chapitres de YouTube."""
+    """Nom du chapitre YouTube qui commence à ce passage, ou « »."""
     if not isinstance(valeur, str):
         raise BestOfErreur("Nom de passage attendu.")
     titre = " ".join(valeur.split())
