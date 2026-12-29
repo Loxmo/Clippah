@@ -924,6 +924,30 @@ kbd {
   margin-bottom: 1.5rem;
 }
 
+.option:has(input:disabled) {
+  color: var(--second);
+  cursor: default;
+}
+
+/* Reste visible en haut de l'écran pendant les réglages d'une longue partie. */
+.reglages-entete {
+  position: sticky;
+  z-index: 1;
+  top: -1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  margin: -0.5rem 0 0.5rem;
+  padding-block: 0.5rem;
+  background: var(--carte);
+}
+
+.panneau .reglages-entete h2 {
+  margin: 0;
+}
+
 .formulaire-reglages {
   display: grid;
   gap: 1.25rem;
@@ -969,15 +993,15 @@ kbd {
   margin: 0;
 }
 
-.cadrage-auto ul {
-  padding-left: 1.25rem;
-}
-
 .reglage-avance summary {
   width: fit-content;
   color: var(--second);
   font-weight: 500;
   cursor: pointer;
+}
+
+.nouvelle-vod .reglage-avance {
+  margin-top: 0.75rem;
 }
 
 .reglage-avance .zones {
@@ -1184,8 +1208,13 @@ kbd {
 }
 
 .carte-actions {
-  justify-content: space-between;
+  justify-content: flex-end;
   margin-top: 1rem;
+}
+
+/* Les deux suppressions restent loin l'une de l'autre. */
+.carte-actions [data-action="clips_jetes"] {
+  margin-right: auto;
 }
 
 .dialogue {

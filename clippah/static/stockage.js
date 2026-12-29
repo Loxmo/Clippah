@@ -43,6 +43,20 @@
     return `${reste.toFixed(1).replace(".", ",")} ${unites[index]}`;
   }
 
+  const compter = (nombre, mot) =>
+    `${Number(nombre) || 0} ${mot}${Number(nombre) > 1 ? "s" : ""}`;
+
+  function resumerClips(dossier) {
+    const details = [
+      [dossier.clips_garder, "gardé"],
+      [dossier.clips_jeter, "jeté"],
+      [dossier.clips_non_tries, "à trier"],
+    ]
+      .filter(([nombre]) => Number(nombre) > 0)
+      .map(([nombre, mot]) => (mot === "à trier" ? `${nombre} ${mot}` : compter(nombre, mot)));
+    return [compter(dossier.clips, "clip"), details.join(", ")].filter(Boolean).join(" : ");
+  }
+
   function creerElement(balise, classe, texte) {
     const element = document.createElement(balise);
     if (classe) {
@@ -73,7 +87,8 @@
         return;
       }
       if (action === "clips_jetes") {
-        bouton.disabled = occupe || dossier.clips_jeter === 0;
+        bouton.hidden = !dossier.clips_jeter;
+        bouton.disabled = occupe || !dossier.clips_jeter;
       } else {
         bouton.disabled = occupe;
       }
@@ -90,7 +105,7 @@
     liste.setAttribute("aria-busy", "false");
     vide.hidden = etat.dossiers.length > 0;
     resume.textContent = etat.dossiers.length
-      ? `${etat.dossiers.length} dossier(s) — ${Number(donnees.total_fichiers) || 0} fichier(s), ${formaterTaille(donnees.total_taille)}`
+      ? `${compter(etat.dossiers.length, "dossier")}, ${formaterTaille(donnees.total_taille)} en tout`
       : "";
 
     etat.dossiers.forEach((dossier, index) => {
@@ -103,11 +118,7 @@
       const taille = element.querySelector(".carte-taille");
       taille.textContent = formaterTaille(dossier.taille);
       taille.title = `${Number(dossier.taille) || 0} octets`;
-      element.querySelector(".carte-details").textContent =
-        `${Number(dossier.fichiers) || 0} fichier(s) — ${Number(dossier.clips) || 0} clip(s) : ` +
-        `${Number(dossier.clips_jeter) || 0} jeté(s), ` +
-        `${Number(dossier.clips_garder) || 0} gardé(s), ` +
-        `${Number(dossier.clips_non_tries) || 0} non trié(s)`;
+      element.querySelector(".carte-details").textContent = resumerClips(dossier);
 
       const boutonJetes = element.querySelector(
         'button[data-action="clips_jetes"]'

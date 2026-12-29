@@ -44,7 +44,7 @@ Dans **Export**, `Espace` lance ou arrête la lecture.
 ## Les autres pages
 
 - **Paramètres** : durée des clips, sensibilité, sous-titres, écran de fin et
-  connexion à YouTube.
+  connexion à YouTube. Tout s'enregistre tout seul.
 - **Stockage** : voir la place prise et supprimer des clips. La suppression est
   définitive, mais elle ne touche jamais une VOD. **Jeter** dans le tri ne supprime
   rien.

@@ -284,6 +284,13 @@
   boutonParcourir.addEventListener("click", parcourir);
   formulaire.addEventListener("submit", generer);
 
+  // Des clips répartis sont choisis au volume seul.
+  function majAccroche() {
+    caseAccroche.disabled = caseRepartir.checked;
+  }
+  caseRepartir.addEventListener("change", majAccroche);
+  majAccroche();
+
   lireEtat().then((donnees) => {
     if (donnees && donnees.etat === "en_cours") {
       window.setTimeout(sonder, DELAI_SONDAGE);

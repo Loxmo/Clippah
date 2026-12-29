@@ -96,17 +96,15 @@
 
         <label class="option" for="repartir">
           <input id="repartir" type="checkbox"{% if decoupe.repartir %} checked{% endif %}>
-          Répartir sur 5 tranches égales
+          Répartir les clips sur toute la VOD
         </label>
         <label class="option" for="accroche">
           <input id="accroche" type="checkbox"{% if decoupe.accroche %} checked{% endif %}>
           Choisir aussi selon le texte
         </label>
         <p class="aide">
-          {{ nom_application }} transcrit deux fois plus de moments forts, puis garde ceux qui
-          sont à la fois forts et accrocheurs. C'est un peu plus long. Si Ollama
-          n'est pas disponible, seul le volume compte. Cette option est ignorée
-          avec la répartition sur 5 tranches.
+          Le texte aide à garder les moments accrocheurs, mais c'est un peu plus
+          long. Il ne sert pas si les clips sont répartis.
         </p>
 
         <div class="actions">
@@ -118,17 +116,22 @@
       </form>
 
       <p class="aide">
-        Chaque clip dure {{ "%g"|format(decoupe.duree) }} secondes. Tu peux changer
-        la durée et la sensibilité dans
-        <a href="{{ url_for('page_parametres') }}">Paramètres</a>.
+        Chaque clip dure {{ "%g"|format(decoupe.duree) }} secondes, à changer dans
+        <a href="{{ url_for('page_parametres') }}">Paramètres</a>. Ta VOD n'est ni copiée ni modifiée.
       </p>
-      <p class="aide">
-        La VOD n'est ni copiée ni modifiée. Chaque lancement crée un nouveau
-        dossier sous <code>clips/</code>, puis transcrit chaque clip en
-        français avec whisper.cpp et génère ses sous-titres SRT, calés sur la
-        voix, puis sa vidéo verticale. Si la transcription ou une vidéo échoue,
-        les clips sont conservés et l'erreur s'affiche.
-      </p>
+      <details class="reglage-avance">
+        <summary>Comment ça marche</summary>
+        <p class="aide">
+          Chaque lancement crée un nouveau dossier sous <code>clips/</code>,
+          puis transcrit chaque clip en français avec whisper.cpp et génère ses
+          sous-titres SRT et sa vidéo verticale. Si une étape échoue,
+          les clips sont conservés et l'erreur s'affiche.
+        </p>
+        <p class="aide">
+          « Répartir » découpe la VOD en 5 tranches égales. « Selon le texte »
+          a besoin d'Ollama ; sans lui, seul le volume compte.
+        </p>
+      </details>
     </section>
   </main>
 </body>

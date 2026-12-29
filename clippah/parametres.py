@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import threading
 from typing import Any
 
 from detection import BEFORE_RATIO, MIN_EXCESS_ABOVE_MEDIAN_DB
@@ -157,6 +158,8 @@ def _format_image(contenu: bytes) -> str | None:
 class Parametres:
     """Lecture et écriture du dossier de réglages."""
 
+    _verrou = threading.Lock()
+
     def __init__(self, dossier: str | Path = DOSSIER_DEFAUT) -> None:
         self.dossier = Path(dossier)
         self.fichier = self.dossier / "parametres.json"
@@ -171,6 +174,11 @@ class Parametres:
             return copy.deepcopy(DEFAUTS)
 
     def enregistrer(self, donnees: Any) -> dict[str, Any]:
+        # La page enregistre chaque partie séparément, parfois au même moment.
+        with self._verrou:
+            return self._enregistrer(donnees)
+
+    def _enregistrer(self, donnees: Any) -> dict[str, Any]:
         if isinstance(donnees, dict):
             # Une partie absente garde ses réglages actuels.
             donnees = {**self.lire(), **donnees}

@@ -9,7 +9,6 @@
   const champDuree = document.getElementById("outro-duree");
   const boutonLogo = document.getElementById("btn-logo");
   const boutonRetirer = document.getElementById("btn-retirer-logo");
-  const boutonEnregistrer = document.getElementById("btn-enregistrer");
   const message = document.getElementById("message-parametres");
   const ecran = document.getElementById("apercu-ecran");
   const apercuLogo = document.getElementById("apercu-logo");
@@ -60,19 +59,21 @@
     boutonLogo.textContent = url ? "Changer de logo…" : "Choisir un logo…";
   }
 
-  function afficherMessage(texte, erreur = false) {
-    message.textContent = texte;
-    message.classList.toggle("erreur", erreur);
+  function afficherMessage(texte, erreur = false, zone = message) {
+    zone.textContent = texte;
+    zone.classList.toggle("erreur", erreur);
   }
 
   function occuper(occupe) {
-    for (const bouton of [boutonLogo, boutonRetirer, boutonEnregistrer]) {
+    for (const bouton of [boutonLogo, boutonRetirer]) {
       bouton.disabled = occupe;
     }
   }
 
   async function demander(url, options) {
-    const reponse = await fetch(url, options);
+    const reponse = await fetch(url, options).catch(() => {
+      throw new Error("l'application ne répond plus, relance-la.");
+    });
     const donnees = await reponse.json().catch(() => ({}));
     if (!reponse.ok) {
       throw new Error(donnees.erreur || `erreur HTTP ${reponse.status}`);
@@ -80,11 +81,100 @@
     return donnees;
   }
 
+  // Les envois se suivent, pour que le dernier réglage choisi gagne toujours.
+  let file = Promise.resolve();
+  function enFile(action) {
+    const resultat = file.then(action);
+    file = resultat.catch(() => {});
+    return resultat;
+  }
+
+  const DELAI_ENREGISTREMENT = 600;
+  const sauvegardes = [];
+
+  /* Enregistre une partie de la page peu après le dernier changement. */
+  function creerSauvegarde(lire, zone, verifier = () => "") {
+    let minuteur = null;
+    let version = 0;
+
+    function envoyer(options = {}) {
+      return demander(page.dataset.parametresUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(lire()),
+        ...options,
+      });
+    }
+
+    async function enregistrer() {
+      minuteur = null;
+      const actuelle = version;
+      let refus = verifier();
+      if (!refus) {
+        try {
+          await enFile(() => envoyer());
+        } catch (erreur) {
+          refus = erreur.message;
+        }
+      }
+      // Un changement plus récent affichera son propre résultat.
+      if (actuelle === version) {
+        afficherMessage(
+          refus ? `Pas enregistré : ${refus}` : "✓ Enregistré",
+          Boolean(refus),
+          zone,
+        );
+      }
+    }
+
+    const sauvegarde = {
+      programmer(delai = DELAI_ENREGISTREMENT) {
+        version += 1;
+        clearTimeout(minuteur);
+        minuteur = setTimeout(enregistrer, delai);
+        afficherMessage("Enregistrement…", false, zone);
+      },
+      // La page se ferme : le changement en attente part tout de suite.
+      vider() {
+        if (minuteur !== null) {
+          clearTimeout(minuteur);
+          minuteur = null;
+          if (!verifier()) {
+            envoyer({ keepalive: true }).catch(() => {});
+          }
+        }
+      },
+    };
+    sauvegardes.push(sauvegarde);
+    return sauvegarde;
+  }
+
+  window.addEventListener("pagehide", () => {
+    sauvegardes.forEach((sauvegarde) => sauvegarde.vider());
+  });
+
+  /* Remet les valeurs de départ ; un second clic reprend les réglages. */
+  function brancherDefaut(bouton, formulairePartie, lire, remplir, defauts, sauvegarde) {
+    const texteDepart = bouton.textContent;
+    let precedents = null;
+    function retenir(valeurs) {
+      precedents = valeurs;
+      bouton.textContent = valeurs ? "Reprendre mes réglages" : texteDepart;
+    }
+    bouton.addEventListener("click", () => {
+      const suivants = precedents || defauts;
+      retenir(precedents ? null : lire());
+      remplir(suivants);
+      sauvegarde.programmer(0);
+    });
+    formulairePartie.addEventListener("input", () => retenir(null));
+  }
+
   async function executer(action, succes) {
     occuper(true);
     afficherMessage("");
     try {
-      await action();
+      await enFile(action);
       afficherMessage(succes);
     } catch (erreur) {
       afficherMessage(`Échec : ${erreur.message}`, true);
@@ -94,20 +184,19 @@
     }
   }
 
-  formulaire.addEventListener("submit", (evenement) => {
-    evenement.preventDefault();
-    executer(async () => {
-      const donnees = await demander(page.dataset.parametresUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          active: caseActive.checked,
-          texte: champTexte.value,
-          duree: Number(champDuree.value),
-        }),
-      });
-      champTexte.value = donnees.texte;
-    }, "Réglages enregistrés.");
+  const sauvegardeOutro = creerSauvegarde(
+    () => ({
+      active: caseActive.checked,
+      texte: champTexte.value,
+      duree: Number(champDuree.value),
+    }),
+    message,
+  );
+  formulaire.addEventListener("submit", (evenement) => evenement.preventDefault());
+  formulaire.addEventListener("input", (evenement) => {
+    if (evenement.target !== champLogo) {
+      sauvegardeOutro.programmer();
+    }
   });
 
   boutonLogo.addEventListener("click", () => champLogo.click());
@@ -125,6 +214,8 @@
         body: fichier,
       });
       afficherLogo(donnees.logo);
+      // Le logo peut suffire à activer un écran de fin refusé juste avant.
+      sauvegardeOutro.programmer(0);
     }, "Logo enregistré.");
   });
 
@@ -170,6 +261,8 @@
     const niveau = ecart > 7 ? "basse" : ecart < 5 ? "haute" : "normale";
     element("sortie-sensibilite").textContent =
       `${niveau} (pic de ${nombreFrancais(ecart)} dB)`;
+    // Des clips répartis sont choisis au volume seul.
+    decoupe.accroche.disabled = decoupe.repartir.checked;
   }
 
   function remplirDecoupe(valeurs) {
@@ -183,53 +276,45 @@
     majDecoupe();
   }
 
-  async function enregistrerPartie(nom, valeurs, formulairePartie, texteEtat) {
-    const bouton = formulairePartie.querySelector("[type=submit]");
-    bouton.disabled = true;
-    texteEtat.classList.remove("erreur");
-    texteEtat.textContent = "";
-    try {
-      await demander(page.dataset.parametresUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ [nom]: valeurs }),
-      });
-      texteEtat.textContent = "Réglages enregistrés.";
-    } catch (erreur) {
-      texteEtat.textContent = `Échec : ${erreur.message}`;
-      texteEtat.classList.add("erreur");
-    }
-    bouton.disabled = false;
+  function lireDecoupe() {
+    const avant = decoupe.avant.valueAsNumber;
+    return {
+      duree: decoupe.duree.valueAsNumber,
+      // 67 % veut dire deux tiers : la valeur de départ exacte est gardée.
+      avant:
+        avant === Math.round(DEFAUTS.decoupe.avant * 100)
+          ? DEFAUTS.decoupe.avant
+          : avant / 100,
+      ecart_min: SOMME_SENSIBILITE - decoupe.sensibilite.valueAsNumber,
+      nombre: decoupe.nombre.valueAsNumber,
+      repartir: decoupe.repartir.checked,
+      accroche: decoupe.accroche.checked,
+      filtrer_souffle: decoupe.souffle.checked,
+    };
   }
 
-  element("formulaire-decoupe").addEventListener("input", majDecoupe);
-  element("formulaire-decoupe").addEventListener("submit", (evenement) => {
-    evenement.preventDefault();
-    const avant = decoupe.avant.valueAsNumber;
-    enregistrerPartie(
-      "decoupe",
-      {
-        duree: decoupe.duree.valueAsNumber,
-        // 67 % veut dire deux tiers : la valeur de départ exacte est gardée.
-        avant:
-          avant === Math.round(DEFAUTS.decoupe.avant * 100)
-            ? DEFAUTS.decoupe.avant
-            : avant / 100,
-        ecart_min: SOMME_SENSIBILITE - decoupe.sensibilite.valueAsNumber,
-        nombre: decoupe.nombre.valueAsNumber,
-        repartir: decoupe.repartir.checked,
-        accroche: decoupe.accroche.checked,
-        filtrer_souffle: decoupe.souffle.checked,
-      },
-      evenement.target,
-      element("message-decoupe"),
-    );
+  const formulaireDecoupe = element("formulaire-decoupe");
+  const sauvegardeDecoupe = creerSauvegarde(
+    () => ({ decoupe: lireDecoupe() }),
+    element("message-decoupe"),
+    () =>
+      decoupe.nombre.value !== "" && decoupe.nombre.validity.valid
+        ? ""
+        : "le nombre de clips va de 1 à 50.",
+  );
+  formulaireDecoupe.addEventListener("submit", (evenement) => evenement.preventDefault());
+  formulaireDecoupe.addEventListener("input", () => {
+    majDecoupe();
+    sauvegardeDecoupe.programmer();
   });
-  element("btn-decoupe-defaut").addEventListener("click", () => {
-    remplirDecoupe(DEFAUTS.decoupe);
-    element("message-decoupe").textContent =
-      "Valeurs de départ remises. Enregistre pour les garder.";
-  });
+  brancherDefaut(
+    element("btn-decoupe-defaut"),
+    formulaireDecoupe,
+    lireDecoupe,
+    remplirDecoupe,
+    DEFAUTS.decoupe,
+    sauvegardeDecoupe,
+  );
 
   const champTaille = element("video-taille");
   const champDecalage = element("video-decalage");
@@ -370,6 +455,9 @@
   });
   ["pointerup", "pointercancel"].forEach((nom) => {
     imageZone.addEventListener(nom, () => {
+      if (prise) {
+        sauvegardeVideo.programmer(0);
+      }
       prise = null;
     });
   });
@@ -394,27 +482,38 @@
   videoZone.addEventListener("loadedmetadata", placerVideo);
   videoZone.addEventListener("seeked", dessinerZones);
   positionZone.addEventListener("input", placerVideo);
-  element("formulaire-video").addEventListener("input", majVideo);
-  element("formulaire-video").addEventListener("submit", (evenement) => {
-    evenement.preventDefault();
-    enregistrerPartie(
-      "video",
-      {
-        ...zones.centres,
-        camera: zones.camera,
-        grande_camera: zones.grande_camera,
-        taille_texte: champTaille.valueAsNumber,
-        decalage_texte: champDecalage.valueAsNumber,
-      },
-      evenement.target,
-      element("message-video"),
-    );
+
+  function lireVideo() {
+    return {
+      ...zones.centres,
+      camera: [...zones.camera],
+      grande_camera: [...zones.grande_camera],
+      taille_texte: champTaille.valueAsNumber,
+      decalage_texte: champDecalage.valueAsNumber,
+    };
+  }
+
+  const formulaireVideo = element("formulaire-video");
+  const sauvegardeVideo = creerSauvegarde(
+    () => ({ video: lireVideo() }),
+    element("message-video"),
+  );
+  formulaireVideo.addEventListener("submit", (evenement) => evenement.preventDefault());
+  formulaireVideo.addEventListener("input", (evenement) => {
+    // Le clip affiché et son moment servent à regarder, pas à régler.
+    if (evenement.target !== choixClip && evenement.target !== positionZone) {
+      majVideo();
+      sauvegardeVideo.programmer();
+    }
   });
-  element("btn-video-defaut").addEventListener("click", () => {
-    remplirVideo(DEFAUTS.video);
-    element("message-video").textContent =
-      "Valeurs de départ remises. Enregistre pour les garder.";
-  });
+  brancherDefaut(
+    element("btn-video-defaut"),
+    formulaireVideo,
+    lireVideo,
+    remplirVideo,
+    DEFAUTS.video,
+    sauvegardeVideo,
+  );
 
   demander(page.dataset.clipsUrl)
     .then(({ clips }) => {
@@ -428,17 +527,31 @@
     })
     .catch(() => {});
 
-  occuper(true);
+  // Rien ne se règle avant la lecture : la page écraserait les vrais réglages.
+  const controles = [formulaire, formulaireDecoupe, formulaireVideo].flatMap(
+    (partie) => [...partie.elements],
+  );
+  function bloquer(bloque) {
+    controles.forEach((controle) => {
+      controle.disabled = bloque;
+    });
+  }
+
+  bloquer(true);
   demander(page.dataset.parametresUrl)
     .then((donnees) => {
+      bloquer(false);
       remplirDecoupe(donnees.decoupe);
       remplirVideo(donnees.video);
       caseActive.checked = donnees.active;
       champTexte.value = donnees.texte;
       champDuree.value = String(donnees.duree);
       afficherLogo(donnees.logo);
-      occuper(false);
     })
-    .catch(() => afficherMessage("Impossible de lire les réglages.", true))
+    .catch(() => {
+      for (const nom of ["message-decoupe", "message-video", "message-parametres"]) {
+        afficherMessage("Réglages illisibles : recharge la page.", true, element(nom));
+      }
+    })
     .finally(majApercu);
 })();

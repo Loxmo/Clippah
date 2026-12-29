@@ -230,3 +230,29 @@ def test_page_parametres_locale_et_protegee(client) -> None:
         "/api/parametres", json=DEFAUTS, headers={"Origin": "http://evil.example"}
     )
     assert refus.status_code == 403
+
+
+def test_parties_enregistrees_en_meme_temps(tmp_path: Path) -> None:
+    """Chaque partie s'enregistre seule : aucune ne doit effacer l'autre."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    parametres = Parametres(tmp_path / "parametres")
+    for numero in range(1, 21):
+        envois = [
+            {"decoupe": {**DEFAUTS["decoupe"], "nombre": numero}},
+            {"video": {**DEFAUTS["video"], "decalage_texte": -numero}},
+            {"texte": f"essai {numero}"},
+        ]
+        with ThreadPoolExecutor(3) as executeur:
+            list(executeur.map(parametres.enregistrer, envois))
+        reglages = parametres.lire()
+        assert reglages["decoupe"]["nombre"] == numero
+        assert reglages["video"]["decalage_texte"] == -numero
+        assert reglages["texte"] == f"essai {numero}"
+
+
+def test_page_parametres_sans_bouton_enregistrer(client) -> None:
+    html = client.get("/parametres").get_data(as_text=True)
+
+    assert 'type="submit"' not in html
+    assert "s'enregistrent tout seuls" in html

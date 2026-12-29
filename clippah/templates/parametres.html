@@ -26,12 +26,15 @@
     <div class="page-entete">
       <div>
         <h1 class="page-titre">Paramètres</h1>
-        <p class="page-sous-titre">Ces choix servent à chaque VOD que tu lances ensuite.</p>
+        <p class="page-sous-titre">Tes choix s'enregistrent tout seuls et servent aux prochaines vidéos.</p>
       </div>
     </div>
 
     <section class="panneau" aria-label="Découpe des VOD">
-      <h2>Découpe des VOD</h2>
+      <div class="reglages-entete">
+        <h2>Découpe des VOD</h2>
+        <p id="message-decoupe" class="message" role="status" aria-live="polite"></p>
+      </div>
       <form id="formulaire-decoupe" class="formulaire-reglages" novalidate>
         <div class="curseurs">
           <label class="curseur" for="decoupe-duree">
@@ -57,27 +60,27 @@
         </label>
         <label class="option" for="decoupe-accroche">
           <input id="decoupe-accroche" type="checkbox">
-          Choisir aussi selon le texte (ignoré si les clips sont répartis)
+          Choisir aussi selon le texte
         </label>
         <label class="option" for="decoupe-souffle">
           <input id="decoupe-souffle" type="checkbox">
           Écarter les souffles dans le micro
         </label>
         <p class="aide">
-          Un moment fort est un pic de volume par rapport au son des minutes
-          autour. Plus la sensibilité est haute, plus de moments sont retenus,
-          mais certains seront moins forts.
+          Un moment fort est un pic de volume. Plus la sensibilité est haute,
+          plus il y en a, mais certains seront moins forts.
         </p>
         <div class="actions">
-          <button class="bouton action" type="submit">Enregistrer</button>
           <button id="btn-decoupe-defaut" class="bouton secondaire" type="button">Remettre les valeurs de départ</button>
         </div>
-        <p id="message-decoupe" class="message" role="status" aria-live="polite"></p>
       </form>
     </section>
 
     <section class="panneau" aria-label="Vidéos verticales">
-      <h2>Vidéos verticales</h2>
+      <div class="reglages-entete">
+        <h2>Vidéos verticales</h2>
+        <p id="message-video" class="message" role="status" aria-live="polite"></p>
+      </div>
       <form id="formulaire-video" class="formulaire-reglages" novalidate>
         <div class="curseurs">
           <label class="curseur" for="video-taille">
@@ -92,22 +95,16 @@
         <div class="cadrage-auto">
           <h3>Caméra : automatique</h3>
           <p class="aide">
-            Tu n'as rien à choisir. {{ nom_application }} regarde chaque clip et change de
-            cadrage tout seul, même plusieurs fois dans le même clip :
+            {{ nom_application }} choisit le cadrage tout seul : toi en grand, toi au-dessus
+            du jeu, ou le jeu en large.
           </p>
-          <ul class="aide">
-            <li>grande caméra, ou caméra plein écran : on te voit en grand ;</li>
-            <li>petite caméra : toi en haut, le jeu en dessous ;</li>
-            <li>pas de caméra, ou jeu de foot : le jeu en large.</li>
-          </ul>
         </div>
         <details class="reglage-avance">
           <summary>Réglage avancé : emplacement des caméras (facultatif)</summary>
           <div class="zones">
             <p class="aide">
-              À ouvrir seulement si tu as déplacé une caméra dans OBS. Les deux
-              emplacements servent toujours. Fais glisser un rectangle pour le
-              déplacer, ou un de ses coins pour l'agrandir.
+              Utile seulement si tu as déplacé une caméra dans OBS. Fais glisser
+              un rectangle pour le déplacer, ou un de ses coins pour l'agrandir.
             </p>
             <label class="option" for="zone-clip">
               Clip affiché
@@ -140,15 +137,16 @@
           </div>
         </details>
         <div class="actions">
-          <button class="bouton action" type="submit">Enregistrer</button>
           <button id="btn-video-defaut" class="bouton secondaire" type="button">Remettre les valeurs de départ</button>
         </div>
-        <p id="message-video" class="message" role="status" aria-live="polite"></p>
       </form>
     </section>
 
     <section class="panneau" aria-label="Écran de fin">
-      <h2>Écran de fin</h2>
+      <div class="reglages-entete">
+        <h2>Écran de fin</h2>
+        <p id="message-parametres" class="message" role="status" aria-live="polite"></p>
+      </div>
       <div class="reglages-outro">
         <form id="formulaire-outro" novalidate>
           <label class="option" for="outro-active">
@@ -182,10 +180,6 @@
             </select>
           </div>
 
-          <div class="actions">
-            <button id="btn-enregistrer" class="bouton action" type="submit">Enregistrer</button>
-          </div>
-          <p id="message-parametres" class="message" role="status" aria-live="polite"></p>
         </form>
 
         <figure class="apercu-outro">
@@ -197,9 +191,8 @@
         </figure>
       </div>
       <p class="aide">
-        Les réglages s'appliquent aux prochaines vidéos verticales. Celles déjà
-        créées ne changent pas : pour les mettre à jour, utilise « Refaire
-        toutes les vidéos » dans <a href="{{ url_for('page_export') }}">Export</a>.
+        Les vidéos déjà créées ne changent pas. Pour les mettre à jour, utilise
+        « Refaire toutes les vidéos » dans <a href="{{ url_for('page_export') }}">Export</a>.
       </p>
     </section>
 
