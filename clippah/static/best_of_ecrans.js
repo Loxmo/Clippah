@@ -63,6 +63,13 @@
     attente = { nom, minuteur: window.setTimeout(envoyer, 500) };
   }
 
+  // La fenêtre se ferme : le changement en attente part tout de suite, et quitter un
+  // champ de texte enregistre ce qui y est écrit.
+  window.addEventListener("beforeunload", () => {
+    document.activeElement?.blur();
+    envoyer();
+  });
+
   let derniereCle = "";
   let derniereDate = 0;
 

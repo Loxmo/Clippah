@@ -42,6 +42,34 @@ def test_options_normales_pas_prises_pour_un_script() -> None:
     assert application._lancer_script(["--port", "5001"]) is None
 
 
+def test_executable_contient_les_fichiers_lus_par_le_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Un fichier rangé à côté du code et oublié ici manquerait dans Clippah.exe."""
+    construire_exe = pytest.importorskip("construire_exe")
+    recues: list[str] = []
+
+    def arreter(options: list[str]) -> None:
+        recues.extend(options)
+        raise SystemExit
+
+    monkeypatch.setattr(construire_exe.PyInstaller.__main__, "run", arreter)
+    with pytest.raises(SystemExit):
+        construire_exe.main()
+    code = Path(application.__file__).parent
+    ajoutes = {
+        Path(valeur.rpartition(os.pathsep)[0]).name
+        for option, valeur in zip(recues, recues[1:])
+        if option == "--add-data"
+    }
+    dossiers = {
+        dossier.name
+        for dossier in code.iterdir()
+        if dossier.is_dir() and dossier.name not in ("__pycache__", "outils")
+    }
+    assert dossiers | {"clips.py", "sous_titres.py"} <= ajoutes
+
+
 def test_port_deja_utilise_par_clippah(tmp_path) -> None:
     app = interface.create_app(tmp_path / "clips", tmp_path / "choix.csv")
     serveur = make_server("127.0.0.1", 0, app, threaded=True)
@@ -123,6 +151,10 @@ def test_travail_en_cours(tmp_path: Path) -> None:
     assert "YouTube" in application._travail_en_cours(app)
     app.extensions["file_export"]._en_cours = ("vod", 0.0, 1.0)
     assert "verticales" in application._travail_en_cours(app)
+    app.extensions["creations_best_of"]._en_cours = "0" * 16
+    assert "vidéo d'un best of" in application._travail_en_cours(app)
+    app.extensions["best_ofs"]._en_cours = "0" * 16
+    assert "préparation" in application._travail_en_cours(app)
     app.extensions["generation_manager"]._etat["etat"] = "en_cours"
     assert "analyse" in application._travail_en_cours(app)
 
