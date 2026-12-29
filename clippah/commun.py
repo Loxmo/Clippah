@@ -22,8 +22,12 @@ def lire_clips_csv(csv_path: Path) -> tuple[list[str], list[dict[str, str]]]:
     """Colonnes et lignes d'un ``clips.csv``."""
     with csv_path.open(encoding="utf-8-sig", newline="") as fichier:
         lecteur = csv.DictReader(fichier)
-        colonnes = list(lecteur.fieldnames or [])
-        return colonnes, list(lecteur)
+        try:
+            colonnes = list(lecteur.fieldnames or [])
+            return colonnes, list(lecteur)
+        except UnicodeError as exc:
+            # Un seul fichier abîmé ne doit pas bloquer toutes les pages.
+            raise csv.Error(f"{csv_path.name} n'est pas en UTF-8") from exc
 
 
 def noms_des_clips(csv_path: Path) -> list[str]:

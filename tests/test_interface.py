@@ -916,3 +916,16 @@ def test_choix_reenregistre_par_excel_n_est_pas_efface(tmp_path: Path) -> None:
         ChoiceStore(chemin).set("vod", 20.0, 30.0, "jeter")
 
     assert chemin.read_text(encoding="utf-8") == contenu
+
+
+def test_un_clips_csv_abime_ne_bloque_pas_les_autres_clips(
+    arbre: dict[str, Path],
+) -> None:
+    # Excel réenregistre en ANSI : le fichier n'est plus en UTF-8.
+    abime = arbre["clips"] / "vod1" / "clips.csv"
+    abime.write_bytes("nom,debut,fin\né,1,2\n".encode("cp1252"))
+
+    reponse = _client(arbre).get("/api/clips")
+
+    assert reponse.status_code == 200
+    assert "vod3" in {clip["vod"] for clip in reponse.get_json()["clips"]}
