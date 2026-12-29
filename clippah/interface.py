@@ -114,7 +114,8 @@ def create_app(
 ) -> Flask:
     """Cree l'application Flask locale (sans analyse ni appel externe)."""
     app = Flask(__name__)
-    racine_clips = Path(clips_dir)
+    # Chemin complet : send_file part du dossier du code, pas du dossier courant.
+    racine_clips = Path(clips_dir).resolve()
     store = ChoiceStore(choix_csv)
     # A cote de choix.csv : une instance de test garde ses propres reglages.
     parametres = Parametres(Path(choix_csv).resolve().parent / "parametres")

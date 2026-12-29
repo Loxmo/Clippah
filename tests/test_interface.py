@@ -508,6 +508,16 @@ def test_video_servie_avec_requete_range(arbre: dict[str, Path]) -> None:
     assert "bytes 0-3/" in partiel.headers.get("Content-Range", "")
 
 
+def test_video_servie_avec_un_dossier_de_clips_relatif(
+    arbre: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Lancement normal : "clips" est relatif au dossier courant, pas au code.
+    monkeypatch.chdir(arbre["tmp"])
+    client = create_app("clips", "choix.csv").test_client()
+    clip = _url_clip(client, "vod1", 60.0, 90.0)
+    assert client.get(clip["video_url"]).status_code == 200
+
+
 def test_sous_titres_renvoyes_en_json(arbre: dict[str, Path]) -> None:
     client = _client(arbre)
     clip = _url_clip(client, "vod1", 60.0, 90.0)
