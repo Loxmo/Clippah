@@ -11,6 +11,7 @@ envoyée sont gardés à côté du clip, dans ``clip_XX.youtube.json``.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import http.client
 import json
@@ -32,6 +33,12 @@ URL_ENVOI = (
     "https://www.googleapis.com/upload/youtube/v3/videos"
     "?uploadType=resumable&part=snippet,status"
 )
+URL_MINIATURE = (
+    "https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set"
+    "?uploadType=media&videoId={}"
+)
+# Attentes entre deux essais : la vidéo peut mettre un instant à exister.
+ATTENTES_MINIATURE = (2, 5, 10)
 URL_STUDIO = "https://studio.youtube.com/video/{}/edit"
 CATEGORIE_JEUX_VIDEO = "20"
 TITRE_MAX = 100
@@ -316,6 +323,48 @@ def _lire_contenu(video: Path) -> bytes | mmap.mmap:
         return mmap.mmap(fichier.fileno(), 0, access=mmap.ACCESS_READ)
 
 
+@dataclass(frozen=True)
+class Miniature:
+    """Image JPEG, et de quoi savoir plus tard si elle a changé."""
+
+    contenu: bytes
+    signature: str
+
+
+def _envoyer_miniature(
+    ident: str,
+    contenu: bytes,
+    jeton: Callable[[], str],
+    arret: threading.Event,
+) -> str | None:
+    """Pose la miniature sur la vidéo ; renvoie l'erreur à afficher, ou ``None``."""
+    url = URL_MINIATURE.format(urllib.parse.quote(ident, safe=""))
+    erreur = "YouTube ne répond plus."
+    for attente in (0, *ATTENTES_MINIATURE):
+        if arret.wait(attente):
+            return "Envoi de la miniature annulé."
+        try:
+            code, _entetes, reponse = _requete(
+                "POST", url, jeton(), contenu, {"Content-Type": "image/jpeg"}
+            )
+        except (YouTubeErreur, OSError, http.client.HTTPException) as exc:
+            if isinstance(exc, youtube.ConnexionExpiree):
+                return "L'autorisation YouTube n'est plus valable. Reconnecte-toi dans Paramètres."
+            continue
+        if code == 200:
+            return None
+        refus = youtube.erreur_google(code, reponse)
+        if code == 403 and type(refus) is YouTubeErreur:
+            return (
+                "YouTube a refusé la miniature. Ta chaîne doit être validée par "
+                "téléphone : fais-le sur youtube.com/verify, puis renvoie la miniature."
+            )
+        erreur = str(refus)
+        if code not in (404, 408, 429) and code < 500:
+            break
+    return f"La miniature n'est pas arrivée. {erreur}"
+
+
 class Envois:
     """Un seul envoi à la fois, dans un fil d'exécution séparé."""
 
@@ -345,10 +394,58 @@ class Envois:
         description: Any,
         *,
         renvoyer: bool = False,
+        miniature: Miniature | None = None,
     ) -> None:
         """Commence l'envoi ; ``renvoyer`` accepte un clip déjà envoyé."""
         travail = self._commencer(cle, clip, video, titre, description, renvoyer)
-        threading.Thread(target=self._travailler, args=travail, daemon=True).start()
+        threading.Thread(
+            target=self._travailler,
+            args=travail,
+            kwargs={"miniature": miniature},
+            daemon=True,
+        ).start()
+
+    def envoyer_miniature(self, cle: str, clip: Path, miniature: Miniature) -> None:
+        """Change seulement la miniature de la vidéo déjà envoyée."""
+        with self._verrou:
+            if self._cle is not None:
+                raise EnvoiOccupe("Un envoi est déjà en cours. Attends qu'il se termine.")
+            video = lire(clip)["video"]
+            if video is None:
+                raise EnvoiRefuse("Envoie d'abord la vidéo.")
+            if not self._connexion.etat()["connecte"]:
+                raise EnvoiRefuse("Connecte d'abord ta chaîne YouTube dans Paramètres.")
+            # 100 : la page n'affiche plus que l'attente de la fin.
+            self._cle, self._progression = cle, 100
+            self._arret = threading.Event()
+            self._erreurs.pop(cle, None)
+
+        def travailler() -> None:
+            erreur = self._poser_miniature(clip, video, miniature)
+            with self._verrou:
+                if erreur is not None:
+                    self._erreurs[cle] = erreur
+                self._cle = None
+
+        threading.Thread(target=travailler, daemon=True).start()
+
+    def _poser_miniature(
+        self, clip: Path, video: dict[str, Any], miniature: Miniature
+    ) -> str | None:
+        """Envoie la miniature et le note ; renvoie l'erreur à afficher."""
+        try:
+            erreur = _envoyer_miniature(
+                str(video["id"]), miniature.contenu, self._connexion.jeton_acces, self._arret
+            )
+            if erreur is None:
+                with self._verrou:
+                    _ecrire(
+                        clip,
+                        {**lire(clip), "video": {**video, "miniature": miniature.signature}},
+                    )
+        except Exception as exc:  # Le bouton ne doit jamais rester bloqué.
+            erreur = f"Envoi de la miniature interrompu ({type(exc).__name__})."
+        return erreur
 
     def envoyer_programme(
         self,
@@ -430,6 +527,7 @@ class Envois:
         description: str,
         doute: bool,
         sortie: str | None = None,
+        miniature: Miniature | None = None,
     ) -> tuple[dict[str, Any] | None, Exception | None]:
         def avancer(recus: int) -> None:
             self._progression = recus * 100 // len(contenu)
@@ -476,6 +574,12 @@ class Envois:
                         "La vidéo est sur YouTube, mais cela n'a pas pu être noté ici. "
                         "Ne la renvoie pas."
                     )
+        if video is not None and miniature is not None and erreur is None:
+            # La vidéo est déjà notée : un échec ici ne la fait pas renvoyer.
+            probleme = self._poser_miniature(clip, fiche["video"], miniature)
+            if probleme is not None:
+                erreur = f"La vidéo est bien envoyée. {probleme}"
+        with self._verrou:
             if erreur is not None:
                 self._erreurs[cle] = erreur
             self._cle = None
@@ -514,5 +618,6 @@ class Envois:
                     "url": URL_STUDIO.format(urllib.parse.quote(str(video["id"]), safe="")),
                     "date": video.get("date"),
                     "actuelle": video.get("version") == version,
+                    "miniature": video.get("miniature"),
                 },
             }

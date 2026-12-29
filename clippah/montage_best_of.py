@@ -41,6 +41,7 @@ CADENCES = tuple(
 DEBIT = 12  # Mbit/s, conseillé par YouTube pour du 1080p à 60 images par seconde
 # Règles de YouTube pour les chapitres.
 CHAPITRES_MIN, CHAPITRE_DUREE_MIN = 3, 10.0
+MINIATURE_MAX = 2_000_000  # octets : assez léger partout sur YouTube
 PREFIXE_PROVISOIRE = "en-cours_"
 
 
@@ -62,6 +63,14 @@ class Morceau:
 # Réglages du montage
 
 
+def _miniature_defaut(modeles: dict[str, Any]) -> dict[str, Any]:
+    try:
+        modele = modeles["miniature"]
+        return ecran_best_of.valider_miniature(modele, modele)
+    except (KeyError, TypeError, ValueError):
+        return ecran_best_of.miniature_defaut()
+
+
 def reglages_defaut(
     parametres: dict[str, Any], modeles: dict[str, Any]
 ) -> dict[str, Any]:
@@ -77,7 +86,11 @@ def reglages_defaut(
             ecrans[nom] = ecran_best_of.valider(modeles[nom], modeles[nom])
         except (KeyError, TypeError, ValueError):
             pass
-    return {**ecrans, "youtube": {"titre": "", "description": "", "chapitres": True}}
+    return {
+        **ecrans,
+        "miniature": _miniature_defaut(modeles),
+        "youtube": {"titre": "", "description": "", "chapitres": True},
+    }
 
 
 def valider_reglages(donnees: Any, anciens: dict[str, Any]) -> dict[str, Any]:
@@ -99,6 +112,9 @@ def valider_reglages(donnees: Any, anciens: dict[str, Any]) -> dict[str, Any]:
             nom: ecran_best_of.valider(donnees[nom], anciens[nom])
             for nom in NOMS
         },
+        "miniature": ecran_best_of.valider_miniature(
+            donnees["miniature"], anciens["miniature"]
+        ),
         "youtube": {
             "titre": titre,
             "description": description,
@@ -111,35 +127,54 @@ def lire_reglages(
     fiche: dict[str, Any], parametres: dict[str, Any], modeles: dict[str, Any]
 ) -> dict[str, Any]:
     """Réglages enregistrés du best of, ou ceux par défaut."""
-    enregistres = fiche.get("montage")
+    enregistres, reglages = fiche.get("montage"), None
     if enregistres is not None:
         try:
-            return valider_reglages(enregistres, enregistres)
+            # Un best of d'avant les miniatures garde ses autres réglages.
+            enregistres = {"miniature": _miniature_defaut(modeles), **enregistres}
+            reglages = valider_reglages(enregistres, enregistres)
         except (KeyError, TypeError, ValueError):
             pass
-    return reglages_defaut(parametres, modeles)
+    if reglages is None:
+        reglages = reglages_defaut(parametres, modeles)
+    fond = reglages["miniature"]["fond"]
+    if fond["instant"] is None and fiche.get("passages"):
+        # Au départ, le milieu du passage le plus long.
+        passage = max(fiche["passages"], key=lambda p: p["fin"] - p["debut"])
+        fond["instant"] = round((passage["debut"] + passage["fin"]) / 2, 2)
+    return reglages
 
 
 def duree_ecran(ecran: dict[str, Any]) -> float:
     return ecran["duree"] if ecran["actif"] else 0.0
 
 
+def _contenu_ecran(ecran: dict[str, Any], logo: Path) -> list[Any]:
+    """Tout ce qui change l'image d'un écran."""
+    if not ecran["actif"]:
+        return []
+    avec_logo = any(element["type"] == "logo" for element in ecran["elements"])
+    date = logo.stat().st_mtime_ns if avec_logo and logo.is_file() else None
+    return [ecran, date]
+
+
+def _empreinte(contenu: Any) -> str:
+    return hashlib.sha256(json.dumps(contenu).encode("utf-8")).hexdigest()[:16]
+
+
 def signature(fiche: dict[str, Any], reglages: dict[str, Any], logo: Path) -> str:
     """Change dès que la vidéo créée ne correspond plus au montage."""
+    return _empreinte(
+        [
+            [[p["debut"], p["fin"]] for p in fiche["passages"]],
+            _contenu_ecran(reglages["intro"], logo),
+            _contenu_ecran(reglages["outro"], logo),
+        ]
+    )
 
-    def ecran(donnees: dict[str, Any]) -> list[Any]:
-        if not donnees["actif"]:
-            return []
-        avec_logo = any(element["type"] == "logo" for element in donnees["elements"])
-        date = logo.stat().st_mtime_ns if avec_logo and logo.is_file() else None
-        return [donnees, date]
 
-    contenu = [
-        [[p["debut"], p["fin"]] for p in fiche["passages"]],
-        ecran(reglages["intro"]),
-        ecran(reglages["outro"]),
-    ]
-    return hashlib.sha256(json.dumps(contenu).encode("utf-8")).hexdigest()[:16]
+def signature_miniature(reglages: dict[str, Any], logo: Path) -> str:
+    return _empreinte(_contenu_ecran(reglages["miniature"], logo))
 
 
 def chapitres(passages: Sequence[dict[str, Any]], reglages: dict[str, Any]) -> str:
@@ -233,6 +268,44 @@ def image_fond(fiche: dict[str, Any], nom: str) -> bytes:
             sortie, f"{CADRE},scale=960:540",
         )  # fmt: skip
         return sortie.read_bytes()
+
+
+def image_passage(fiche: dict[str, Any], instant: float) -> bytes:
+    """Petite image JPEG de la VOD, pour choisir celle de la miniature."""
+    with tempfile.TemporaryDirectory(prefix="clippah_fond_") as temporaire:
+        sortie = Path(temporaire) / "image.jpg"
+        ecran_best_of.image_vod(
+            Path(fiche["chemin"]), instant, find_ffmpeg_tools(), sortie,
+            f"{CADRE},scale=256:144",
+        )  # fmt: skip
+        return sortie.read_bytes()
+
+
+def creer_miniature(
+    fiche: dict[str, Any], ecran: dict[str, Any], ressources: Ressources
+) -> bytes:
+    """Miniature JPEG de 1920 x 1080."""
+    tools = find_ffmpeg_tools()
+    with tempfile.TemporaryDirectory(prefix="clippah_miniature_") as temporaire:
+        dossier = Path(temporaire)
+        entrees, prealables, image, _son = ecran_best_of.preparer(
+            ecran, "miniature", Path(fiche["chemin"]), ecran["fond"]["instant"],
+            Fraction(25), ressources, dossier, tools,
+        )  # fmt: skip
+        contenu = b""
+        for qualite in ("2", "5", "10"):
+            commande = [tools.ffmpeg, "-v", "error", "-nostdin", "-y", *entrees]
+            commande += ["-filter_complex", f"{prealables}{image},format=yuvj420p[v]"]
+            commande += ["-map", "[v]", "-frames:v", "1", "-q:v", qualite, "image.jpg"]
+            resultat = subprocess.run(
+                commande, cwd=dossier, capture_output=True, check=False
+            )
+            if resultat.returncode != 0:
+                raise MediaError("image illisible")
+            contenu = (dossier / "image.jpg").read_bytes()
+            if len(contenu) <= MINIATURE_MAX:
+                break
+        return contenu
 
 
 def _executer(

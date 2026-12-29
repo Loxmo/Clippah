@@ -1,4 +1,4 @@
-"""Intro et outro d'un best of : réglages de l'éditeur et rendu avec FFmpeg.
+"""Intro, outro et miniature d'un best of : réglages de l'éditeur et rendu avec FFmpeg.
 
 Un écran a un fond (la VOD, une couleur, une image ou une vidéo), des éléments
 posés dessus (textes, logo, images) et une musique. Les positions vont de 0 à 1
@@ -94,6 +94,14 @@ def defaut(contenu: str, duree: float, actif: bool) -> dict[str, Any]:
         "volume": 0.3,
         "fondu_noir": False,
     }  # fmt: skip
+
+
+def miniature_defaut() -> dict[str, Any]:
+    """Un gros titre sur une image nette de la VOD ; ``instant`` la désigne."""
+    ecran = defaut("BEST OF", 1.0, False)
+    ecran["fond"] |= {"flou": False, "sombre": 0.0, "instant": None}
+    titre = {**ecran["elements"][-1], "y": 0.82, "taille": 240, "animation": "aucune"}
+    return {**ecran, "elements": [titre]}
 
 
 def depuis_ancien(ancien: dict[str, Any]) -> dict[str, Any]:
@@ -232,6 +240,24 @@ def valider(donnees: Any, ancien: dict[str, Any]) -> dict[str, Any]:
         "musique": musique,
         "volume": _nombre(donnees, "volume", 0, 1),
         "fondu_noir": _choix(donnees, "fondu_noir", (True, False)),
+    }
+
+
+def valider_miniature(donnees: Any, ancien: dict[str, Any]) -> dict[str, Any]:
+    """Comme un écran, mais immobile et avec le choix de l'image de la VOD."""
+    donnees = _objet(donnees)
+    fond = _objet(donnees.get("fond"))
+    if fond.get("type") == "video":
+        raise MontageErreur("Une miniature n'a pas de vidéo de fond.")
+    ecran = valider({**donnees, "duree": 1.0, "musique": "", "fondu_noir": False}, ancien)
+    instant = fond.get("instant")
+    if instant is not None:
+        instant = _nombre(fond, "instant", 0, 1e6)
+    fixe = {"debut": 0.0, "fin": 1.0, "animation": "aucune"}
+    return {
+        **ecran,
+        "fond": {**ecran["fond"], "instant": instant},
+        "elements": [{**element, **fixe} for element in ecran["elements"]],
     }
 
 

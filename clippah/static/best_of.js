@@ -535,7 +535,7 @@
     });
   });
 
-  // Trois vues : le montage, l'intro et l'outro (best_of_ecrans.js).
+  // Quatre vues : le montage, l'intro, l'outro et la miniature (best_of_ecrans.js).
   let vue = "";
 
   function afficherVue() {
@@ -664,6 +664,17 @@
     if (youtube.video) {
       element("youtube-studio").href = youtube.video.url;
     }
+    const mini = montage.miniature.actif;
+    const posee = youtube.video?.miniature === etat.signature_miniature;
+    element("youtube-miniature").textContent = !mini
+      ? "Pas de miniature : tu peux en faire une dans l'onglet Miniature, en haut."
+      : !youtube.video
+        ? "Ta miniature partira avec la vidéo."
+        : posee
+          ? "Ta miniature est sur YouTube."
+          : "Ta miniature n'est pas encore sur YouTube.";
+    element("btn-youtube-miniature").hidden = !mini || !youtube.video || posee;
+    element("btn-youtube-miniature").disabled = !etat.youtube_connecte || youtube.en_cours;
     barre("youtube", youtube.en_cours, youtube.progression);
     ecrire("youtube-etat", texteEnvoi(), !youtube.en_cours && Boolean(youtube.erreur || youtube.a_verifier));
 
@@ -708,7 +719,7 @@
     return enregistrement;
   }
 
-  // Ce dont l'éditeur d'intro et d'outro a besoin.
+  // Ce dont l'éditeur d'intro, d'outro et de miniature a besoin.
   window.bestOf = {
     demander,
     etat: () => etat,
@@ -776,6 +787,7 @@
       boutonEnvoyer.disabled = false;
     }
   });
+  element("btn-youtube-miniature").addEventListener("click", () => agir("youtube/miniature", "youtube-etat"));
   element("btn-youtube-annuler").addEventListener("click", () => agir("youtube/annuler", "youtube-etat"));
 
   /* Glisser-déposer */

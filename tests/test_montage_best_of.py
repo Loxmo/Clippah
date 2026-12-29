@@ -23,7 +23,11 @@ from test_envoi_youtube import faux  # noqa: F401 (faux YouTube local)
 AUCUN = ecrans.defaut("", 2.0, False)
 AVEC = ecrans.defaut("Salut", 2.0, True)
 TEXTES = {"titre": "Mon best of", "description": "Le live", "chapitres": True}
-REGLAGES = {"intro": AUCUN, "outro": AUCUN, "youtube": TEXTES}
+MINIATURE = {**ecrans.miniature_defaut(), "actif": True}
+REGLAGES = {
+    "intro": AUCUN, "outro": AUCUN, "youtube": TEXTES,
+    "miniature": ecrans.miniature_defaut(),
+}  # fmt: skip
 
 avec_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg absent")
 
@@ -99,6 +103,9 @@ def test_la_video_est_a_refaire_apres_un_changement_visible(tmp_path: Path) -> N
         {"outro": avec_fond(type="image")},
         {"outro": avec_fond(type="video")},
         {"outro": avec_fond(type="video", chemin="absente.mp4")},
+        {"miniature": None},
+        {"miniature": {**MINIATURE, "fond": {**MINIATURE["fond"], "type": "video"}}},
+        {"miniature": {**MINIATURE, "fond": {**MINIATURE["fond"], "instant": -1}}},
         {"youtube": {**TEXTES, "titre": "a < b"}},
         {"youtube": {**TEXTES, "chapitres": 1}},
     ],
@@ -403,3 +410,71 @@ def test_image_ajoutee_puis_affichee(client, tmp_path: Path) -> None:
     assert client.get("/media-best-of-image/..%2F..%2Fchoix.csv").status_code == 404
     # Le dossier des images n'est pas pris pour un best of.
     assert client.get("/best-of").status_code == 200
+
+
+def test_un_best_of_d_avant_les_miniatures_garde_son_intro() -> None:
+    enregistres = {"intro": AVEC, "outro": AUCUN, "youtube": TEXTES}
+    fiche = {"montage": enregistres, "passages": [passage(0, 10), passage(20, 60)]}
+    lus = montage.lire_reglages(fiche, {}, {})
+    assert lus["intro"]["elements"][-1]["texte"] == "Salut"
+    assert not lus["miniature"]["actif"]
+    # Au départ, le milieu du passage le plus long.
+    assert lus["miniature"]["fond"]["instant"] == 40
+
+
+@avec_ffmpeg
+def test_miniature_dessinee_a_l_instant_choisi(client) -> None:
+    assert client.get(f"{client.url}/miniature").status_code == 404
+    bande = {**MINIATURE["elements"][0], "style": "bande", "couleur2": "#00ff00", "y": 0.75}
+    # La VOD est blanche au début de chaque seconde, noire ensuite.
+    for instant, couleur in ((3.05, (255, 255, 255)), (3.5, (0, 0, 0))):
+        fond = {**MINIATURE["fond"], "instant": instant}
+        ecran = {**MINIATURE, "fond": fond, "elements": [{**bande, "animation": "fondu"}]}
+        assert client.put(f"{client.url}/montage", json={"miniature": ecran}).status_code == 200
+        reponse = client.get(f"{client.url}/miniature?telecharger=1")
+        assert "Miniature VOD du 26_12.jpg" in reponse.headers["Content-Disposition"]
+        image = client.dossier / "mini.jpg"
+        image.write_bytes(reponse.data)
+        haut, bas = _pixels(image, 0, (960, 200), (960, 700))
+        assert _proche(haut, couleur) and _proche(bas, (0, 255, 0)), (haut, bas)
+        assert len(reponse.data) <= montage.MINIATURE_MAX
+    assert client.get(f"{client.url}/image?instant=3.5").mimetype == "image/jpeg"
+    assert client.get(f"{client.url}/image?instant=99").status_code == 404
+    # Le modèle ne garde pas l'instant : il n'a de sens que dans cette VOD.
+    client.post(f"{client.url}/ecran/miniature/modele")
+    fichier = client.dossier / "parametres" / "best_of_modeles.json"
+    modele = json.loads(fichier.read_text(encoding="utf-8"))["miniature"]
+    assert modele["fond"]["instant"] is None and modele["actif"]
+
+
+@avec_ffmpeg
+def test_la_miniature_part_avec_la_video(client, faux, monkeypatch) -> None:  # noqa: F811
+    client.put(f"{client.url}/montage", json={"miniature": MINIATURE, "youtube": TEXTES})
+    assert client.post(f"{client.url}/youtube/miniature").status_code == 409
+    client.post(f"{client.url}/creer")
+    video = client.get(_attendre(client, "creation")["video"]["url"]).data
+    monkeypatch.setattr(test_envoi_youtube, "TAILLE", len(video))
+    monkeypatch.setattr(envoi_youtube, "MORCEAU", 20_000)
+    faux.refus_miniatures = [403]
+    assert client.post(f"{client.url}/youtube", json={}).status_code == 200
+    etat = _attendre(client, "youtube")
+    # Un refus de la miniature ne fait pas croire que la vidéo est perdue.
+    assert "La vidéo est bien envoyée" in etat["youtube"]["erreur"]
+    assert "youtube.com/verify" in etat["youtube"]["erreur"]
+    assert etat["youtube"]["video"]["actuelle"] and not etat["youtube"]["a_verifier"]
+    assert etat["youtube"]["video"]["miniature"] is None
+
+    # Elle peut repartir seule, même après une panne passagère.
+    faux.refus_miniatures = [404, 503]
+    assert client.post(f"{client.url}/youtube/miniature").status_code == 200
+    etat = _attendre(client, "youtube")
+    assert etat["youtube"]["erreur"] is None and len(faux.ouvertures) == 1
+    assert etat["youtube"]["video"]["miniature"] == etat["signature_miniature"]
+    assert len(faux.miniatures) == 4 and faux.miniatures[-1][0] == "abc"
+    assert faux.miniatures[-1][1].startswith(b"\xff\xd8")
+
+    # La changer ne demande pas de refaire la vidéo.
+    autre = {**MINIATURE, "elements": []}
+    etat = client.put(f"{client.url}/montage", json={"miniature": autre}).get_json()
+    assert etat["video"]["actuelle"]
+    assert etat["youtube"]["video"]["miniature"] != etat["signature_miniature"]

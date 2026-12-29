@@ -144,9 +144,11 @@ format du live. Rien n'est automatique : tu choisis les VOD qui le méritent.
    logo ou des images, glisse-les à la souris, choisis le fond, les animations et la
    musique. Sous l'image, les barres règlent le moment où chaque élément apparaît.
    **Reprendre pour mes prochains best of** évite de tout refaire à chaque VOD.
-5. Clique sur **Créer la vidéo**. Tu peux ensuite la regarder dans **Vidéo créée** et la
+5. Dans **Miniature**, choisis une image de la VOD et écris un gros titre. Tu peux la
+   télécharger, et elle part toute seule avec la vidéo.
+6. Clique sur **Créer la vidéo**. Tu peux ensuite la regarder dans **Vidéo créée** et la
    télécharger.
-6. Dans **YouTube**, écris le titre et la description, puis **Envoyer en privé**. Tu
+7. Dans **YouTube**, écris le titre et la description, puis **Envoyer en privé**. Tu
    publies la vidéo toi-même dans YouTube Studio. Si tu donnes un nom à au moins trois
    passages, Clippah ajoute les chapitres.
 

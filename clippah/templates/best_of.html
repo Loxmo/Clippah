@@ -59,6 +59,7 @@
       <button id="vue-montage" role="tab" type="button" aria-controls="atelier" aria-selected="true">Montage</button>
       <button id="vue-intro" role="tab" type="button" aria-controls="editeur-ecran" aria-selected="false" tabindex="-1" data-ecran="intro">Intro</button>
       <button id="vue-outro" role="tab" type="button" aria-controls="editeur-ecran" aria-selected="false" tabindex="-1" data-ecran="outro">Outro</button>
+      <button id="vue-miniature" role="tab" type="button" aria-controls="editeur-ecran" aria-selected="false" tabindex="-1" data-ecran="miniature">Miniature</button>
     </div>
 
     <div id="atelier" class="atelier" hidden>
@@ -145,6 +146,10 @@
           </label>
           <pre id="chapitres" class="chapitres" hidden></pre>
           <p id="chapitres-aide" class="aide"></p>
+          <div class="ecran-rangee">
+            <p id="youtube-miniature" class="aide"></p>
+            <button id="btn-youtube-miniature" class="bouton secondaire" type="button" hidden>Envoyer la miniature</button>
+          </div>
           <p class="aide">
             La vidéo part <strong>en privé</strong> : tu la vérifies et tu la publies toi-même dans
             YouTube Studio. Elle est classée dans «&nbsp;Jeux vidéo&nbsp;» et déclarée
@@ -169,7 +174,7 @@
     <div id="editeur-ecran" class="editeur-ecran" hidden>
       <div id="ecran-vide" class="panneau ecran-vide" hidden>
         <h2 id="ecran-vide-titre"></h2>
-        <p class="aide">Un petit écran animé que tu composes toi-même : textes, logo, images, vidéo et musique.</p>
+        <p id="ecran-vide-aide" class="aide"></p>
         <button id="btn-ecran-ajouter" class="bouton action" type="button"></button>
       </div>
 
@@ -189,16 +194,18 @@
             <button id="btn-ecran-annuler" class="bouton secondaire" type="button" disabled>Annuler</button>
             <p id="ecran-message" class="message" role="status" aria-live="polite"></p>
           </div>
+          <div id="images-passages" class="images-passages" role="group" aria-label="Images proposées" hidden></div>
           <div class="pistes-ecran">
-            <span></span>
+            <span id="ecran-position-nom"></span>
             <input id="ecran-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position dans l'écran">
             <div id="pistes-elements" class="pistes-elements"></div>
           </div>
-          <p class="aide">Glisse une barre pour changer le moment où l'élément apparaît, ou ses bords pour sa durée.</p>
+          <p class="aide" data-anime>Glisse une barre pour changer le moment où l'élément apparaît, ou ses bords pour sa durée.</p>
         </section>
 
         <section class="reglages-best-of" aria-label="Réglages de l'écran">
           <div class="actions">
+            <button id="btn-miniature-telecharger" class="bouton action" type="button">Télécharger</button>
             <button class="bouton secondaire" type="button" data-ajouter="texte">+ Texte</button>
             <button class="bouton secondaire" type="button" data-ajouter="logo">+ Logo</button>
             <button class="bouton secondaire" type="button" data-ajouter="image">+ Image</button>
@@ -223,7 +230,7 @@
               </label>
               <label id="element-couleur2-champ" class="option" for="element-couleur2"><span id="element-couleur2-nom"></span> <input id="element-couleur2" type="color"></label>
             </div>
-            <label class="option" for="element-animation">Animation
+            <label class="option" for="element-animation" data-anime>Animation
               <select id="element-animation">
                 <option value="aucune">Aucune</option>
                 <option value="fondu">Fondu</option>
@@ -247,7 +254,7 @@
                 <option value="vod">Image de la VOD</option>
                 <option value="couleur">Couleur</option>
                 <option value="image">Mon image…</option>
-                <option value="video">Ma vidéo…</option>
+                <option value="video" data-anime>Ma vidéo…</option>
               </select>
             </label>
             <label id="fond-couleur-champ" class="option" for="fond-couleur">Couleur <input id="fond-couleur" type="color"></label>
@@ -261,10 +268,10 @@
               <label class="curseur" for="fond-sombre">Assombrir <input id="fond-sombre" type="range" min="0" max="1" step="0.05"></label>
             </div>
             <label id="fond-volume-champ" class="curseur" for="fond-volume">Volume de la vidéo <input id="fond-volume" type="range" min="0" max="1" step="0.05"></label>
-            <label class="option" for="ecran-noir"><input id="ecran-noir" type="checkbox"> <span id="ecran-noir-nom"></span></label>
+            <label class="option" for="ecran-noir" data-anime><input id="ecran-noir" type="checkbox"> <span id="ecran-noir-nom"></span></label>
           </fieldset>
 
-          <fieldset class="ecran-bloc">
+          <fieldset class="ecran-bloc" data-anime>
             <legend>Durée et musique</legend>
             <label class="option" for="ecran-duree">Durée <input id="ecran-duree" type="number" min="1" step="0.5"> secondes</label>
             <label class="option" for="ecran-musique">Musique <select id="ecran-musique"></select></label>
@@ -278,11 +285,6 @@
             <legend>Modèles</legend>
             <label class="option" for="ecran-modele">Partir d'un modèle
               <select id="ecran-modele">
-                <option value="">Choisir…</option>
-                <option value="classique">Logo et texte</option>
-                <option value="titre">Gros titre</option>
-                <option value="bande">Bande de couleur</option>
-                <option value="couleur">Fond de couleur</option>
               </select>
             </label>
             <div class="actions">

@@ -1,4 +1,4 @@
-/* Éditeur de l'intro et de l'outro. Dessine comme ecran_best_of.py : les deux
+/* Éditeur de l'intro, de l'outro et de la miniature. Dessine comme ecran_best_of.py : les deux
    doivent changer ensemble. */
 (() => {
   "use strict";
@@ -23,15 +23,17 @@
   const DUREE_ELEMENT = 0.2;
   const AIMANT = 0.012;
   const ELEMENTS_MAX = 12;
+  const ARTICLES = { intro: "l'intro", outro: "l'outro", miniature: "la miniature" };
   const LIBELLES = { texte: "Texte", logo: "Logo", image: "Image" };
 
-  let nom = ""; // « intro », « outro » ou rien
+  let nom = ""; // « intro », « outro », « miniature » ou rien
+  const fixe = () => nom === "miniature"; // ni durée, ni animation, ni son
   let ecrans = {};
   let ecran = null;
   let choisi = null;
   let instant = 0;
   let lecture = null; // heure de départ, pendant la lecture
-  let historiques = { intro: [], outro: [] };
+  let historiques = {};
   let attente = null; // envoi programmé
   let musiques = [];
 
@@ -133,6 +135,9 @@
     });
     const noir = nom === "intro" ? 1 - instant / FONDU_NOIR : 1 - (ecran.duree - instant) / FONDU_NOIR;
     element("scene-noir").style.opacity = ecran.fondu_noir && lecture !== null ? borner(noir, 0, 1) : 0;
+    if (fixe()) {
+      return;
+    }
     position.value = instant;
     element("ecran-temps").textContent =
       `${instant.toFixed(1).replace(".", ",")} / ${ecran.duree.toFixed(1).replace(".", ",")} s`;
@@ -202,6 +207,70 @@
     }
   }
 
+  // La miniature montre la VOD elle-même, arrêtée sur l'image choisie.
+  function afficherImageVod(fond) {
+    fondImage.hidden = fond.type !== "image";
+    fondImage.style.objectFit = "cover";
+    const image = `${page.dataset.mediaImageUrl}${fond.image}`;
+    if (fond.type === "image" && fondImage.getAttribute("src") !== image) {
+      fondImage.src = image;
+    }
+    const url = window.bestOf.etat().video_url;
+    fondVideo.hidden = fond.type !== "vod";
+    fondVideo.muted = true;
+    if (fondVideo.getAttribute("src") !== url) {
+      fondVideo.src = url;
+    }
+    // Avant le chargement, le navigateur garde ce moment comme départ.
+    if (Math.abs(fondVideo.currentTime - fond.instant) > 0.001) {
+      fondVideo.currentTime = fond.instant;
+    }
+  }
+
+  const milieu = (passage) => arrondir((passage.debut + passage.fin) / 2, 0.01);
+
+  // Passage où se trouve l'image choisie, même s'il a été retiré depuis.
+  function passageImage() {
+    const { instant: choisie } = ecran.fond;
+    const etat = window.bestOf.etat();
+    return (
+      etat.passages.find(({ debut, fin }) => choisie >= debut && choisie <= fin) || {
+        debut: Math.max(0, choisie - 15),
+        fin: Math.min(etat.duree_vod, choisie + 15),
+      }
+    );
+  }
+
+  function afficherImagesPassages() {
+    const conteneur = element("images-passages");
+    const { passages } = window.bestOf.etat();
+    const cle = `${window.bestOf.url()} ${passages.map(milieu)}`;
+    if (conteneur.dataset.cle !== cle) {
+      conteneur.dataset.cle = cle;
+      conteneur.replaceChildren(
+        ...passages.map((passage, rang) => {
+          const bouton = document.createElement("button");
+          bouton.type = "button";
+          bouton.dataset.id = passage.id;
+          bouton.setAttribute("aria-label", `Image du passage ${rang + 1}`);
+          const image = document.createElement("img");
+          image.loading = "lazy";
+          image.alt = "";
+          image.src = `${window.bestOf.url()}/image?instant=${milieu(passage)}`;
+          bouton.append(image);
+          bouton.addEventListener("click", () => changer(() => {
+            Object.assign(ecran.fond, { type: "vod", instant: milieu(passage) });
+          }));
+          return bouton;
+        })
+      );
+    }
+    const actuel = ecran.fond.type === "vod" && passageImage().id;
+    [...conteneur.children].forEach((bouton) => {
+      bouton.setAttribute("aria-pressed", String(bouton.dataset.id === actuel));
+    });
+  }
+
   function afficherFond() {
     const { fond } = ecran;
     const echelle = scene.clientWidth / LARGEUR;
@@ -214,6 +283,11 @@
         : `${fond.flou ? `blur(${FLOU * echelle}px) ` : ""}brightness(${1 - fond.sombre})`;
     // Sans cela, le flou laisserait un bord noir.
     couche.style.transform = fond.type !== "couleur" && fond.flou ? "scale(1.06)" : "";
+    if (fixe()) {
+      afficherImageVod(fond);
+      return;
+    }
+    fondVideo.muted = false;
     const premier = etat.passages[0];
     const dernier = etat.passages[etat.passages.length - 1];
     const base = `${window.bestOf.url()}/ecran/${nom}`;
@@ -322,18 +396,43 @@
     element("ecran-volume-champ").hidden = !ecran.musique;
     remplir("ecran-volume", ecran.volume);
     element("btn-ecran-annuler").disabled = historiques[nom].length === 0;
-    element("btn-ecran-retirer").textContent = `Retirer l'${nom}`;
+    element("btn-ecran-retirer").textContent = `Retirer ${ARTICLES[nom]}`;
+    document.querySelectorAll("#editeur-ecran [data-anime]").forEach((bloc) => { bloc.hidden = fixe(); });
+    ["btn-ecran-lire", "ecran-temps", "pistes-elements"].forEach((id) => { element(id).hidden = fixe(); });
+    element("btn-miniature-telecharger").hidden = !fixe();
+    element("images-passages").hidden = !fixe();
+    element("ecran-position-nom").textContent = fixe() ? "Image" : "";
+    position.hidden = fixe() && fond.type !== "vod";
+    element("ecran-position-nom").hidden = position.hidden;
+    const choixModele = element("ecran-modele");
+    if (choixModele.dataset.fixe !== String(fixe())) {
+      choixModele.dataset.fixe = String(fixe());
+      const permis = Object.entries(MODELES).filter(([, modele]) => Boolean(modele.fixe) === fixe());
+      choixModele.replaceChildren(
+        new Option("Choisir…", ""),
+        ...permis.map(([cle, modele]) => new Option(modele.libelle, cle))
+      );
+    }
   }
 
   function afficher() {
     element("ecran-vide").hidden = ecran.actif;
     element("ecran-atelier").hidden = !ecran.actif;
     if (!ecran.actif) {
-      element("ecran-vide-titre").textContent = nom === "intro" ? "Pas encore d'intro" : "Pas encore d'outro";
-      element("btn-ecran-ajouter").textContent = nom === "intro" ? "Créer une intro" : "Créer une outro";
+      element("ecran-vide-titre").textContent = fixe() ? "Pas encore de miniature" : `Pas encore d'${nom}`;
+      element("ecran-vide-aide").textContent = fixe()
+        ? "L'image que les gens voient avant de cliquer : une image de ta VOD et un gros titre."
+        : "Un petit écran animé que tu composes toi-même : textes, logo, images, vidéo et musique.";
+      element("btn-ecran-ajouter").textContent = `Créer une ${nom}`;
       return;
     }
-    position.max = ecran.duree;
+    if (fixe()) {
+      const { debut, fin } = passageImage();
+      Object.assign(position, { min: debut, max: fin, step: 0.04, value: ecran.fond.instant });
+      afficherImagesPassages();
+    } else {
+      Object.assign(position, { min: 0, max: ecran.duree, step: 0.01 });
+    }
     instant = Math.min(instant, ecran.duree);
     afficherFond();
     afficherElements();
@@ -377,6 +476,9 @@
   }
 
   function lire() {
+    if (fixe()) {
+      return;
+    }
     if (lecture !== null) {
       arreter();
       return;
@@ -409,7 +511,14 @@
   }
 
   element("btn-ecran-lire").addEventListener("click", lire);
-  position.addEventListener("input", () => aller(Number(position.value)));
+  position.addEventListener("input", () => {
+    const valeur = Number(position.value);
+    if (fixe()) {
+      changer(() => { ecran.fond.instant = arrondir(valeur, 0.01); }, "instant");
+    } else {
+      aller(valeur);
+    }
+  });
 
   /* Souris et clavier */
 
@@ -550,7 +659,7 @@
     return {
       id: nouvelId(), type, texte: "", image: "", x: 0.5, y: 0.5, taille: type === "texte" ? 110 : 400,
       couleur: "#ffffff", couleur2: "#000000", style: "contour", debut: 0, fin: ecran.duree,
-      animation: "fondu", ...autres,
+      animation: fixe() ? "aucune" : "fondu", ...autres,
     };
   }
 
@@ -784,54 +893,131 @@
   /* Modèles */
 
   const MODELES = {
-    classique: (titre) => ({
-      fond: { type: "vod", flou: true, sombre: 0.4 },
-      elements: [neuf("logo", { y: 0.37, taille: 480 }), neuf("texte", { texte: titre, y: 0.7, taille: 96 })],
-    }),
-    titre: (titre, suite) => ({
-      fond: { type: "vod", flou: true, sombre: 0.5 },
-      elements: [
-        neuf("texte", { texte: titre, y: 0.45, taille: 190, animation: "monte" }),
-        neuf("texte", { texte: suite, y: 0.63, taille: 80, style: "simple", animation: "fondu", debut: 0.5 }),
-      ],
-    }),
-    bande: (titre, suite) => ({
-      fond: { type: "vod", flou: false, sombre: 0.25 },
-      elements: [
-        neuf("texte", {
-          texte: titre, y: 0.72, taille: 130, style: "bande", couleur: "#232424", couleur2: "#b0ec9c", animation: "glisse",
-        }),
-        neuf("texte", { texte: suite, y: 0.87, taille: 70, animation: "glisse", debut: 0.3 }),
-      ],
-    }),
-    couleur: (titre) => ({
-      fond: { type: "couleur", couleur: "#1b1f27" },
-      elements: [
-        neuf("logo", { y: 0.38, taille: 440, animation: "zoom" }),
-        neuf("texte", { texte: titre, y: 0.72, taille: 120, style: "simple", animation: "monte", debut: 0.3 }),
-      ],
-    }),
+    classique: {
+      libelle: "Logo et texte",
+      faire: (titre) => ({
+        fond: { type: "vod", flou: true, sombre: 0.4 },
+        elements: [neuf("logo", { y: 0.37, taille: 480 }), neuf("texte", { texte: titre, y: 0.7, taille: 96 })],
+      }),
+    },
+    titre: {
+      libelle: "Gros titre",
+      faire: (titre, suite) => ({
+        fond: { type: "vod", flou: true, sombre: 0.5 },
+        elements: [
+          neuf("texte", { texte: titre, y: 0.45, taille: 190, animation: "monte" }),
+          neuf("texte", { texte: suite, y: 0.63, taille: 80, style: "simple", animation: "fondu", debut: 0.5 }),
+        ],
+      }),
+    },
+    bande: {
+      libelle: "Bande de couleur",
+      faire: (titre, suite) => ({
+        fond: { type: "vod", flou: false, sombre: 0.25 },
+        elements: [
+          neuf("texte", {
+            texte: titre, y: 0.72, taille: 130, style: "bande", couleur: "#232424", couleur2: "#b0ec9c", animation: "glisse",
+          }),
+          neuf("texte", { texte: suite, y: 0.87, taille: 70, animation: "glisse", debut: 0.3 }),
+        ],
+      }),
+    },
+    couleur: {
+      libelle: "Fond de couleur",
+      faire: (titre) => ({
+        fond: { type: "couleur", couleur: "#1b1f27" },
+        elements: [
+          neuf("logo", { y: 0.38, taille: 440, animation: "zoom" }),
+          neuf("texte", { texte: titre, y: 0.72, taille: 120, style: "simple", animation: "monte", debut: 0.3 }),
+        ],
+      }),
+    },
+    miniatureBas: {
+      libelle: "Gros titre en bas",
+      fixe: true,
+      faire: () => ({ fond: {}, elements: [neuf("texte", { texte: "BEST OF", y: 0.82, taille: 240 })] }),
+    },
+    miniatureBande: {
+      libelle: "Titre sur une bande",
+      fixe: true,
+      faire: () => ({
+        fond: {},
+        elements: [
+          neuf("texte", { texte: "BEST OF", y: 0.8, taille: 210, style: "bande", couleur: "#232424", couleur2: "#b0ec9c" }),
+        ],
+      }),
+    },
+    miniatureCentre: {
+      libelle: "Titre au centre, image assombrie",
+      fixe: true,
+      faire: () => ({
+        fond: { sombre: 0.45 },
+        elements: [
+          neuf("texte", { texte: "BEST OF", y: 0.42, taille: 320 }),
+          neuf("texte", { texte: "DU LIVE", y: 0.7, taille: 170, couleur: "#b0ec9c" }),
+        ],
+      }),
+    },
+    miniatureLogo: {
+      libelle: "Titre et logo",
+      fixe: true,
+      faire: () => ({
+        fond: {},
+        elements: [
+          neuf("logo", { x: 0.86, y: 0.2, taille: 300 }),
+          neuf("texte", { texte: "BEST OF", x: 0.33, y: 0.82, taille: 240 }),
+        ],
+      }),
+    },
   };
 
   element("ecran-modele").addEventListener("change", (evenement) => {
-    const modele = MODELES[evenement.currentTarget.value];
+    const modele = MODELES[evenement.currentTarget.value]?.faire;
     evenement.currentTarget.value = "";
     if (!modele) {
       return;
     }
-    const textes = nom === "intro" ? ["Best of du live", "Les meilleurs moments"] : ["Merci d'avoir regardé", "Abonne-toi pour la suite"];
+    const textes = nom !== "outro" ? ["Best of du live", "Les meilleurs moments"] : ["Merci d'avoir regardé", "Abonne-toi pour la suite"];
     choisi = null;
     changer(() => {
       const { fond, elements } = modele(...textes);
-      Object.assign(ecran.fond, fond);
+      Object.assign(ecran.fond, { flou: false, sombre: 0 }, fond);
       ecran.elements = elements;
       borneDuree(ecran.duree);
     });
-    instant = 0;
-    if (lecture !== null) {
-      arreter();
+    if (!fixe()) {
+      instant = 0;
+      if (lecture !== null) {
+        arreter();
+      }
+      lire();
     }
-    lire();
+  });
+
+  // Le serveur dessine la miniature : une erreur s'affiche au lieu d'un fichier vide.
+  element("btn-miniature-telecharger").addEventListener("click", async (evenement) => {
+    const bouton = evenement.currentTarget;
+    const url = `${window.bestOf.url()}/miniature`;
+    bouton.disabled = true;
+    dire("Création de la miniature…");
+    try {
+      envoyer();
+      if (await window.bestOf.regler("miniature", copie(ecrans.miniature))) {
+        const reponse = await fetch(url);
+        if (!reponse.ok) {
+          const { erreur } = await reponse.json().catch(() => ({}));
+          throw new Error(erreur || `Erreur HTTP ${reponse.status}`);
+        }
+        const lien = document.createElement("a");
+        lien.href = `${url}?telecharger=1`;
+        lien.download = "";
+        lien.click();
+        dire("Miniature téléchargée.");
+      }
+    } catch (erreur) {
+      dire(erreur.message, true);
+    }
+    bouton.disabled = false;
   });
 
   element("btn-ecran-modele").addEventListener("click", async () => {
@@ -877,9 +1063,9 @@
     }
   });
   page.addEventListener("best-of:recu", () => {
-    const { intro, outro } = window.bestOf.etat().montage;
-    ecrans = { intro: copie(intro), outro: copie(outro) };
-    historiques = { intro: [], outro: [] };
+    const { intro, outro, miniature } = window.bestOf.etat().montage;
+    ecrans = copie({ intro, outro, miniature });
+    historiques = { intro: [], outro: [], miniature: [] };
     choisi = null;
     if (nom) {
       ecran = ecrans[nom];

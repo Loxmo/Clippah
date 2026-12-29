@@ -847,6 +847,9 @@ def create_app(
             abort(404)
         return connue
 
+    def nom_fichier(fiche: dict[str, Any]) -> str:
+        return re.sub(r"[^\w .-]", "_", fiche["nom"]).strip(" .")
+
     def reglages_best_of(fiche: dict[str, Any]) -> dict[str, Any]:
         return montage_best_of.lire_reglages(
             fiche, parametres.lire(), best_ofs.lire_modeles()
@@ -869,6 +872,9 @@ def create_app(
         version = fichier.stat().st_mtime_ns if fichier else None
         return {
             "montage": reglages,
+            "signature_miniature": montage_best_of.signature_miniature(
+                reglages, parametres.logo
+            ),
             "duree_intro": montage_best_of.duree_ecran(reglages["intro"]),
             "duree_outro": montage_best_of.duree_ecran(reglages["outro"]),
             "chapitres": montage_best_of.chapitres(fiche["passages"], reglages),
@@ -1058,14 +1064,75 @@ def create_app(
     @app.post("/api/best-of/<ident>/ecran/<nom>/modele")
     def api_best_of_modele(ident: str, nom: str):
         """Garde cet écran pour les prochains best of."""
-        if nom not in ecran_best_of.NOMS:
+        if nom not in (*ecran_best_of.NOMS, "miniature"):
             abort(404)
         ecran = reglages_best_of(fiche_best_of(ident))[nom]
+        if nom == "miniature":
+            # L'image choisie n'existe que dans cette VOD.
+            ecran["fond"]["instant"] = None
         try:
             best_ofs.garder_modele(nom, ecran)
         except OSError:
             return jsonify({"erreur": "Modèle non enregistré."}), 500
         return jsonify({"ok": True})
+
+    @app.get("/api/best-of/<ident>/image")
+    def api_best_of_image(ident: str):
+        """Image d'un passage, proposée pour la miniature."""
+        fiche = fiche_best_of(ident)
+        instant = _parse_nombre(request.args.get("instant"))
+        if instant is None or not 0 <= instant <= fiche["duree_vod"]:
+            abort(404)
+        try:
+            image = montage_best_of.image_passage(fiche, instant)
+        except (MediaError, OSError):
+            abort(404)
+        return send_file(io.BytesIO(image), mimetype="image/jpeg", max_age=3600)
+
+    def miniature_best_of(fiche: dict[str, Any]) -> envoi_youtube.Miniature | None:
+        reglages = reglages_best_of(fiche)
+        if not reglages["miniature"]["actif"]:
+            return None
+        return envoi_youtube.Miniature(
+            montage_best_of.creer_miniature(
+                fiche, reglages["miniature"], ressources_best_of
+            ),
+            montage_best_of.signature_miniature(reglages, parametres.logo),
+        )
+
+    @app.get("/api/best-of/<ident>/miniature")
+    def api_best_of_miniature(ident: str):
+        fiche = fiche_best_of(ident)
+        try:
+            miniature = miniature_best_of(fiche)
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": f"Miniature impossible : {exc}"}), 409
+        if miniature is None:
+            abort(404)
+        return send_file(
+            io.BytesIO(miniature.contenu),
+            mimetype="image/jpeg",
+            max_age=0,
+            as_attachment=request.args.get("telecharger") == "1",
+            download_name=f"Miniature {nom_fichier(fiche)}.jpg",
+        )
+
+    @app.post("/api/best-of/<ident>/youtube/miniature")
+    def api_best_of_youtube_miniature(ident: str):
+        """Change la miniature de la vidéo déjà envoyée."""
+        fiche = fiche_best_of(ident)
+        try:
+            miniature = miniature_best_of(fiche)
+            if miniature is None:
+                return jsonify({"erreur": "Crée d'abord une miniature."}), 409
+            envois.envoyer_miniature(
+                f"best-of:{ident}", creations.fiche_youtube(ident), miniature
+            )
+        except envoi_youtube.EnvoiRefuse as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": f"Miniature impossible : {exc}"}), 409
+        return jsonify(etat_best_of(ident))
 
     @app.post("/api/best-of-images")
     def api_best_of_images():
@@ -1117,13 +1184,12 @@ def create_app(
         fichier = video_best_of(fiche)
         if fichier is None:
             abort(404)
-        nom = re.sub(r"[^\w .-]", "_", fiche["nom"]).strip(" .")
         return send_file(
             fichier,
             mimetype="video/mp4",
             conditional=True,
             as_attachment=request.args.get("telecharger") == "1",
-            download_name=f"Best of {nom}.mp4",
+            download_name=f"Best of {nom_fichier(fiche)}.mp4",
         )
 
     @app.post("/api/best-of/<ident>/youtube")
@@ -1137,6 +1203,10 @@ def create_app(
         if fichier is None or not etat["video"]["actuelle"] or etat["creation"]["en_cours"]:
             return jsonify({"erreur": "Crée ou refais d'abord la vidéo."}), 409
         try:
+            miniature = miniature_best_of(fiche)
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": f"Miniature impossible : {exc}"}), 409
+        try:
             envois.envoyer(
                 f"best-of:{ident}",
                 creations.fiche_youtube(ident),
@@ -1144,6 +1214,7 @@ def create_app(
                 etat["montage"]["youtube"]["titre"],
                 montage_best_of.description_complete(fiche["passages"], etat["montage"]),
                 renvoyer=donnees.get("renvoyer") is True,
+                miniature=miniature,
             )
         except ValueError as exc:
             return jsonify({"erreur": str(exc)}), 400

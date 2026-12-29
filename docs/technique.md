@@ -19,7 +19,7 @@ clippah/            tout le code
   musique.py        alertes « musique possible » à côté des clips
   best_of.py        passages du best of de chaque VOD
   modeles/          modèle YAMNet, livré avec Clippah
-  ecran_best_of.py  réglages et rendu de l'intro et de l'outro du best of
+  ecran_best_of.py  intro, outro et miniature du best of
   montage_best_of.py  vidéo 16:9 du best of : intro, passages, outro
   static/ templates/
   outils/           construire_exe.py, diagnostic.py et notation.py
@@ -355,6 +355,10 @@ publication : le PC peut être éteint.
   doivent changer ensemble. L'outro reprend au départ l'écran de fin des clips, sauf si un
   modèle est gardé dans `parametres/best_of_modeles.json`. Les images ajoutées sont dans
   `parametres/best_of/images/`.
+- **Miniature** : même éditeur, sur une image nette de la VOD. C'est un JPEG de
+  1920 x 1080 et 2 Mo au plus, envoyé juste après la vidéo (`thumbnails.set`, déjà permis
+  par l'autorisation d'envoi). S'il est refusé, la vidéo reste notée comme envoyée et la
+  miniature peut repartir seule. YouTube demande une chaîne validée par téléphone.
 - **Nom du fichier** : chaque création a un nouveau nom, puis l'ancienne vidéo est
   effacée. Windows refuse de remplacer un fichier en cours de lecture ou d'envoi.
 - **Chapitres** : seulement si au moins 3 passages nommés font 10 secondes ou plus,

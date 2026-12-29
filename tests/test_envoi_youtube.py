@@ -29,6 +29,8 @@ class FauxYouTube:
         self.pannes: list[str] = []
         self.visibilite: str | None = None
         self.refus: tuple[int, bytes] | None = None
+        self.miniatures: list[tuple[str, bytes]] = []
+        self.refus_miniatures: list[int] = []
         self.pause = threading.Event()
         self.pause.set()
         faux = self
@@ -47,6 +49,13 @@ class FauxYouTube:
                 return self.rfile.read(int(self.headers["Content-Length"]))
 
             def do_POST(self) -> None:
+                if self.path.startswith("/miniature/"):
+                    assert self.headers["Content-Type"] == "image/jpeg"
+                    faux.miniatures.append((self.path.rsplit("/", 1)[1], self._corps()))
+                    self._repondre(
+                        faux.refus_miniatures.pop(0) if faux.refus_miniatures else 200, b"{}"
+                    )
+                    return
                 donnees = json.loads(self._corps())
                 if faux.refus:
                     self._repondre(*faux.refus)
@@ -93,6 +102,8 @@ class FauxYouTube:
 def faux(monkeypatch):
     serveur = FauxYouTube()
     monkeypatch.setattr(envoi_youtube, "URL_ENVOI", f"{serveur.adresse}/envoi")
+    monkeypatch.setattr(envoi_youtube, "URL_MINIATURE", serveur.adresse + "/miniature/{}")
+    monkeypatch.setattr(envoi_youtube, "ATTENTES_MINIATURE", (0.01,) * 2)
     monkeypatch.setattr(envoi_youtube, "MORCEAU", 300)
     monkeypatch.setattr(envoi_youtube, "ATTENTES", (0.01,) * 4)
     monkeypatch.setattr(
