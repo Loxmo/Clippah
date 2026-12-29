@@ -571,18 +571,13 @@ def test_echec_de_lancement_marque_le_dossier(
 
 def test_dossiers_uniques_sans_ecrasement(tmp_path: Path) -> None:
     racine = tmp_path / "clips"
+    vod = tmp_path / "vidéos" / "VOD.mp4"
     maintenant = datetime(2026, 12, 28, 12, 0, 0)
-    premier = creer_dossier_unique(
-        racine, r"C:\videos\VOD.mp4", maintenant=maintenant
-    )
+    premier = creer_dossier_unique(racine, vod, maintenant=maintenant)
     (premier / "TEMOIN.txt").write_text("ne pas ecraser", encoding="utf-8")
 
-    deuxieme = creer_dossier_unique(
-        racine, r"C:\videos\VOD.mp4", maintenant=maintenant
-    )
-    troisieme = creer_dossier_unique(
-        racine, r"C:\videos\VOD.mp4", maintenant=maintenant
-    )
+    deuxieme = creer_dossier_unique(racine, vod, maintenant=maintenant)
+    troisieme = creer_dossier_unique(racine, vod, maintenant=maintenant)
 
     assert premier.name == "VOD_20261228-120000"
     assert deuxieme.name == "VOD_20261228-120000-2"
