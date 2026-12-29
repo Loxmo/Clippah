@@ -97,6 +97,13 @@ contient une copie du code.
 L'exécutable contient Python, mais pas FFmpeg, whisper.cpp, les modèles de `models\`
 ni Ollama : il faut toujours les installer.
 
+La fenêtre utilise WebView2, un composant de Microsoft déjà présent sur Windows 11. S'il
+manque, Clippah te le dit : installe « Evergreen Bootstrapper » depuis
+https://developer.microsoft.com/microsoft-edge/webview2/.
+
+`Clippah.exe` n'a pas de console. Ses messages et ses erreurs vont dans
+`%LOCALAPPDATA%\Clippah\journal.txt`, qui repart de zéro quand il devient trop gros.
+
 Sans exécutable, Clippah se lance aussi avec `.\.venv\Scripts\python.exe interface.py`,
 puis http://127.0.0.1:5000 dans le navigateur.
 

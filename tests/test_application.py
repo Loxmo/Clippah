@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+from pathlib import Path
+import subprocess
+import sys
 import threading
+import time
 
 import pytest
 from werkzeug.serving import make_server
@@ -68,3 +73,101 @@ def test_port_pris_par_un_autre_programme() -> None:
     finally:
         serveur.shutdown()
         serveur.server_close()
+
+
+def test_journal_de_taille_limitee(tmp_path: Path) -> None:
+    chemin = tmp_path / "Clippah" / "journal.txt"
+    journal = application.Journal(chemin, taille_max=100)
+    journal.write("é" * 60 + "\n")
+    journal.write("suite\n")
+    journal.flush()
+    assert chemin.read_text(encoding="utf-8") == "suite\n"
+
+
+def test_journal_seulement_sans_console(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    sortie = sys.stdout
+    application._ouvrir_journal()
+    assert sys.stdout is sortie
+    assert not (tmp_path / "Clippah").exists()
+
+    # Script lancé par l'interface : sa sortie est lue, elle ne change pas.
+    monkeypatch.setattr(sys, "stderr", None)
+    application._ouvrir_journal()
+    assert sys.stdout is sortie
+    assert isinstance(sys.stderr, application.Journal)
+
+
+def test_erreur_d_un_script_sans_boite_de_message(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import clips
+
+    def casser(_arguments: list[str]) -> int:
+        raise RuntimeError("panne")
+
+    monkeypatch.setattr(clips, "main", casser)
+    assert application.main(["clips.py", "vod.mp4"]) == 1
+    assert "panne" in capsys.readouterr().err
+
+
+def test_travail_en_cours(tmp_path: Path) -> None:
+    app = interface.create_app(
+        tmp_path / "clips", tmp_path / "choix.csv", tmp_path / "youtube"
+    )
+    assert application._travail_en_cours(app) is None
+
+    app.extensions["envois"]._cle = ("vod", 0.0, 1.0)
+    assert "YouTube" in application._travail_en_cours(app)
+    app.extensions["file_export"]._en_cours = ("vod", 0.0, 1.0)
+    assert "verticales" in application._travail_en_cours(app)
+    app.extensions["generation_manager"]._etat["etat"] = "en_cours"
+    assert "analyse" in application._travail_en_cours(app)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="propre à Windows")
+def test_enfants_sans_console_et_arretes_avec_clippah(tmp_path: Path) -> None:
+    """L'enfant n'a pas de fenêtre de console et ne survit pas à son parent."""
+    temoin = tmp_path / "temoin.txt"
+    enfant = (
+        "import ctypes, sys, time\n"
+        "debut = time.time()\n"
+        "while time.time() - debut < 20:\n"
+        "    with open(sys.argv[1], 'w') as f:\n"
+        "        f.write(str(ctypes.windll.kernel32.GetConsoleWindow()))\n"
+        "    time.sleep(0.05)\n"
+    )
+    parent = (
+        "import os, subprocess, sys, time\n"
+        "import application\n"
+        "application.encadrer_processus()\n"
+        "subprocess.Popen([sys.executable, '-c', sys.argv[1], sys.argv[2]])\n"
+        "while not (os.path.exists(sys.argv[2]) and os.path.getsize(sys.argv[2])):\n"
+        "    time.sleep(0.05)\n"
+        "os._exit(0)\n"
+    )
+    subprocess.run(
+        [sys.executable, "-c", parent, enfant, str(temoin)],
+        cwd=Path(application.__file__).parent,
+        check=True,
+        timeout=15,
+    )
+    time.sleep(0.5)
+    assert temoin.read_text() in ("", "0")
+    date = temoin.stat().st_mtime_ns
+    time.sleep(0.5)
+    assert temoin.stat().st_mtime_ns == date
+
+
+@pytest.mark.skipif(os.name != "nt", reason="propre à Windows")
+def test_deuxieme_lancement_reveille_la_fenetre() -> None:
+    import fenetre
+
+    port = 59_999
+    assert fenetre.montrer_existante(port) is False
+    vue = fenetre.Fenetre("Clippah", port, lambda: None)
+    assert fenetre.montrer_existante(port) is True
+    assert fenetre._kernel32.WaitForSingleObject(vue._signal, 0) == 0
+    fenetre._kernel32.CloseHandle(vue._signal)

@@ -9,6 +9,7 @@ options des scripts, le fonctionnement interne, les mesures et les limites connu
 interface.py        lance Clippah
 clippah/            tout le code
   application.py    point d'entrée de Clippah.exe
+  fenetre.py        fenêtre de Clippah.exe (pywebview et WebView2)
   interface.py      pages et adresses de l'interface
   generation.py     analyse d'une nouvelle VOD
   bibliotheque.py   liste des clips et choix garder / jeter
@@ -514,13 +515,27 @@ Testée avec le modèle
 choix manuels de l'utilisateur, qui dépendent d'actions visibles à l'écran et
 pas seulement du texte transcrit.
 
+## Clippah.exe
+
+- L'interface Flask tourne dans un fil, la fenêtre WebView2 dans le fil principal.
+  `python interface.py` marche toujours sans pywebview.
+- L'exécutable joue aussi le rôle de Python pour `clips.py`, `sous_titres.py` et le
+  choix d'une VOD.
+- Les programmes lancés (FFmpeg, whisper-cli) n'ouvrent pas de fenêtre noire et
+  s'arrêtent avec Clippah, même s'il plante.
+- Un deuxième double-clic ramène la fenêtre déjà ouverte. Si un Clippah lancé par
+  PowerShell occupe le port 5000, une fenêtre s'ouvre dessus ; la fermer ne l'arrête pas.
+- Le mode sombre et les autres choix d'affichage sont dans
+  `%LOCALAPPDATA%\Clippah\fenetre`. Ils sont séparés de ceux du navigateur.
+- Pour les essais : `Clippah.exe --dossier <dossier> --port 5055 --sans-fenetre`.
+
 ## Tests
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `382 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : `388 passed, 2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.

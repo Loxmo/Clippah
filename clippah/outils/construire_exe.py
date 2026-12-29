@@ -29,7 +29,7 @@ def main() -> int:
         str(CODE / "application.py"),
         "--name", NOM,
         "--onedir",
-        "--console",
+        "--windowed",
         "--noconfirm",
         "--clean",
         "--contents-directory", FICHIERS,
@@ -40,6 +40,8 @@ def main() -> int:
         "--specpath", str(travail),
         "--python-option", "X utf8",
         "--hidden-import", "tkinter.filedialog",
+        "--hidden-import", "webview.platforms.edgechromium",
+        "--hidden-import", "webview.platforms.winforms",
         "--exclude-module", "pytest",
     ]
     for source, cible in (

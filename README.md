@@ -6,9 +6,9 @@ sont jamais modifiées.
 
 ## Lancer Clippah
 
-Double-clique sur `Clippah.exe`, dans le dossier du projet. Une fenêtre noire s'ouvre,
-puis Clippah s'affiche dans ton navigateur. Garde la fenêtre noire ouverte pendant que
-tu t'en sers, et ferme-la pour arrêter.
+Double-clique sur `Clippah.exe`, dans le dossier du projet. Clippah s'ouvre dans sa
+propre fenêtre. Ferme-la pour l'arrêter : si un travail est en cours, Clippah te
+demande d'abord confirmation.
 
 Tu peux créer un raccourci vers `Clippah.exe`, mais laisse le fichier à sa place : il a
 besoin du dossier `Clippah-fichiers\` et retrouve tes clips à côté de lui.
@@ -100,12 +100,16 @@ trompe parfois : relis toujours avant d'envoyer.
 | `choix.csv` | Tes choix garder ou jeter |
 | `parametres\` | Tes réglages, ton logo et tes musiques |
 | `%LOCALAPPDATA%\Clippah\youtube` | Ta connexion YouTube : ne partage pas ce dossier |
+| `%LOCALAPPDATA%\Clippah\journal.txt` | Les messages d'erreur de `Clippah.exe` |
 
 Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pas
 `clips\` ni les dossiers qu'il contient : Clippah s'en sert pour retrouver tes choix.
 
 ## En cas de problème
 
+- **Clippah ne s'ouvre pas** : lis le message affiché, puis
+  `%LOCALAPPDATA%\Clippah\journal.txt`. S'il parle de WebView2, suis
+  [l'installation](docs/installation.md#créer-clippahexe).
 - **FFmpeg est introuvable** : installe-le avec `winget install Gyan.FFmpeg`, puis
   relance Clippah.
 - **« Aucun encodeur H.264 utilisable »** : mets à jour les pilotes de ta carte
