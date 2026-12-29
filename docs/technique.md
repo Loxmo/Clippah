@@ -25,7 +25,9 @@ clippah/            tout le code
   ecran_best_of.py  intro, outro et miniature du best of
   montage_best_of.py  vidéo 16:9 du best of : intro, passages, outro
   static/ templates/
-  outils/           construire_exe.py, preparer_polices.py, diagnostic.py et notation.py
+  outils/           construire_exe.py, construire_whisper.py, construire_zip.py,
+                    preparer_polices.py, diagnostic.py et notation.py
+installation/       Installer.bat et le LISEZMOI du zip
 tests/              tests automatiques
 docs/               installation et détails techniques
 models/             modèles Whisper et Silero
@@ -502,11 +504,22 @@ nouvelle VOD :
 - Après un succès, les `clip_XX.mp4` sont rangés dans `clip_XX/clip_XX.mp4`
   dans ce nouveau dossier pour être visibles dans le tri. Chaque clip est
   ensuite transcrit automatiquement avec `whisper-cli` (Vulkan,
-  `large-v3-turbo`, `-l fr`, `-ojf`, `-otxt`) puis `sous_titres.py` produit
+  modèle choisi à l'installation, `-l fr`, `-ojf`, `-otxt`) puis `sous_titres.py` produit
   `clip_XX.srt` (mêmes réglages que le parcours manuel, WAV mono 16 kHz
   temporaire). Les clips sont donnés cinq par cinq à `whisper-cli`, qui ne charge
   alors le modèle qu'une fois ; un groupe en échec est refait clip par clip. Si la
-  transcription échoue, les vidéos sont conservées et l'erreur s'affiche dans l'état.
+  transcription échoue, les vidéos verticales sont créées sans les sous-titres manquants
+  et l'erreur s'affiche dans l'état.
+- `whisper-cli` : `WHISPER_CLI`, puis `whisper\` à côté de Clippah, le `PATH` et
+  `tools\whisper.cpp`. Modèle : `WHISPER_MODEL`, celui de `models\modele-choisi.txt`, puis
+  le meilleur présent. FFmpeg : `ffmpeg\` à côté de `Clippah.exe`, puis le `PATH`.
+- Modèle par défaut, mesuré sur 20 clips (832 mots) avec une RX 9070 XT : Équilibré donne
+  26 % de mots différents de Qualité, avec des mots inventés et des phrases perdues, sans
+  aller plus vite. Qualité reste donc le choix dès 4 Go de mémoire vidéo. Il n'y a pas de
+  texte de référence : c'est un écart entre modèles, pas un taux d'erreur.
+- L'Explorateur marque les fichiers d'un zip téléchargé (`Zone.Identifier`), et .NET refuse
+  alors les DLL de la fenêtre. `application.py` retire cette marque de `pythonnet\` et
+  `webview\` au démarrage ; `Installer.bat` aussi.
 
 Sécurité : l'interface reste sur `127.0.0.1` uniquement (`debug=False`, pas
 d'option `--host`). Toute requête dont l'en-tête `Host` n'est pas

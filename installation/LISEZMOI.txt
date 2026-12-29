@@ -1,0 +1,52 @@
+CLIPPAH (Windows 10/11, 64 bits)
+
+Clippah trouve les moments forts d'une VOD et en fait des vidéos verticales
+sous-titrées. Tout se passe sur ton PC et tes VOD ne sont jamais modifiées.
+
+
+INSTALLER
+
+1. Extrais TOUT le zip (clic droit, « Extraire tout ») dans un dossier où tu peux
+   écrire, par exemple Documents. Évite « Program Files ».
+2. Double-clique sur Installer.bat. Il ne pose pas de question : il télécharge ce
+   qui manque, met un raccourci sur le bureau et ouvre Clippah.
+
+Il faut Internet et de la place : environ 3 Go avec une carte graphique de 4 Go ou
+plus, 2 Go sinon. Le modèle de sous-titres est choisi selon ton PC :
+    Qualité    1,6 Go   carte graphique de 4 Go ou plus
+    Équilibré  574 Mo   petite carte graphique
+    Léger      488 Mo   pas de vraie carte graphique
+
+Si ça s'arrête en route, relance Installer.bat : il reprend où il en était. Relance-le
+aussi pour mettre Clippah à jour. Tes clips et tes réglages ne sont jamais touchés.
+
+Windows peut afficher un avertissement, pour Installer.bat comme pour Clippah.exe,
+car ils ne sont pas signés. Si tu as bien téléchargé le zip depuis la page
+officielle du projet, clique sur « Informations complémentaires », puis « Exécuter
+quand même ».
+
+
+CHANGER QUELQUE CHOSE (facultatif)
+
+Dans PowerShell, depuis ce dossier :
+    .\Installer.bat -Choisir       choisir le modèle de sous-titres
+    .\Installer.bat -AvecOllama    ajouter Ollama, qui propose des titres (3 à 4 Go)
+
+
+EN CAS DE PROBLÈME
+
+- Pas de sous-titres sur les vidéos : relance Installer.bat, puis génère à nouveau
+  la VOD.
+- Les messages d'erreur de Clippah sont dans %LOCALAPPDATA%\Clippah\journal.txt
+
+Guide complet :
+https://github.com/Loxmo/Clippah/blob/main/docs/installation.md
+
+
+LICENCES
+
+- whisper.cpp (sous-titres) : MIT, whisper\LICENCE-whisper.cpp.txt
+- Silero VAD (détection de la voix) : MIT, models\LICENSE.silero-vad.txt
+- FFmpeg n'est pas dans ce zip : Installer.bat le prend sur le miroir officiel de
+  gyan.dev (GPL v3, ffmpeg\LICENSE).
+- Le son d'essai est un discours de John F. Kennedy, dans le domaine public.

@@ -1,5 +1,43 @@
 # Installer Clippah
 
+## Automatique (à partir de la version 4)
+
+Double-clique sur `Installer.bat`. Il ne pose aucune question et ne demande pas de droits
+administrateur. Il :
+
+1. prend FFmpeg (37 Mo) et un modèle de sous-titres en même temps, vérifie leur SHA-256,
+   puis range FFmpeg dans `ffmpeg\`, à côté de `Clippah.exe`. Un FFmpeg déjà installé et
+   suffisant est gardé ;
+2. installe WebView2 s'il manque ;
+3. essaie les sous-titres sur un petit son ;
+4. met un raccourci sur le bureau et ouvre Clippah.
+
+| Modèle | Taille | Pris pour |
+|---|---|---|
+| Qualité (`ggml-large-v3-turbo.bin`) | 1,6 Go | une carte graphique de 4 Go ou plus |
+| Équilibré (`ggml-large-v3-turbo-q5_0.bin`) | 574 Mo | une carte plus petite, ou un disque presque plein |
+| Léger (`ggml-small.bin`) | 488 Mo | un PC sans vraie carte graphique |
+
+Il se lance depuis le dossier extrait du zip. Seul, sans `Clippah.exe` à côté, il
+télécharge la dernière version de Clippah et l'installe dans `%USERPROFILE%\Clippah`.
+
+Relance-le quand tu veux : il ne refait que ce qui manque, reprend un téléchargement coupé
+et installe la dernière version de Clippah. Il ne touche jamais à tes clips, à tes choix,
+à tes réglages ni aux modèles déjà là.
+
+Options, dans PowerShell :
+
+| Commande | Effet |
+|---|---|
+| `.\Installer.bat -Choisir` | demande quel modèle prendre |
+| `.\Installer.bat -Modele Equilibre` | impose un modèle |
+| `.\Installer.bat -AvecOllama` | ajoute Ollama (3 à 4 Go) |
+| `.\Installer.bat -Simuler` | montre ce qui serait fait, sans rien changer |
+
+Les autres (`-Dossier`, `-SansRaccourci`, `-SansLancer`) sont décrites en haut du fichier.
+
+## À la main, ou depuis le code
+
 Tout se tape dans PowerShell, depuis le dossier du projet.
 
 ## Prérequis (Windows)
@@ -79,8 +117,8 @@ Invoke-WebRequest `
 
 Taille observée : `1 624 555 275` octets, SHA-256
 `1FC70F774D38EB169993AC391EEA357EF47C88757EF72EE5943879B7E8E2BC69`. Le modèle
-n'est pas versionné (ignoré par `.gitignore` via `models/ggml-*.bin`). Le petit
-modèle `small` a été abandonné au profit de `large-v3-turbo`.
+n'est pas versionné (ignoré par `.gitignore`). Clippah accepte aussi les deux autres
+modèles du tableau ci-dessus.
 
 ## Créer Clippah.exe
 
@@ -95,6 +133,21 @@ contient une copie du code.
 
 L'exécutable contient Python, mais pas FFmpeg, whisper.cpp, les modèles de `models\`
 ni Ollama : il faut toujours les installer.
+
+### Créer le zip complet
+
+```powershell
+.\.venv\Scripts\python.exe clippah\outils\construire_whisper.py
+.\.venv\Scripts\python.exe clippah\outils\construire_zip.py 4
+```
+
+La première commande compile un `whisper-cli` qui marche sur les autres PC ; elle n'est à
+refaire que si whisper.cpp change. La deuxième crée `archives\release-v4\`, après avoir
+vérifié que le zip ne contient ni donnée personnelle ni chemin de ce PC. Le `Clippah.exe`
+du projet n'est pas remplacé.
+
+Publie **les deux fichiers** dans la release, avec l'étiquette `v4` : le zip et
+`Installer.bat`. Sans `Installer.bat`, l'installation automatique refuse la release.
 
 La fenêtre utilise WebView2, un composant de Microsoft déjà présent sur Windows 11. S'il
 manque, Clippah te le dit : installe « Evergreen Bootstrapper » depuis

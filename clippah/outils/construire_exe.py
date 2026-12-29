@@ -22,9 +22,12 @@ NOM = "Clippah"
 FICHIERS = "Clippah-fichiers"
 
 
-def main() -> int:
+EXE = NOM + (".exe" if os.name == "nt" else "")
+
+
+def construire() -> Path:
+    """Crée l'exécutable dans ``build`` et renvoie son dossier."""
     travail = PROJET / "build"
-    exe = NOM + (".exe" if os.name == "nt" else "")
     options = [
         str(CODE / "application.py"),
         "--name", NOM,
@@ -54,19 +57,22 @@ def main() -> int:
     ):
         options += ["--add-data", f"{CODE / source}{os.pathsep}{cible}"]
     PyInstaller.__main__.run(options)
+    return travail / "sortie" / NOM
 
-    sortie = travail / "sortie" / NOM
+
+def main() -> int:
+    sortie = construire()
     # L'exécutable d'abord : s'il est ouvert, on s'arrête sans rien casser.
     try:
-        (PROJET / exe).unlink(missing_ok=True)
+        (PROJET / EXE).unlink(missing_ok=True)
         if (PROJET / FICHIERS).exists():
             shutil.rmtree(PROJET / FICHIERS)
     except OSError as exc:
         print(f"Ferme Clippah, puis recommence ({exc}).", file=sys.stderr)
         return 1
     shutil.move(sortie / FICHIERS, PROJET / FICHIERS)
-    shutil.move(sortie / exe, PROJET / exe)
-    print(f"Prêt : {PROJET / exe}")
+    shutil.move(sortie / EXE, PROJET / EXE)
+    print(f"Prêt : {PROJET / EXE}")
     return 0
 
 

@@ -4,7 +4,23 @@ Clippah trouve les moments forts d'une VOD et en fait des vidéos verticales
 sous-titrées pour YouTube Shorts ou TikTok. Tout tourne sur ton PC, et tes VOD ne
 sont jamais modifiées.
 
-## Télécharger
+## Installer
+
+**À partir de la version 4**, tout est automatique :
+
+1. Extrais tout le zip de Clippah.
+2. Double-clique sur `Installer.bat`, dans le dossier extrait.
+
+Il ne pose aucune question. Il télécharge ce qui manque (FFmpeg et un modèle de
+sous-titres adapté à ton PC), met un raccourci sur le bureau et ouvre Clippah. Garde
+environ 3 Go de libre. S'il est coupé, relance-le : il reprend où il en était.
+
+Relance-le aussi pour **mettre à jour** Clippah : tes clips, tes choix et tes réglages
+restent là. Les options sont dans [l'installation](docs/installation.md).
+
+Windows peut afficher un avertissement, car Clippah n'est pas signé.
+
+### Jusqu'à la version 3
 
 Télécharge le zip de Clippah pour Windows depuis [la page Releases](../../releases),
 puis extrais tout le zip avant de lancer `Clippah.exe`. Garde toujours `Clippah.exe` à
@@ -13,7 +29,7 @@ côté du dossier `Clippah-fichiers\` : il ne marche pas sans lui.
 FFmpeg et les outils de sous-titres ne sont pas dans le zip. Ils s'installent à part :
 suis [l'installation](docs/installation.md).
 
-### Mettre à jour
+Pour mettre à jour à la main :
 
 1. Ferme Clippah.
 2. Dans ton dossier Clippah, supprime `Clippah.exe` et le dossier `Clippah-fichiers\`,
@@ -216,12 +232,16 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
 - **Clippah ne s'ouvre pas** : lis le message affiché, puis
   `%LOCALAPPDATA%\Clippah\journal.txt`. S'il parle de WebView2, suis
   [l'installation](docs/installation.md#créer-clippahexe).
-- **FFmpeg est introuvable** : installe-le avec `winget install Gyan.FFmpeg`, puis
-  relance Clippah.
+- **« Failed to resolve Python.Runtime.Loader »** (version 3 et avant) : Windows bloque
+  les fichiers venus d'Internet. Ouvre PowerShell dans le dossier de Clippah, lance
+  `Get-ChildItem -Recurse | Unblock-File`, puis rouvre Clippah.
+- **FFmpeg est introuvable** : relance `Installer.bat`. Sans lui, installe FFmpeg avec
+  `winget install Gyan.FFmpeg`, puis relance Clippah.
 - **« Aucun encodeur H.264 utilisable »** : mets à jour les pilotes de ta carte
   graphique et vérifie l'installation de FFmpeg.
-- **Les sous-titres ne se font pas** : vérifie whisper.cpp et son modèle dans
-  [l'installation](docs/installation.md). Les clips déjà découpés sont conservés.
+- **Les sous-titres ne se font pas** : les vidéos sont quand même créées, sans texte.
+  Relance `Installer.bat`, ou vérifie whisper.cpp et son modèle dans
+  [l'installation](docs/installation.md), puis génère à nouveau la VOD.
 - **L'IA ne propose pas de titres** : ouvre Ollama, puis réessaie.
 - **YouTube refuse la connexion** : refais les étapes de
   [la partie YouTube](docs/installation.md#youtube-facultatif).
