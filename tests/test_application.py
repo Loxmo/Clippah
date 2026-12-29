@@ -5,6 +5,7 @@ from __future__ import annotations
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import threading
@@ -203,3 +204,45 @@ def test_deuxieme_lancement_reveille_la_fenetre() -> None:
     assert fenetre.montrer_existante(port) is True
     assert fenetre._kernel32.WaitForSingleObject(vue._signal, 0) == 0
     fenetre._kernel32.CloseHandle(vue._signal)
+
+
+def test_le_ffmpeg_pose_a_cote_de_clippah_passe_devant(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("PATH", "ailleurs")
+    dossier = tmp_path / "ffmpeg"
+    dossier.mkdir()
+    suffixe = ".exe" if os.name == "nt" else ""
+    (dossier / f"ffmpeg{suffixe}").write_bytes(b"")
+    (dossier / f"ffmpeg{suffixe}").chmod(0o755)
+    application.ajouter_ffmpeg_local(tmp_path)
+    assert os.environ["PATH"] == "ailleurs"  # il manque ffprobe : dossier incomplet
+
+    (dossier / f"ffprobe{suffixe}").write_bytes(b"")
+    (dossier / f"ffprobe{suffixe}").chmod(0o755)
+    application.ajouter_ffmpeg_local(tmp_path)
+    assert os.environ["PATH"].split(os.pathsep) == [str(dossier), "ailleurs"]
+    assert Path(shutil.which("ffmpeg")).parent == dossier
+
+
+@pytest.mark.skipif(os.name != "nt", reason="marque propre à Windows")
+def test_les_dll_de_la_fenetre_sont_debloquees(tmp_path, monkeypatch) -> None:
+    dll = tmp_path / "pythonnet" / "runtime" / "Python.Runtime.dll"
+    autre = tmp_path / "numpy" / "autre.dll"
+    for fichier in (dll, autre):
+        fichier.parent.mkdir(parents=True)
+        fichier.write_bytes(b"MZ")
+        Path(f"{fichier}:Zone.Identifier").write_text("[ZoneTransfer]\nZoneId=3\n")
+
+    # Dossier en lecture seule : un message clair plutôt qu'une erreur de .NET.
+    def refuser(chemin):
+        raise PermissionError(chemin)
+
+    with monkeypatch.context() as m:
+        m.setattr(application.os, "remove", refuser)
+        with pytest.raises(RuntimeError, match="Python.Runtime.dll"):
+            application.debloquer_fenetre(tmp_path)
+
+    application.debloquer_fenetre(tmp_path)
+    application.debloquer_fenetre(tmp_path)  # sans marque : rien à faire
+    assert not os.path.exists(f"{dll}:Zone.Identifier")
+    assert dll.read_bytes() == b"MZ"
+    assert os.path.exists(f"{autre}:Zone.Identifier")  # inutile à la fenêtre : pas touché

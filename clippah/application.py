@@ -175,6 +175,31 @@ def _liberer_dll() -> None:
     ctypes.windll.kernel32.SetDllDirectoryW(None)
 
 
+def debloquer_fenetre(fichiers: Path) -> None:
+    """Retire la marque « venu d'Internet » des DLL de la fenêtre.
+
+    L'Explorateur la pose sur tout ce qu'il extrait d'un zip téléchargé, et .NET refuse
+    alors ces DLL : Clippah ne démarrerait pas.
+    """
+    bloquees = []
+    for nom in ("pythonnet", "webview"):
+        for dll in (fichiers / nom).rglob("*.dll"):
+            marque = f"{dll}:Zone.Identifier"
+            try:
+                os.remove(marque)
+            except FileNotFoundError:
+                continue
+            except OSError:
+                # Dossier en lecture seule : seule une marque bien présente gêne.
+                if os.path.exists(marque):
+                    bloquees.append(dll.name)
+    if bloquees:
+        raise RuntimeError(
+            f"Windows bloque des fichiers venus d'Internet ({', '.join(bloquees)}). "
+            "Déplace le dossier Clippah dans Documents, par exemple, puis rouvre Clippah."
+        )
+
+
 def _port_occupe(port: int) -> bool:
     try:
         with socket.create_connection((HOTE, port), timeout=1):
@@ -228,13 +253,20 @@ def _travail_en_cours(app: Any) -> str | None:
     return None
 
 
+def ajouter_ffmpeg_local(racine: Path) -> None:
+    """Préfère le FFmpeg posé par Installer.bat à côté de Clippah à celui du PATH."""
+    dossier = racine / "ffmpeg"
+    if all(shutil.which(nom, path=str(dossier)) for nom in ("ffmpeg", "ffprobe")):
+        os.environ["PATH"] = f"{dossier}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
 def _verifier_ffmpeg() -> None:
     absents = [nom for nom in ("ffmpeg", "ffprobe") if shutil.which(nom) is None]
     if absents:
         _prevenir(
             f"Introuvable : {' et '.join(absents)}. Clippah en a besoin pour les "
-            "vidéos. Dans PowerShell, tape « winget install Gyan.FFmpeg », puis "
-            "relance Clippah."
+            "vidéos. Lance Installer.bat, dans le dossier de Clippah, puis rouvre "
+            "Clippah."
         )
 
 
@@ -252,6 +284,8 @@ def ouvrir(dossier: Path, port: int, avec_fenetre: bool = True) -> int:
     if avec_fenetre:
         import fenetre
 
+        if getattr(sys, "frozen", False):
+            debloquer_fenetre(Path(sys._MEIPASS))
         if not fenetre.webview2_present():
             raise RuntimeError(fenetre.WEBVIEW2)
     serveur = app = None
@@ -294,6 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     if os.name == "nt" and getattr(sys, "frozen", False):
         _liberer_dll()
         encadrer_processus()
+    ajouter_ffmpeg_local(_dossier_donnees())
     try:
         code = _lancer_script(arguments)
     except Exception:
