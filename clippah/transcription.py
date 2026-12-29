@@ -2,8 +2,8 @@
 
 Mêmes réglages que le parcours manuel documenté dans docs/technique.md :
 - extraction audio WAV mono 16 kHz par FFmpeg ;
-- whisper-cli Vulkan avec le modèle large-v3-turbo, en français, sorties JSON
-  complète (``-ojf``) et texte (``-otxt``), par lots de clips ;
+- whisper-cli Vulkan avec le modèle choisi à l'installation (``MODELES``), en
+  français, sorties JSON complète (``-ojf``) et texte (``-otxt``), par lots de clips ;
 - ajustement du JSON en SRT par ``sous_titres.py`` (2 lignes de 42 caractères
   maximum, durée de 0,8 à 6 s) ;
 - calage des horaires sur la voix par ``calage.py``.
@@ -23,7 +23,17 @@ import tempfile
 from calage import CalageError, caler_fichiers
 from commun import noms_des_clips
 
-MODELE_FILENAME = "ggml-large-v3-turbo.bin"
+# Dossier de Clippah.exe, ou du projet quand Clippah tourne depuis le code.
+RACINE = Path(__file__).resolve().parent.parent
+
+# Du meilleur au plus léger. installation/Installer.bat propose les mêmes.
+MODELES = {
+    "ggml-large-v3-turbo.bin": "Qualité",
+    "ggml-large-v3-turbo-q5_0.bin": "Équilibré",
+    "ggml-small.bin": "Léger",
+}
+# Écrit par le script d'installation : le nom d'un des fichiers ci-dessus.
+CHOIX_FILENAME = "modele-choisi.txt"
 # Clips transcrits par un même whisper-cli : charger le modèle prend plus de temps
 # qu'écouter un clip. Un petit lot laisse l'avancement bouger.
 LOT = 5
@@ -37,6 +47,7 @@ def _chemin_whisper_cli() -> Path:
     candidats: list[Path] = []
     if os.environ.get("WHISPER_CLI"):
         candidats.append(Path(os.environ["WHISPER_CLI"]))
+    candidats.append(RACINE / "whisper" / "whisper-cli.exe")
     which = shutil.which("whisper-cli") or shutil.which("whisper-cli.exe")
     if which:
         candidats.append(Path(which))
@@ -52,23 +63,36 @@ def _chemin_whisper_cli() -> Path:
         if candidat.is_file():
             return candidat
     raise TranscriptionError(
-        "whisper-cli introuvable (attendu : "
-        "tools/whisper.cpp/build-vulkan/bin/whisper-cli.exe sous le dossier "
-        "utilisateur, ou variable WHISPER_CLI)"
+        "whisper-cli introuvable (attendu : whisper/whisper-cli.exe à côté de "
+        "Clippah, tools/whisper.cpp/build-vulkan/bin/whisper-cli.exe sous le "
+        "dossier utilisateur, ou variable WHISPER_CLI)"
     )
 
 
+def _modele_choisi() -> str | None:
+    """Modèle retenu à l'installation, ou ``None`` s'il est absent ou inconnu."""
+    try:
+        # PowerShell peut placer une marque d'encodage au début du fichier.
+        nom = (RACINE / "models" / CHOIX_FILENAME).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        return None
+    return nom.strip() if nom.strip() in MODELES else None
+
+
 def _chemin_modele() -> Path:
+    """``WHISPER_MODEL``, puis le modèle choisi, puis le meilleur présent."""
     candidats: list[Path] = []
     if os.environ.get("WHISPER_MODEL"):
         candidats.append(Path(os.environ["WHISPER_MODEL"]))
-    candidats.append(Path(__file__).resolve().parent.parent / "models" / MODELE_FILENAME)
+    choisi = _modele_choisi()
+    noms = [choisi] if choisi else []
+    candidats += [RACINE / "models" / nom for nom in [*noms, *MODELES]]
     for candidat in candidats:
         if candidat.is_file():
             return candidat
     raise TranscriptionError(
-        f"modèle whisper introuvable : models/{MODELE_FILENAME} "
-        "(ou variable WHISPER_MODEL)"
+        "modèle whisper introuvable dans models/ "
+        f"(attendu : {', '.join(MODELES)}, ou variable WHISPER_MODEL)"
     )
 
 

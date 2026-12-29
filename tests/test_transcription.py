@@ -332,3 +332,92 @@ def test_un_ancien_texte_n_est_pas_pris_pour_un_nouveau(
     transcrire_clips(dossier, **_outils(tmp_path))
 
     assert (dossier / "clip_01" / "clip_01.txt").read_text(encoding="utf-8") == "clip_01"
+
+
+@pytest.fixture
+def racine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Dossier de Clippah vide, sans rien de ce PC : ni variable, ni PATH, ni modèle."""
+    monkeypatch.setattr(transcription, "RACINE", tmp_path)
+    monkeypatch.delenv("WHISPER_MODEL", raising=False)
+    monkeypatch.delenv("WHISPER_CLI", raising=False)
+    monkeypatch.setattr(transcription.shutil, "which", lambda nom: None)
+    monkeypatch.setattr(transcription.Path, "home", lambda: tmp_path / "utilisateur")
+    (tmp_path / "models").mkdir()
+    return tmp_path
+
+
+QUALITE, EQUILIBRE, LEGER = transcription.MODELES
+
+
+def _poser(racine: Path, *noms: str) -> None:
+    for nom in noms:
+        (racine / "models" / nom).write_bytes(b"")
+
+
+def test_le_meilleur_modele_present_est_pris(racine: Path) -> None:
+    assert (QUALITE, EQUILIBRE, LEGER) == (
+        "ggml-large-v3-turbo.bin",
+        "ggml-large-v3-turbo-q5_0.bin",
+        "ggml-small.bin",
+    )
+    with pytest.raises(TranscriptionError, match="modèle whisper introuvable"):
+        transcription._chemin_modele()
+    for nom in (LEGER, EQUILIBRE, QUALITE):
+        _poser(racine, nom)
+        assert transcription._chemin_modele() == racine / "models" / nom
+
+
+@pytest.mark.parametrize("encodage", ["utf-8", "utf-8-sig"])
+def test_le_modele_choisi_a_l_installation_passe_devant(
+    racine: Path, encodage: str
+) -> None:
+    _poser(racine, QUALITE, EQUILIBRE, LEGER)
+    choix = racine / "models" / transcription.CHOIX_FILENAME
+    choix.write_text(f"{LEGER}\r\n", encoding=encodage)
+    assert transcription._chemin_modele().name == LEGER
+
+
+@pytest.mark.parametrize("contenu", ["", "inconnu.bin", "..\\ailleurs.bin", LEGER])
+def test_choix_inutilisable_revient_au_meilleur_present(
+    racine: Path, contenu: str
+) -> None:
+    # Le dernier cas est un modèle connu, mais supprimé depuis.
+    _poser(racine, EQUILIBRE)
+    (racine / "models" / transcription.CHOIX_FILENAME).write_text(
+        contenu, encoding="utf-8"
+    )
+    assert transcription._chemin_modele().name == EQUILIBRE
+
+
+def test_whisper_model_passe_avant_tout(
+    racine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _poser(racine, QUALITE)
+    perso = racine / "perso.bin"
+    perso.write_bytes(b"")
+    monkeypatch.setenv("WHISPER_MODEL", str(perso))
+    assert transcription._chemin_modele() == perso
+
+
+def test_ordre_de_recherche_de_whisper_cli(
+    racine: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def creer(chemin: Path) -> Path:
+        chemin.parent.mkdir(parents=True, exist_ok=True)
+        chemin.write_bytes(b"")
+        return chemin
+
+    with pytest.raises(TranscriptionError, match="whisper-cli introuvable"):
+        transcription._chemin_whisper_cli()
+    compile_ici = creer(
+        racine / "utilisateur/tools/whisper.cpp/build-vulkan/bin/whisper-cli.exe"
+    )
+    assert transcription._chemin_whisper_cli() == compile_ici
+    dans_le_path = creer(racine / "path" / "whisper-cli.exe")
+    monkeypatch.setattr(transcription.shutil, "which", lambda nom: str(dans_le_path))
+    assert transcription._chemin_whisper_cli() == dans_le_path
+    a_cote = creer(racine / "whisper" / "whisper-cli.exe")
+    assert transcription._chemin_whisper_cli() == a_cote
+    impose = creer(racine / "impose.exe")
+    monkeypatch.setenv("WHISPER_CLI", str(impose))
+    assert transcription._chemin_whisper_cli() == impose

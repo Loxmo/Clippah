@@ -71,7 +71,8 @@ journal.txt
 /archives/
 
 # Modèles Whisper téléchargés
-ggml-*.bin
+ggml-*.bin*
+models/modele-choisi.txt
 
 # Exécutable, installation et zip : ils passent par les releases GitHub
 /Clippah-fichiers/

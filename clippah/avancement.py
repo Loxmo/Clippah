@@ -96,6 +96,7 @@ class Suivi:
         self._debut = self._debut_etape = self._nouvelle = horloge()
         self._fin: float | None = None
         self._etat = "en_cours"
+        self._ratees: dict[str, str] = {}
 
     def _poids(self, cle: str) -> float:
         if cle in PAR_MINUTE:
@@ -155,6 +156,11 @@ class Suivi:
         """Garde l'étape et le pourcentage où l'erreur est arrivée."""
         self._etat, self._fin = "erreur", self._horloge()
 
+    def rater(self, cle: str) -> None:
+        """Note qu'une étape a échoué sans arrêter l'analyse."""
+        rang = self._cles.index(cle)
+        self._ratees[cle] = self._detail if rang == self._rang else ""
+
     def _reste(self, maintenant: float) -> int | None:
         """Secondes restantes, ou ``None`` tant qu'elles ne sont pas crédibles."""
         if (
@@ -180,13 +186,16 @@ class Suivi:
         maintenant = self._fin if self._fin is not None else self._horloge()
         etapes = []
         for rang, cle in enumerate(self._cles):
-            if self._etat == "termine" or rang < self._rang:
+            if cle in self._ratees:
+                etat = "erreur"
+            elif self._etat == "termine" or rang < self._rang:
                 etat = "fait"
             elif rang > self._rang:
                 etat = "a_venir"
             else:
                 etat = self._etat
             detail = self._detail if etat in ("en_cours", "erreur") else ""
+            detail = self._ratees.get(cle, detail)
             etapes.append({"cle": cle, "nom": NOMS[cle], "etat": etat, "detail": detail})
         return {
             "pourcentage": self._pourcentage,

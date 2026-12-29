@@ -110,8 +110,12 @@
 
   function afficherSuivi(etat, donnees) {
     const avancement = donnees.avancement;
+    const sansSousTitres = etat === "erreur" && donnees.sans_sous_titres === true;
     suivi.hidden = etat === "inactif";
-    ecrire(suiviTitre, TITRES[etat] || "Analyse");
+    ecrire(
+      suiviTitre,
+      sansSousTitres ? "Vidéos prêtes, sans tous les sous-titres" : TITRES[etat] || "Analyse"
+    );
     suivi.classList.toggle("en-erreur", etat === "erreur");
     ecrire(suiviVod, donnees.vod_nom || "");
     // La raison d'une erreur est la dernière ligne du journal.
@@ -127,10 +131,13 @@
     afficherEtapes(avancement.etapes);
 
     const active = avancement.etapes.find(
-      (etape) => etape.etat === "en_cours" || etape.etat === "erreur"
+      // Une étape ratée avant celle en cours n'arrête pas l'analyse.
+      (etape) => etape.etat === etat
     );
     if (etat === "termine") {
       ecrire(suiviEtape, "Tout est prêt.");
+    } else if (sansSousTitres) {
+      ecrire(suiviEtape, "Tu peux déjà trier et exporter tes vidéos.");
     } else if (active) {
       const detail = active.detail ? `, ${active.detail}` : "";
       ecrire(

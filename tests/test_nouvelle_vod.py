@@ -998,3 +998,75 @@ def test_page_montre_l_avancement(tmp_path: Path) -> None:
         'id="indicateur-pourcentage"',
     ):
         assert attendu in html
+
+
+def test_sans_transcription_les_videos_verticales_sont_faites(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vod = tmp_path / "VOD.mp4"
+    vod.write_bytes(b"VOD")
+    client = _client(tmp_path)
+    _fake_popen(monkeypatch, action=_action_succes)
+    vus: list[dict] = []
+
+    def echec(dossier, progression):
+        progression(1, 2)
+        raise transcription.TranscriptionError("modèle whisper introuvable (test)")
+
+    def verticales(dossier, progression, parametres):
+        progression(1, 2)
+        vus.append(client.get("/api/nouvelle-vod/etat").get_json())
+        return 2
+
+    monkeypatch.setattr(generation, "transcrire_clips", echec)
+    monkeypatch.setattr(generation, "creer_verticales", verticales)
+    client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
+    fin = _attendre(client)
+
+    def etapes(etat: dict) -> dict[str, str]:
+        return {e["cle"]: e["etat"] for e in etat["avancement"]["etapes"]}
+
+    assert vus[0]["etat"] == "en_cours"
+    assert etapes(vus[0])["transcription"] == "erreur"
+    assert etapes(vus[0])["verticales"] == "en_cours"
+    assert fin["sans_sous_titres"] is True
+    assert fin["clips_prets"] is True
+    assert etapes(fin)["transcription"] == "erreur"
+    assert etapes(fin)["verticales"] == "fait"
+    assert "Vidéos verticales prêtes (2)." in fin["message"]
+    derniere = fin["message"].splitlines()[-1]
+    assert "manque des sous-titres" in derniere
+    assert "modèle whisper introuvable (test)" in derniere
+    assert "Installer.bat" in derniere
+
+    # Une analyse suivante complète repart de zéro.
+    monkeypatch.setattr(generation, "transcrire_clips", lambda *arguments: 2)
+    client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
+    fin = _attendre(client)
+    assert fin["etat"] == "termine"
+    assert fin["sans_sous_titres"] is False
+    assert set(etapes(fin).values()) == {"fait"}
+
+
+def test_deux_echecs_sont_tous_les_deux_signales(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    vod = tmp_path / "VOD.mp4"
+    vod.write_bytes(b"VOD")
+    client = _client(tmp_path)
+    _fake_popen(monkeypatch, action=_action_succes)
+
+    def echec(raison: str):
+        def lever(*arguments):
+            raise RuntimeError(raison)
+
+        return lever
+
+    monkeypatch.setattr(generation, "transcrire_clips", echec("sans modele (test)"))
+    monkeypatch.setattr(generation, "creer_verticales", echec("sans encodeur (test)"))
+    client.post("/api/nouvelle-vod/generer", json={"vod": str(vod)})
+    fin = _attendre(client)
+    assert fin["etat"] == "erreur"
+    assert fin["sans_sous_titres"] is False
+    assert "sans modele (test)" in fin["message"]
+    assert "sans encodeur (test)" in fin["message"]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -331,3 +332,38 @@ def test_case_suit_les_parametres(tmp_path: Path) -> None:
     assert decochee in client.get("/nouvelle-vod").get_data(as_text=True)
     refus = client.post("/api/parametres", json={"decoupe": {"accroche": "oui"}})
     assert refus.status_code == 400
+
+
+def test_le_choix_selon_le_texte_prend_le_modele_choisi(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    models = tmp_path / "models"
+    models.mkdir()
+    for nom in transcription.MODELES:
+        (models / nom).write_bytes(b"")
+    (models / transcription.CHOIX_FILENAME).write_text(
+        "ggml-small.bin", encoding="utf-8"
+    )
+    cli = tmp_path / "whisper" / "whisper-cli.exe"
+    cli.parent.mkdir()
+    cli.write_bytes(b"")
+    monkeypatch.delenv("WHISPER_MODEL", raising=False)
+    monkeypatch.delenv("WHISPER_CLI", raising=False)
+    monkeypatch.setattr(transcription, "RACINE", tmp_path)
+    commandes: list[list[str]] = []
+
+    def executer(commande, *, env, etape):
+        commandes.append(commande)
+        if "-otxt" in commande:
+            base = Path(commande[commande.index("-of") + 1])
+            base.with_suffix(".txt").write_text("Salut", encoding="utf-8")
+
+    monkeypatch.setattr(transcription, "_executer", executer)
+    textes = accroche.transcrire(
+        "vod.mp4",
+        [_clip(0, 10.0)],
+        piste_audio=0,
+        tools=SimpleNamespace(ffmpeg="ffmpeg"),
+    )
+    assert textes == ["Salut"]
+    assert commandes[1][:3] == [str(cli), "-m", str(models / "ggml-small.bin")]

@@ -189,6 +189,7 @@ class GenerationManager:
             "vod": None,
             "vod_nom": None,
             "clips_prets": False,
+            "sans_sous_titres": False,
         }
 
     def _copie(self) -> dict[str, Any]:
@@ -217,7 +218,11 @@ class GenerationManager:
             if self._suivi and champs.get("etat") == "termine":
                 self._suivi.terminer()
             elif self._suivi and champs.get("etat") == "erreur":
-                self._suivi.echouer()
+                if champs.get("sans_sous_titres"):
+                    # Seuls les sous-titres manquent : tout le reste est fait.
+                    self._suivi.terminer()
+                else:
+                    self._suivi.echouer()
 
     def _commencer(self, etape: str) -> None:
         with self._verrou:
@@ -326,6 +331,7 @@ class GenerationManager:
                 "vod": info["identifiant"],
                 "vod_nom": Path(info["chemin"]).name,
                 "clips_prets": False,
+                "sans_sous_titres": False,
             }
             try:
                 fabrique = self._popen or subprocess.Popen
@@ -378,21 +384,21 @@ class GenerationManager:
                 clips_prets=True,
             )
             self._commencer("transcription")
+            echec_texte: str | None = None
             try:
                 nombre = transcrire_clips(
                     dossier,
                     lambda index, total: self._avancer("transcription", index, total),
                 )
             except Exception as exc:
-                # Les clips restent en place et visibles dans le tri.
-                message = (
-                    f"Analyse terminee mais transcription impossible : {exc}"
-                )
-                if sortie:
-                    message = f"{sortie}\n{message}"
-                self._maj(etat="erreur", message=message, clips_prets=True)
-                return
-            resume = f"Transcription terminee ({nombre} clip(s))."
+                # Les clips restent en place : les vidéos se font sans sous-titres.
+                echec_texte = str(exc)
+                resume = f"Analyse terminee mais transcription impossible : {exc}"
+                with self._verrou:
+                    if self._suivi:
+                        self._suivi.rater("transcription")
+            else:
+                resume = f"Transcription terminee ({nombre} clip(s))."
             message = f"{sortie}\n{resume}" if sortie else resume
 
             def progression(index: int, total: int) -> None:
@@ -412,6 +418,16 @@ class GenerationManager:
                 self._maj(etat="erreur", message=message, clips_prets=True)
                 return
             message = f"{message}\nVidéos verticales prêtes ({verticales})."
+            if echec_texte is not None:
+                # Dernière ligne du journal : la page la montre comme explication.
+                message = f"{message}\n{_conseil_sous_titres(echec_texte)}"
+                self._maj(
+                    etat="erreur",
+                    message=message,
+                    clips_prets=True,
+                    sans_sous_titres=True,
+                )
+                return
             self._maj(etat="termine", message=message, clips_prets=True)
             return
         if sortie:
@@ -420,6 +436,15 @@ class GenerationManager:
             message = f"clips.py a echoue (code {code})."
         _marquer_echec(dossier, message, code)
         self._maj(etat="erreur", message=message, clips_prets=False)
+
+
+def _conseil_sous_titres(erreur: str) -> str:
+    """Ce qui manque et quoi faire quand la transcription a échoué."""
+    return (
+        "Les vidéos sont prêtes, mais il manque des sous-titres : "
+        f"{erreur.rstrip('.')}. Pour en avoir, lance Installer.bat (ou suis "
+        "docs/installation.md), puis génère à nouveau la VOD."
+    )
 
 
 def transcrire_clips(dossier: str | Path, progression: Any = None) -> int:
