@@ -764,3 +764,12 @@ def test_noms_lisibles_des_vod_et_des_clips(arbre: dict[str, Path]) -> None:
     assert _url_clip(client, "vod3", 10.0, 40.0)["phrase"] == ""
     dossiers = client.get("/api/stockage").get_json()["dossiers"]
     assert {d["serie"]: d["nom"] for d in dossiers}["a"] == "VOD du 28 décembre"
+
+
+def test_clips_replies_sous_leur_vod(arbre: dict[str, Path]) -> None:
+    client = create_app(arbre["clips"], arbre["choix"]).test_client()
+    for page, script in (("/", "interface.js"), ("/export", "export.js")):
+        html = client.get(page).get_data(as_text=True)
+        assert html.index("liste_vod.js") < html.index(script)
+        assert "ListeVod.montrer" in client.get(f"/static/{script}").get_data(as_text=True)
+    assert "aria-expanded" in client.get("/static/liste_vod.js").get_data(as_text=True)

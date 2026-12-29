@@ -183,17 +183,11 @@
   function afficherListe() {
     liste.textContent = "";
     let serie = null;
+    let clipsSerie = null;
     etat.clips.forEach((clip, index) => {
       if (clip.serie !== serie) {
         serie = clip.serie;
-        const entete = document.createElement("li");
-        entete.className = "serie-titre";
-        entete.title = clip.vod_nom;
-        const nomSerie = document.createElement("span");
-        nomSerie.className = "serie-nom";
-        nomSerie.textContent = clip.vod_nom;
-        entete.append(nomSerie);
-        liste.append(entete);
+        clipsSerie = window.ListeVod.ajouter(liste, clip);
       }
       const ligne = document.createElement("li");
       const bouton = document.createElement("button");
@@ -210,8 +204,9 @@
       bouton.append(nom, badge);
       bouton.addEventListener("click", () => ouvrir(index));
       ligne.append(bouton);
-      liste.append(ligne);
+      clipsSerie.append(ligne);
     });
+    window.ListeVod.compter(liste, etat.clips, (clips) => String(clips.length));
     majListe();
   }
 
@@ -1430,6 +1425,7 @@
     majListe();
     afficherMessage("");
     annoncer(clip);
+    window.ListeVod.montrer(liste, clip.serie);
     try {
       const donnees = await demander(clip.montage_url);
       if (etat.index !== index) {

@@ -54,6 +54,9 @@ Regarde chaque clip et choisis **Garder** ou **Jeter**. La lecture démarre 5 se
 avant le moment fort, et tu peux l'accélérer jusqu'à 2×. Si tu te trompes, **Annuler**
 revient au clip précédent. **Jeter** ne supprime aucun fichier.
 
+À gauche, les clips sont rangés par VOD, ici comme dans **Export**. Clique sur le nom
+d'une VOD pour dérouler ou replier ses clips.
+
 | Touche | Action |
 |---|---|
 | `G` | Garder |

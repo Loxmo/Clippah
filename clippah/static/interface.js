@@ -141,21 +141,15 @@
   function afficherListe() {
     liste.textContent = "";
     let serieCourante = null;
+    let clipsSerie = null;
     etat.clips.forEach((clip, index) => {
       if (clip.serie !== serieCourante) {
-        const titre = document.createElement("li");
-        titre.className = "serie-titre";
-        titre.title = clip.vod_nom;
         const tuile = document.createElement("span");
         tuile.className = "tuile";
         tuile.dataset.teinte = teinte(clip);
         tuile.textContent = initiale(clip);
         tuile.setAttribute("aria-hidden", "true");
-        const nomSerie = document.createElement("span");
-        nomSerie.className = "serie-nom";
-        nomSerie.textContent = clip.vod_nom;
-        titre.append(tuile, nomSerie);
-        liste.appendChild(titre);
+        clipsSerie = window.ListeVod.ajouter(liste, clip, tuile);
         serieCourante = clip.serie;
       }
 
@@ -180,11 +174,14 @@
       bouton.append(nom, badge);
       bouton.addEventListener("click", () => selectionner(index, false));
       element.appendChild(bouton);
-      liste.appendChild(element);
+      clipsSerie.appendChild(element);
     });
   }
 
   function montrerDansListe(bouton) {
+    if (bouton.offsetParent === null) {
+      return; // Sa VOD est repliée.
+    }
     const haut = bouton.offsetTop - liste.offsetTop;
     const bas = haut + bouton.offsetHeight - liste.clientHeight;
     if (liste.scrollTop > haut || liste.scrollTop < bas) {
@@ -193,6 +190,11 @@
   }
 
   function majSelectionEtBadges() {
+    window.ListeVod.montrer(liste, etat.clips[etat.index].serie);
+    window.ListeVod.compter(liste, etat.clips, (clips) => {
+      const restants = clips.filter((clip) => clip.choix === null).length;
+      return restants > 0 ? `${restants} à trier` : "✓";
+    });
     liste.querySelectorAll(".clip-item").forEach((bouton) => {
       const index = Number(bouton.dataset.index);
       const clip = etat.clips[index];
