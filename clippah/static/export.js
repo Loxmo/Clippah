@@ -264,6 +264,22 @@
     if (!etat.montage) {
       return;
     }
+    // Zones de la frise : la musique entendue dans le clip d'origine.
+    const zones = window.Musique.passages(clipActuel().cle);
+    element("nom-piste-alerte").hidden = zones.length === 0;
+    element("piste-alerte").hidden = zones.length === 0;
+    element("piste-alerte").replaceChildren(
+      ...zones.map(([debut, fin]) => {
+        const zone = document.createElement("button");
+        zone.type = "button";
+        zone.style.left = pourcent(debut);
+        zone.style.width = pourcent(Math.min(fin, etat.duree) - debut);
+        zone.title = `Musique possible, de ${formaterTemps(debut)} à ${formaterTemps(fin)}`;
+        zone.setAttribute("aria-label", zone.title);
+        zone.addEventListener("click", () => allerA(debut));
+        return zone;
+      })
+    );
     // Un passage entièrement coupé n'est plus dans la vidéo.
     const coupes = coupesFusionnees();
     window.Musique.detailler(

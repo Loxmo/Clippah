@@ -3098,6 +3098,10 @@ kbd {
   color: var(--sur-couleur);
 }
 
+#piste-alerte button {
+  background: var(--teinte-2);
+}
+
 .piste button.actif {
   font-weight: 600;
 }

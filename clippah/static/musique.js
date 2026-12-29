@@ -75,5 +75,5 @@ window.Musique = (() => {
     });
   }
 
-  return { suivre, marquer, detailler };
+  return { suivre, passages, marquer, detailler };
 })();
