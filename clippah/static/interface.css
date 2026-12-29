@@ -1448,13 +1448,29 @@ kbd {
 /* Page Best of : l'aperçu reste visible pendant que la liste défile. */
 
 .best-of .page-entete {
-  flex-wrap: wrap;
-  justify-content: space-between;
+  flex-direction: column;
+  align-items: stretch;
   gap: 1rem;
 }
 
-.best-of .option select {
-  max-width: 20rem;
+.choix-vod {
+  display: grid;
+  gap: 0.4rem;
+  max-width: 40rem;
+  font-weight: 600;
+}
+
+.choix-vod select {
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0 1rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: var(--carte);
+  color: var(--texte);
+  font: inherit;
+  font-size: 1.15rem;
+  cursor: pointer;
 }
 
 .preparer-best-of {

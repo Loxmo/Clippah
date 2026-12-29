@@ -88,6 +88,7 @@
       return;
     }
     video.pause();
+    element("titre-preparer").textContent = `Préparer le best of de « ${vod.nom} »`;
     const gardes =
       etat.gardes === 0
         ? "Tu n'as gardé aucun clip de cette VOD : je prendrai seulement les moments les plus forts."
