@@ -1460,6 +1460,19 @@ kbd {
   font-weight: 600;
 }
 
+#preparer-actions {
+  align-items: end;
+  width: 100%;
+}
+
+#preparer-actions .choix-vod {
+  flex: 1 1 18rem;
+}
+
+#preparer-actions .bouton {
+  min-height: 3.25rem;
+}
+
 .choix-vod select {
   width: 100%;
   min-height: 3.25rem;

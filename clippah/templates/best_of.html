@@ -21,12 +21,12 @@
     data-duree-max="{{ duree_max }}"
     data-duree-min="{{ duree_min }}"
   >
-    <div class="page-entete">
+    <div id="best-of-entete" class="page-entete">
       <div>
         <h1 class="page-titre">Best of</h1>
         <p id="best-of-resume" class="page-sous-titre" aria-live="polite">Chargement…</p>
       </div>
-      <label class="choix-vod" for="choix-vod">Choisis la VOD <select id="choix-vod" disabled></select></label>
+      <label id="bloc-choix-vod" class="choix-vod" for="choix-vod">Choisis la VOD <select id="choix-vod" disabled></select></label>
     </div>
 
     <p id="best-of-message" class="message" role="status" aria-live="polite"></p>
@@ -39,7 +39,7 @@
         <input id="minutes" type="number" min="{{ minutes_min }}" max="{{ minutes_max }}" value="{{ minutes_defaut }}" required>
         minutes
       </label>
-      <div class="actions">
+      <div id="preparer-actions" class="actions">
         <button id="btn-preparer" class="bouton action" type="button">Préparer le best of</button>
         <button id="btn-retrouver" class="bouton secondaire" type="button" hidden>Montrer où est la VOD…</button>
         <button id="btn-garder-actuel" class="bouton secondaire" type="button" hidden>Annuler</button>

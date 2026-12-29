@@ -79,11 +79,30 @@
 
   /* Affichage */
 
+  // À côté de « Préparer le best of », ou en haut quand ce panneau est caché.
+  function placerChoixVod(dansPanneau) {
+    const bloc = element("bloc-choix-vod");
+    const place = element(dansPanneau ? "preparer-actions" : "best-of-entete");
+    if (bloc.parentElement === place) {
+      return;
+    }
+    const actif = document.activeElement === choixVod;
+    if (dansPanneau) {
+      place.prepend(bloc);
+    } else {
+      place.append(bloc);
+    }
+    if (actif) {
+      choixVod.focus();
+    }
+  }
+
   function afficherPreparation() {
     const { en_cours: enCours, pourcentage, erreur } = etat.preparation;
     const visible = enCours || refaire || !etat.passages || !etat.vod_presente;
     element("preparer").hidden = !visible;
     element("atelier").hidden = visible;
+    placerChoixVod(visible);
     if (!visible) {
       return;
     }
