@@ -1,11 +1,19 @@
-# Environnements virtuels Python
-.venv/
-venv/
+# Le dépôt est public : tout ce qui n'est pas ignoré ici peut être vu par tout le monde.
 
-# Caches et fichiers Python
-__pycache__/
-*.py[cod]
-.pytest_cache/
+# Clés, mots de passe et identifiants : jamais dans Git
+# (la connexion YouTube est rangée hors du projet, ignorée ici par précaution)
+client_secret*.json
+credentials*.json
+identifiants*.json
+jeton*.json
+token*.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 
 # VOD, vidéos et fichiers audio : jamais versionnés
 *.mp4
@@ -23,35 +31,70 @@ __pycache__/
 *.aac
 *.flac
 *.ogg
+*.opus
 
-# Clips et résultats générés
+# Clips, sous-titres et fiches créés par Clippah
 clips/
 clips.csv
+*.srt
+*.montage.json
+*.youtube.json
 
-# Choix de tri de l'interface locale
-choix.csv
-choix.csv.tmp
-choix.csv.bak*
+# Choix de tri, avec leurs copies
+choix.csv*
+
+# File d'attente des shorts, avec ses copies
+file_attente.json*
+
+# Réglages, logo et musiques choisis dans l'onglet Paramètres
+/parametres/
+
+# Journaux, bases locales et fichiers provisoires
+journal.txt
+*.log
+*.db
+*.sqlite*
+*.tmp
+*.bak*
+*.partiel
+
+# Captures d'écran posées à la racine
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
 
 # Anciens essais, gardés sur le disque seulement
 /archives/
 
-# Réglages et logo choisis dans l'onglet Paramètres
-/parametres/
+# Modèles Whisper téléchargés
+ggml-*.bin
 
-# Identifiants Google : rangés hors du projet, ignorés ici par précaution
-client_secret*.json
-identifiants.json
-jeton.json
-
-# Modèles Whisper téléchargés (non versionnés)
-models/ggml-*.bin
-
-# Exécutable créé par clippah/outils/construire_exe.py
-/Clippah.exe
+# Exécutable, installation et zip : ils passent par les releases GitHub
 /Clippah-fichiers/
 /build/
-
-# Zip à télécharger : il passe par les releases GitHub, jamais par le dépôt
+/dist/
 /telechargement/
+*.exe
+*.dll
 *.zip
+*.7z
+*.rar
+*.bundle
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Réglages personnels de l'éditeur, de Claude et du système
+.vscode/
+.idea/
+.claude/
+CLAUDE.local.md
+Thumbs.db
+desktop.ini
+.DS_Store
+*.lnk
