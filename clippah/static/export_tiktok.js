@@ -1,7 +1,9 @@
 /* Onglet TikTok de la page Export. */
 "use strict";
 
-window.OngletTikTok = ({ clipActuel, demander, remplacerClip, textesYoutube, dureeRestante }) => {
+window.OngletTikTok = ({
+  clipActuel, estConnecte, demander, remplacerClip, enregistrer, suivre, textesYoutube, dureeRestante,
+}) => {
   const UNE_MINUTE = 60;
   const element = (id) => document.getElementById(id);
   const legende = element("tiktok-legende");
@@ -12,6 +14,9 @@ window.OngletTikTok = ({ clipActuel, demander, remplacerClip, textesYoutube, dur
   const telecharger = element("tiktok-telecharger");
   const boutonReprendre = element("btn-tiktok-reprendre");
   const boutonCopier = element("btn-tiktok-copier");
+  const boutonEnvoyer = element("btn-tiktok-envoyer");
+  const boutonAnnuler = element("btn-tiktok-annuler");
+  const envoi = element("tiktok-envoi");
 
   element("tiktok-ouvrir").href = "https://www.tiktok.com/tiktokstudio/upload";
 
@@ -79,6 +84,62 @@ window.OngletTikTok = ({ clipActuel, demander, remplacerClip, textesYoutube, dur
     }
   });
 
+  boutonEnvoyer.addEventListener("click", async () => {
+    const deja = Boolean(clipActuel().tiktok.brouillon);
+    if (deja && !window.confirm("Ce clip a déjà été envoyé. Le renvoyer peut créer un deuxième brouillon. Continuer ?")) {
+      return;
+    }
+    dire("");
+    boutonEnvoyer.disabled = true;
+    if (await enregistrer()) {
+      await envoyer("", { method: "POST", corps: { renvoyer: deja } });
+      suivre();
+    }
+    maj();
+  });
+
+  boutonAnnuler.addEventListener("click", () => envoyer("/annuler", { method: "POST" }));
+
+  function texteEnvoi({ en_cours: enCours, progression, erreur, brouillon }) {
+    if (enCours) {
+      return progression < 100
+        ? `Envoi en cours : ${progression} %. Laisse l'application ouverte.`
+        : "Vidéo reçue, TikTok la prépare…";
+    }
+    if (erreur) {
+      return erreur;
+    }
+    if (!brouillon) {
+      return "";
+    }
+    const date = new Date(brouillon.date).toLocaleString("fr-FR", {
+      dateStyle: "long",
+      timeStyle: "short",
+    });
+    if (!brouillon.arrive) {
+      return `Envoi du ${date} non confirmé. Regarde la boîte de réception de TikTok avant de renvoyer la vidéo.`;
+    }
+    return `Brouillon envoyé le ${date}. Ouvre TikTok sur ton téléphone pour le publier.${
+      brouillon.actuelle ? "" : " Tu as changé la vidéo depuis."
+    }`;
+  }
+
+  function majEnvoi(clip) {
+    const { en_cours: enCours, erreur, brouillon } = clip.tiktok;
+    const connecte = estConnecte();
+    boutonEnvoyer.disabled = enCours || !connecte || clip.etat !== "prete";
+    boutonEnvoyer.textContent = brouillon ? "Renvoyer en brouillon" : "Envoyer en brouillon";
+    boutonAnnuler.hidden = !enCours;
+    element("tiktok-connexion").hidden = connecte;
+    const texte = texteEnvoi(clip.tiktok);
+    if (envoi.textContent !== texte) {
+      envoi.textContent = texte;
+    }
+    // Un pourcentage par seconde couvrirait le reste : seule la fin est annoncée.
+    envoi.setAttribute("aria-live", enCours ? "off" : "polite");
+    envoi.classList.toggle("erreur", !enCours && Boolean(erreur));
+  }
+
   function majDuree() {
     const secondes = dureeRestante();
     const courte = secondes < UNE_MINUTE;
@@ -96,6 +157,7 @@ window.OngletTikTok = ({ clipActuel, demander, remplacerClip, textesYoutube, dur
       telecharger.href = `${clip.vertical_url}&telecharger=1`;
     }
     element("tiktok-a-creer").hidden = prete;
+    majEnvoi(clip);
   }
 
   // Appelé à l'ouverture d'un clip.

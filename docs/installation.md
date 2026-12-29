@@ -194,3 +194,22 @@ Les identifiants et le jeton sont enregistrés dans
 `%LOCALAPPDATA%\Clippah\youtube`, hors du projet, et ne sont pas chiffrés : ne
 partage pas ce dossier. **Déconnecter** efface le jeton et demande à Google de
 retirer l'accès. Le code est dans `youtube.py`, sans dépendance ajoutée.
+
+## TikTok (facultatif, en test)
+
+L'onglet **TikTok** d'**Export** marche sans rien connecter : tu télécharges la vidéo et tu
+copies la légende. Pour recevoir les vidéos en brouillon dans l'application TikTok :
+
+1. Ouvre https://developers.tiktok.com/apps avec ton compte et crée une application.
+2. Passe-la en mode **Sandbox** et crée un bac à sable : il marche sans validation, avec
+   10 comptes à toi au plus.
+3. Ajoute **Login Kit** (plateforme **Desktop**, adresse de retour
+   `http://127.0.0.1:*/callback/`) et **Content Posting API**, avec les autorisations
+   `user.info.basic` et `video.upload`.
+4. Dans les réglages du bac à sable, ajoute ton compte TikTok aux **Target users**.
+5. Dans **Paramètres**, colle la **Client key** et le **Client secret** du bac à sable, puis
+   clique sur **Connecter TikTok**.
+
+TikTok garde au plus 5 brouillons en attente par 24 heures et ne reçoit pas la légende : il
+faut la coller. La clé et le jeton sont dans `%LOCALAPPDATA%\Clippah\tiktok`, hors du
+projet, et ne sont pas chiffrés : ne partage pas ce dossier.

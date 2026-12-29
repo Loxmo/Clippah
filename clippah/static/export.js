@@ -96,6 +96,7 @@
     modifie: false,
     musiques: [],
     youtubeConnecte: false,
+    tiktokConnecte: false,
     minuteur: null,
     envoi: Promise.resolve(true),
     final: false,
@@ -320,6 +321,7 @@
       etat.clips.some(
         (clip) =>
           clip.youtube.en_cours ||
+          clip.tiktok.en_cours ||
           ["confirme", "incertain"].includes(clip.file?.etat) ||
           ["en-attente", "en-cours"].includes(clip.etat)
       )
@@ -332,6 +334,7 @@
     try {
       const donnees = await demander(page.dataset.exportUrl);
       etat.youtubeConnecte = donnees.youtube_connecte;
+      etat.tiktokConnecte = donnees.tiktok_connecte;
       donnees.clips.forEach(remplacerClip);
     } catch (erreur) {
       afficherMessage(`Suivi interrompu : ${erreur.message}.`, true);
@@ -1130,8 +1133,11 @@
 
   const ongletTikTok = window.OngletTikTok({
     clipActuel,
+    estConnecte: () => etat.tiktokConnecte,
     demander,
     remplacerClip,
+    enregistrer,
+    suivre: programmerSuivi,
     textesYoutube: () => textesYoutube(),
     dureeRestante,
   });
@@ -1678,6 +1684,7 @@
       ]);
       etat.clips = donnees.clips;
       etat.youtubeConnecte = donnees.youtube_connecte;
+      etat.tiktokConnecte = donnees.tiktok_connecte;
       etat.musiques = musiques;
       afficherListe();
       programmerSuivi();

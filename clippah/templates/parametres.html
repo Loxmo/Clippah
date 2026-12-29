@@ -9,6 +9,7 @@
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
   <script src="{{ url_for('static', filename='parametres.js') }}" defer></script>
   <script src="{{ url_for('static', filename='youtube.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='tiktok.js') }}" defer></script>
 </head>
 <body class="clippah">
   {% set page_active = "parametres" %}
@@ -240,6 +241,36 @@
       <p class="aide">
         Les vidéos s'envoient ensuite une par une depuis <a href="{{ url_for('page_export') }}">Export</a>,
         toujours en privé. Tes identifiants restent sur cet ordinateur, en dehors du projet.
+      </p>
+    </section>
+
+    <section id="tiktok" class="panneau" aria-label="TikTok" data-url="{{ url_for('api_tiktok') }}">
+      <h2>TikTok</h2>
+      <p id="tiktok-etat" role="status" aria-live="polite">Chargement…</p>
+      <form id="formulaire-tiktok" hidden autocomplete="off">
+        <div class="champ">
+          <label for="tiktok-cle">Client key</label>
+          <input id="tiktok-cle" type="text" maxlength="200" autocomplete="off" spellcheck="false" required>
+        </div>
+        <div class="champ">
+          <label for="tiktok-secret">Client secret</label>
+          <input id="tiktok-secret" type="password" maxlength="200" autocomplete="off" required>
+        </div>
+        <div class="actions">
+          <button id="btn-tiktok-cle" class="bouton secondaire" type="button">Enregistrer la clé</button>
+        </div>
+      </form>
+      <div class="actions">
+        <button id="btn-tiktok-connecter" class="bouton action" type="button" hidden>Connecter TikTok</button>
+        <button id="btn-tiktok-annuler" class="bouton secondaire" type="button" hidden>Annuler</button>
+        <button id="btn-tiktok-deconnecter" class="bouton secondaire" type="button" hidden>Déconnecter</button>
+        <a id="tiktok-lien" target="_blank" rel="noopener noreferrer" hidden>La page ne s'est pas ouverte ?<span class="visuellement-cache"> (nouvel onglet)</span></a>
+      </div>
+      <p id="message-tiktok" class="message" role="status" aria-live="polite"></p>
+      <p class="aide">
+        Les vidéos arrivent en brouillon dans ton application TikTok : rien n'est publié sans toi.
+        Dans l'application créée sur le site développeur de TikTok, déclare l'adresse de retour
+        <code id="tiktok-retour"></code>. La clé reste sur cet ordinateur, en dehors du projet.
       </p>
     </section>
   </main>

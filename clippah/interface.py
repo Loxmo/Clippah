@@ -74,6 +74,7 @@ from stockage import (
     StockageErreur,
 )
 import statistiques
+import tiktok
 import titres_ia
 import youtube
 
@@ -146,7 +147,10 @@ def create_app(
     file_export = export.FileExport(parametres)
     connexion_youtube = youtube.Connexion(dossier_youtube)
     envois = envoi_youtube.Envois(connexion_youtube)
-    envois_tiktok = envoi_tiktok.Envois()
+    connexion_tiktok = tiktok.Connexion(
+        (dossier_youtube or youtube.dossier_defaut()).with_name("tiktok")
+    )
+    envois_tiktok = envoi_tiktok.Envois(connexion_tiktok)
 
     def clips_gardes() -> list[ClipEntry]:
         return [
@@ -220,6 +224,7 @@ def create_app(
     app.extensions["generation_manager"] = manager
     app.extensions["file_export"] = file_export
     app.extensions["envois"] = envois
+    app.extensions["envois_tiktok"] = envois_tiktok
     app.extensions["file_youtube"] = file_youtube
     app.extensions["best_ofs"] = best_ofs
     app.extensions["stats"] = stats
@@ -373,6 +378,42 @@ def create_app(
         )
         return jsonify({**connexion_youtube.etat(), "avertissement": avertissement})
 
+    @app.get("/api/tiktok")
+    def api_tiktok():
+        return jsonify(connexion_tiktok.etat())
+
+    @app.post("/api/tiktok/<action>")
+    def api_tiktok_action(action: str):
+        avertissement = url = None
+        try:
+            if action == "identifiants":
+                connexion_tiktok.enregistrer_identifiants(request.get_json(silent=True))
+            elif action == "connexion":
+                url = connexion_tiktok.demarrer()
+            elif action == "annuler":
+                connexion_tiktok.annuler()
+            elif action == "verifier":
+                connexion_tiktok.verifier()
+            elif action == "deconnexion":
+                if not connexion_tiktok.deconnecter():
+                    avertissement = (
+                        "Déconnecté ici, mais TikTok n'a pas confirmé. Tu peux aussi "
+                        "retirer l'accès dans les réglages de ton compte TikTok."
+                    )
+            else:
+                abort(404)
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except tiktok.TikTokErreur as exc:
+            if action != "verifier":
+                return jsonify({"erreur": str(exc)}), 409
+            # L'erreur et l'état à jour sont dans la réponse.
+        except OSError:
+            return jsonify({"erreur": "Enregistrement impossible."}), 500
+        return jsonify(
+            {**connexion_tiktok.etat(), "url": url, "avertissement": avertissement}
+        )
+
     def _reponse_parametres(reglages: dict[str, Any]):
         logo = None
         if parametres.logo.is_file():
@@ -521,7 +562,9 @@ def create_app(
 
             resultat = manager.executer_si_inactive(
                 lambda: file_export.executer_si_inactive(
-                    lambda: envois.executer_si_inactif(executer)
+                    lambda: envois.executer_si_inactif(
+                        lambda: envois_tiktok.executer_si_inactif(executer)
+                    )
                 )
             )
         except (
@@ -675,7 +718,7 @@ def create_app(
             "youtube_url": url("api_export_youtube"),
             "youtube": envois.etat(clip.cle, clip.video, version),
             "tiktok_url": url("api_export_tiktok"),
-            "tiktok": envois_tiktok.etat(clip.video),
+            "tiktok": envois_tiktok.etat(clip.cle, clip.video, version),
             "file_url": url("api_export_file"),
             "file": en_file.get(clip.cle),
             "vertical_url": (
@@ -691,6 +734,7 @@ def create_app(
             {
                 "clips": [etat_export(clip, noms, en_file) for clip in clips_gardes()],
                 "youtube_connecte": connexion_youtube.etat()["connecte"],
+                "tiktok_connecte": connexion_tiktok.etat()["connecte"],
             }
         )
 
@@ -848,6 +892,33 @@ def create_app(
         return noter_tiktok(
             clip_demande(vod, debut, fin), "publiee", envois_tiktok.marquer_publiee
         )
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/tiktok")
+    def api_export_tiktok_envoyer(vod: str, debut: str, fin: str):
+        """Envoie la vidéo dans les brouillons TikTok ; rien n'est publié."""
+        clip = clip_demande(vod, debut, fin)
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        if file_export.etat(clip.cle, clip.video)["etat"] != "prete":
+            return jsonify({"erreur": "Crée ou refais d'abord la vidéo."}), 409
+        try:
+            envois_tiktok.envoyer(
+                clip.cle,
+                clip.video,
+                export.chemin_vertical(clip.video),
+                renvoyer=donnees.get("renvoyer") is True,
+            )
+        except envoi_youtube.EnvoiRefuse as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except OSError:
+            return jsonify({"erreur": "La vidéo ne peut pas être lue."}), 500
+        return jsonify(etat_export(clip))
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/tiktok/annuler")
+    def api_export_tiktok_annuler(vod: str, debut: str, fin: str):
+        clip = clip_demande(vod, debut, fin)
+        envois_tiktok.annuler(clip.cle)
+        return jsonify(etat_export(clip))
 
     def noter_tiktok(clip: ClipEntry, champ: str, action: Callable[[Path, Any], None]):
         donnees = request.get_json(silent=True)

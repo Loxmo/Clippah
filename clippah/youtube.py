@@ -187,7 +187,12 @@ def lire_identifiants(contenu: bytes) -> dict[str, str]:
 class _Attente:
     """Une demande d'autorisation, et le serveur local qui attend sa réponse."""
 
-    def __init__(self, terminer: Callable[[_Attente, dict[str, str]], str | None]) -> None:
+    def __init__(
+        self,
+        terminer: Callable[[_Attente, dict[str, str]], str | None],
+        site: str = "YouTube",
+        chemin: str = "",
+    ) -> None:
         self.etat = secrets.token_urlsafe(32)
         self.verificateur = secrets.token_urlsafe(64)
         self.finie = threading.Event()
@@ -200,7 +205,7 @@ class _Attente:
             def do_GET(self) -> None:
                 morceaux = urllib.parse.urlsplit(self.path)
                 valeurs = dict(urllib.parse.parse_qsl(morceaux.query))
-                if morceaux.path != "/" or not secrets.compare_digest(
+                if morceaux.path != (chemin or "/") or not secrets.compare_digest(
                     valeurs.get("state", "").encode(), attente.etat.encode()
                 ):
                     self.send_error(404)
@@ -216,7 +221,7 @@ class _Attente:
                         attente.finie.set()
 
             def _page(self, erreur: str | None) -> None:
-                titre = "Connexion impossible" if erreur else "YouTube est connecté"
+                titre = "Connexion impossible" if erreur else f"{site} est connecté"
                 suite = "Retourne dans l'application" + (
                     " pour voir pourquoi." if erreur else " : tu peux fermer cet onglet."
                 )
@@ -233,10 +238,10 @@ class _Attente:
                 self.wfile.write(corps)
 
             def log_message(self, *args: Any) -> None:
-                """Rien dans la console : l'adresse contient le code de Google."""
+                """Rien dans la console : l'adresse contient un code secret."""
 
         self._serveur = ThreadingHTTPServer(("127.0.0.1", 0), Reponse)
-        self.retour = f"http://127.0.0.1:{self._serveur.server_port}"
+        self.retour = f"http://127.0.0.1:{self._serveur.server_port}{chemin}"
 
     def ecouter(self, delai: float, expirer: Callable[[_Attente], None]) -> None:
         def attendre() -> None:

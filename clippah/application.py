@@ -248,6 +248,7 @@ def _travail_en_cours(app: Any) -> str | None:
     try:
         app.extensions["file_export"].executer_si_inactive(lambda: None)
         app.extensions["envois"].executer_si_inactif(lambda: None)
+        app.extensions["envois_tiktok"].executer_si_inactif(lambda: None)
     except (export.ExportOccupe, envoi_youtube.EnvoiRefuse) as exc:
         return str(exc)
     return None

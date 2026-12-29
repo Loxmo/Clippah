@@ -1,20 +1,51 @@
-"""Préparation d'une vidéo verticale pour TikTok.
+"""Préparation d'une vidéo verticale pour TikTok, et envoi dans les brouillons.
 
-La légende et la date de publication sont gardées à côté du clip, dans
+La vidéo arrive dans la boîte de réception de l'application TikTok : rien n'est
+publié tant que l'utilisateur ne le fait pas lui-même. TikTok ne reçoit pas la
+légende, qui reste à coller. Tout est noté à côté du clip, dans
 ``clip_XX.tiktok.json``.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, timezone
+import http.client
 import json
 import os
 from pathlib import Path
 import threading
-from typing import Any
+from typing import Any, TypeVar
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from envoi_youtube import EnvoiAnnule, EnvoiOccupe, EnvoiRefuse, _SansRedirection
+import tiktok
+from tiktok import TikTokErreur
+
+T = TypeVar("T")
 
 # TikTok compte comme le navigateur : un émoji compte double.
 LEGENDE_MAX = 2200
+URL_ENVOI = tiktok.URL_API + "post/publish/inbox/video/init/"
+URL_STATUT = tiktok.URL_API + "post/publish/status/fetch/"
+# TikTok veut des morceaux de 5 à 64 Mo ; le dernier prend aussi le reste.
+MORCEAU = 10 * 1024 * 1024
+DELAI_MORCEAU = 180.0
+# Attentes entre deux essais d'un même morceau, en secondes.
+ATTENTES = (1, 2, 4, 8, 16, 30, 60)
+# Attentes entre deux questions à TikTok, une fois la vidéo partie : 2 minutes.
+ATTENTES_STATUT = (2, 3, 5, 10, 20, 20, 30, 30)
+INCERTAIN = (
+    "La vidéo est partie, mais TikTok n'a pas encore confirmé. Regarde la boîte de "
+    "réception de ton application TikTok avant de la renvoyer."
+)
+_ouvreur = urllib.request.build_opener(_SansRedirection)
+
+
+class VideoRefusee(TikTokErreur):
+    """TikTok a reçu la vidéo, mais n'en veut pas."""
 
 
 def _maintenant() -> str:
@@ -32,11 +63,13 @@ def lire(clip: Path) -> dict[str, Any]:
     except (OSError, ValueError):
         donnees = None
     donnees = donnees if isinstance(donnees, dict) else {}
-    publiee = donnees.get("publiee")
+    publiee, brouillon = donnees.get("publiee"), donnees.get("brouillon")
     return {
         "legende": str(donnees.get("legende", "")),
         # Date où l'utilisateur a dit avoir publié la vidéo.
         "publiee": publiee if isinstance(publiee, str) else None,
+        # Dernière vidéo envoyée : date, version, et si TikTok a confirmé.
+        "brouillon": brouillon if isinstance(brouillon, dict) else None,
     }
 
 
@@ -58,11 +91,47 @@ def verifier_legende(legende: Any) -> str:
     return legende
 
 
-class Envois:
-    """Fiches TikTok des clips."""
+def decouper(taille: int) -> tuple[int, list[tuple[int, int]]]:
+    """Taille annoncée d'un morceau, et bornes de chaque morceau."""
+    nombre = max(1, taille // MORCEAU)
+    if nombre == 1:
+        return taille, [(0, taille)]
+    debuts = [rang * MORCEAU for rang in range(nombre)]
+    return MORCEAU, list(zip(debuts, [*debuts[1:], taille], strict=True))
 
-    def __init__(self) -> None:
+
+def _adresse_sure(url: Any) -> bool:
+    """La vidéo ne part que vers TikTok."""
+    morceaux = urllib.parse.urlsplit(url if isinstance(url, str) else "")
+    return morceaux.scheme == "https" and (morceaux.hostname or "").endswith(
+        ".tiktokapis.com"
+    )
+
+
+def _deposer(url: str, corps: bytes, entetes: dict[str, str]) -> int:
+    """Envoie un morceau et renvoie le code de TikTok ; 0 après une coupure."""
+    requete = urllib.request.Request(url, data=corps, method="PUT", headers=entetes)
+    try:
+        try:
+            with _ouvreur.open(requete, timeout=DELAI_MORCEAU) as reponse:
+                return reponse.status
+        except urllib.error.HTTPError as exc:
+            with exc:
+                return exc.code
+    except (OSError, http.client.HTTPException):
+        return 0
+
+
+class Envois:
+    """Fiches TikTok des clips, et un seul envoi à la fois."""
+
+    def __init__(self, connexion: tiktok.Connexion) -> None:
+        self._connexion = connexion
         self._verrou = threading.RLock()
+        self._cle: str | None = None
+        self._arret = threading.Event()
+        self._progression = 0
+        self._erreurs: dict[str, str] = {}
 
     def enregistrer_legende(self, clip: Path, legende: Any) -> None:
         legende = verifier_legende(legende)
@@ -76,7 +145,149 @@ class Envois:
         with self._verrou:
             _ecrire(clip, {**lire(clip), "publiee": _maintenant() if publiee else None})
 
-    def etat(self, clip: Path) -> dict[str, Any]:
+    def envoyer(self, cle: str, clip: Path, video: Path, *, renvoyer: bool = False) -> None:
+        """Commence l'envoi dans les brouillons ; ``renvoyer`` accepte un doublon."""
+        with self._verrou:
+            if self._cle is not None:
+                raise EnvoiOccupe("Un envoi TikTok est déjà en cours. Attends la fin.")
+            if lire(clip)["brouillon"] and not renvoyer:
+                raise EnvoiRefuse("Ce clip a déjà été envoyé sur TikTok.")
+            if not self._connexion.etat()["connecte"]:
+                raise EnvoiRefuse("Connecte d'abord ton compte TikTok dans Paramètres.")
+            version, contenu = video.stat().st_mtime_ns, video.read_bytes()
+            if not contenu:
+                raise EnvoiRefuse("La vidéo est vide. Refais-la.")
+            self._cle, self._progression = cle, 0
+            self._arret = threading.Event()
+            self._erreurs.pop(cle, None)
+        threading.Thread(
+            target=self._travailler, args=(cle, clip, contenu, version), daemon=True
+        ).start()
+
+    def _travailler(self, cle: str, clip: Path, contenu: bytes, version: int) -> None:
+        erreur = None
+        try:
+            self._transferer(clip, contenu, version)
+        except EnvoiAnnule:
+            erreur = "Envoi annulé."
+        except TikTokErreur as exc:
+            erreur = str(exc)
+        except Exception as exc:  # Le bouton ne doit jamais rester bloqué.
+            erreur = f"Envoi interrompu ({type(exc).__name__})."
+        with self._verrou:
+            if erreur is not None:
+                self._erreurs[cle] = erreur
+            self._cle = None
+
+    def _transferer(self, clip: Path, contenu: bytes, version: int) -> None:
+        total = len(contenu)
+        morceau, bornes = decouper(total)
+        reponse = tiktok.appeler(
+            URL_ENVOI,
+            donnees={
+                "source_info": {
+                    "source": "FILE_UPLOAD",
+                    "video_size": total,
+                    "chunk_size": morceau,
+                    "total_chunk_count": len(bornes),
+                }
+            },
+            jeton=self._connexion.jeton_acces(),
+        ).get("data")
+        reponse = reponse if isinstance(reponse, dict) else {}
+        ident, url = reponse.get("publish_id"), reponse.get("upload_url")
+        if not isinstance(ident, str) or not _adresse_sure(url):
+            raise TikTokErreur("Réponse de TikTok illisible.")
+
+        ancien = lire(clip)["brouillon"]
+
+        def noter(arrive: bool) -> None:
+            with self._verrou:
+                brouillon = {"date": _maintenant(), "version": version, "arrive": arrive}
+                _ecrire(clip, {**lire(clip), "brouillon": brouillon})
+
+        for debut, fin in bornes:
+            if fin == total:
+                # Noté avant : si tout s'arrête ici, la vidéo a pu arriver.
+                noter(False)
+            self._envoyer_morceau(url, contenu, debut, fin)
+            self._progression = fin * 100 // total
+        try:
+            arrivee = self._attendre_arrivee(ident)
+        except VideoRefusee:
+            # Aucun brouillon n'a été créé : l'ancien reste le dernier.
+            with self._verrou:
+                _ecrire(clip, {**lire(clip), "brouillon": ancien})
+            raise
+        if not arrivee:
+            raise TikTokErreur(INCERTAIN)
+        noter(True)
+
+    def _envoyer_morceau(self, url: str, contenu: bytes, debut: int, fin: int) -> None:
+        entetes = {
+            "Content-Type": "video/mp4",
+            "Content-Range": f"bytes {debut}-{fin - 1}/{len(contenu)}",
+        }
+        for attente in (*ATTENTES, None):
+            if self._arret.is_set():
+                raise EnvoiAnnule
+            code = _deposer(url, contenu[debut:fin], entetes)
+            if code in (200, 201, 206):
+                return
+            if code and code not in (408, 429) and code < 500:
+                raise TikTokErreur(f"TikTok a abandonné cet envoi (erreur {code}). Recommence.")
+            if attente is not None and self._arret.wait(attente):
+                raise EnvoiAnnule
+        raise tiktok.PanneTikTok("TikTok ne répond plus. Réessaie plus tard.")
+
+    def _attendre_arrivee(self, ident: str) -> bool:
+        """Vrai quand le brouillon est arrivé, faux si TikTok tarde trop."""
+        for attente in ATTENTES_STATUT:
+            if self._arret.wait(attente):
+                return False
+            try:
+                donnees = tiktok.appeler(
+                    URL_STATUT,
+                    donnees={"publish_id": ident},
+                    jeton=self._connexion.jeton_acces(),
+                ).get("data")
+            except tiktok.PanneTikTok:
+                continue
+            statut = donnees.get("status") if isinstance(donnees, dict) else None
+            if statut in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                return True
+            if statut == "FAILED":
+                motif = str(donnees.get("fail_reason", ""))
+                raise VideoRefusee(f"TikTok a refusé la vidéo ({motif or 'sans raison'}).")
+        return False
+
+    def annuler(self, cle: str) -> None:
+        with self._verrou:
+            if self._cle == cle:
+                self._arret.set()
+
+    def executer_si_inactif(self, action: Callable[[], T]) -> T:
+        """Exécute ``action`` sans qu'un envoi puisse commencer pendant."""
+        with self._verrou:
+            if self._cle is not None:
+                raise EnvoiOccupe("Une vidéo est en cours d'envoi sur TikTok.")
+            return action()
+
+    def etat(self, cle: str, clip: Path, version: int | None) -> dict[str, Any]:
         """Ce que la page affiche pour un clip."""
         with self._verrou:
-            return lire(clip)
+            fiche, en_cours = lire(clip), self._cle == cle
+            brouillon = fiche["brouillon"]
+            return {
+                **fiche,
+                "en_cours": en_cours,
+                "progression": self._progression if en_cours else None,
+                "erreur": self._erreurs.get(cle),
+                "brouillon": None
+                if brouillon is None
+                else {
+                    "date": brouillon.get("date"),
+                    "arrive": brouillon.get("arrive") is True,
+                    "actuelle": brouillon.get("version") == version,
+                },
+            }

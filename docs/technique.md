@@ -563,6 +563,13 @@ L'onglet **TikTok** d'**Export** (`envoi_tiktok.py`, `export_tiktok.js`) garde l
 (2 200 caractères au plus) et la date de publication dans `clip_XX.tiktok.json`. La case
 **Publiée sur TikTok** est cochée à la main : Clippah ne lit rien sur TikTok.
 
+**Envoyer en brouillon** dépose la vidéo dans la boîte de réception de l'application TikTok
+(`inbox/video/init`, portée `video.upload`), par morceaux de 10 Mo, puis attend la
+confirmation pendant 2 minutes. La connexion est dans `tiktok.py` : PKCE avec une empreinte
+en hexadécimal, et retour sur `http://127.0.0.1:*/callback/`. La publication directe n'est
+pas utilisée : sans validation elle reste privée, et TikTok ne valide pas les outils faits
+pour ses propres comptes.
+
 ## Page « Stockage »
 
 Depuis le lien **Stockage** en haut des écrans de tri et **Nouvelle VOD** (ou
