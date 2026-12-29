@@ -923,7 +923,12 @@ def create_app(
     def api_export_tiktok_pc(vod: str, debut: str, fin: str):
         """Prépare la publication à la main depuis le PC ; rien n'est envoyé."""
         clip = clip_demande(vod, debut, fin)
-        if file_export.etat(clip.cle, clip.video)["etat"] != "prete":
+        etat = file_export.etat(clip.cle, clip.video)["etat"]
+        deja = file_youtube.par_clip().get(clip.cle, {}).get("etat")
+        # Une vidéo déjà sur YouTube peut partir telle quelle, même retouchée depuis.
+        if etat != "prete" and not (
+            etat == "a-refaire" and deja in (file_attente.PROGRAMME, file_attente.PUBLIE)
+        ):
             return jsonify({"erreur": "Crée ou refais d'abord la vidéo."}), 409
         try:
             # Sinon, le brouillon automatique ferait un doublon.

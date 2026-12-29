@@ -156,7 +156,7 @@
   function choixTiktok(clip) {
     const suivi = clip.tiktok;
     if (clip.tiktok_publiee) {
-      return creer("p", "aide", "✓ Fait sur TikTok");
+      return null;
     }
     if (clip.tiktok_en_cours) {
       return creer("p", "aide", "Envoi du brouillon sur TikTok…");
@@ -179,7 +179,7 @@
     const champ = document.createElement("input");
     champ.type = "checkbox";
     champ.checked = suivi?.etat === "prevu";
-    champ.setAttribute("aria-label", `Envoyer aussi sur TikTok : « ${clip.titre} »`);
+    champ.setAttribute("aria-label", `Brouillon TikTok automatique : « ${clip.titre} »`);
     champ.addEventListener("change", async () => {
       affiche = "";
       if (!(await agir("tiktok", { id: clip.id, voulu: champ.checked }))) {
@@ -187,7 +187,7 @@
         champ.checked = suivi?.etat === "prevu";
       }
     });
-    etiquette.append(champ, creer("span", "", actif ? "Envoyer aussi sur TikTok" : "Envoyer en brouillon sur TikTok"));
+    etiquette.append(champ, creer("span", "", actif ? "Brouillon TikTok automatique, sur le téléphone" : "Envoyer en brouillon sur TikTok"));
     bloc.append(etiquette);
     return bloc;
   }
@@ -212,8 +212,16 @@
   // Tout faire sur le PC : l'utilisateur glisse la vidéo et colle le texte dans TikTok Studio.
   function tiktokPc(clip) {
     const bloc = creer("div", "file-tiktok-pc");
-    const bouton = (texte, action) => {
-      const cree = creer("button", "lien-copier", texte);
+    const suite = clip.tiktok_publiee
+      ? "✓ fait"
+      : clip.tiktok?.etat === "parti"
+      ? "brouillon à publier"
+      : clip.tiktok?.etat === "prevu"
+      ? "brouillon prévu"
+      : "à faire";
+    bloc.append(creer("span", `badge ${clip.tiktok_publiee ? "garder" : "a-trier"}`, `TikTok : ${suite}`));
+    const bouton = (texte, action, classe = "lien-copier") => {
+      const cree = creer("button", classe, texte);
       cree.type = "button";
       cree.setAttribute("aria-label", `${texte} : « ${clip.titre} »`);
       cree.addEventListener("click", () => action().catch((erreur) => afficherMessage(erreur.message, true)));
@@ -223,7 +231,7 @@
       bouton("Pas encore fait", () => agirTiktok(clip, "/publiee", { publiee: false }));
       return bloc;
     }
-    bouton("Publier sur TikTok depuis le PC", async () => {
+    bouton("Exporter sur TikTok", async () => {
       const copie = await copierTexte(clip);
       const prevu = clip.tiktok?.etat === "prevu";
       await agirTiktok(clip, "/pc", {});
@@ -234,7 +242,7 @@
         }`
       );
       message.scrollIntoView({ block: "nearest" });
-    });
+    }, "bouton secondaire");
     bouton("Copier le texte", async () => {
       const copie = await copierTexte(clip);
       afficherMessage(copie ? "Titre et description copiés." : "Copie impossible.", !copie);
@@ -413,6 +421,9 @@
     rendreClavier();
     const total = etat.attente.length + etat.partis.length;
     element("file-vide").hidden = total > 0;
+    const aFaire = etat.partis.filter((clip) => clip.tiktok_url && !clip.tiktok_publiee && !clip.tiktok).length;
+    element("tiktok-a-faire").hidden = aFaire === 0;
+    element("tiktok-a-faire").textContent = `TikTok : ${compter(aFaire, "vidéo")} à exporter. Clique sur « Exporter sur TikTok », puis sur « C'est fait ».`;
     element("file-resume").textContent = etat.derniere
       ? `${compter(total, "short")}, le dernier ${dateLisible(etat.derniere)}`
       : "Prépare tes prochains shorts, YouTube les publie tout seul.";

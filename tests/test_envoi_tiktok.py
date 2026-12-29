@@ -231,3 +231,24 @@ def test_publier_depuis_le_pc_ouvre_sans_rien_envoyer(client, faux, clip, monkey
     monkeypatch.setattr(etat, "etat", lambda *_: {"etat": "absente", "erreur": None, "version": None})
     assert client.post(f"{URL}/pc").status_code == 409
     assert len(ouverts) == 1
+
+
+def test_video_programmee_exportable_meme_retouchee(client, faux, monkeypatch) -> None:
+    ouverts = []
+    monkeypatch.setattr(envoi_tiktok, "ouvrir_sur_pc", ouverts.append)
+    extensions = client.application.extensions
+    monkeypatch.setattr(
+        extensions["file_export"], "etat",
+        lambda *_: {"etat": "a-refaire", "erreur": None, "version": 1},
+    )  # fmt: skip
+    assert client.post(f"{URL}/pc").status_code == 409
+    cle = client.get("/api/export").get_json()["clips"][0]["cle"]
+    extensions["file_youtube"]._elements.append(
+        {"id": "a", "cle": cle, "titre": "Titre", "etat": "programme",
+         "date": "2099-01-01T17:00:00Z", "video": "yt1", "version": 1}
+    )  # fmt: skip
+    assert client.post(f"{URL}/pc").status_code == 200
+    assert len(ouverts) == 1
+    element = client.get("/api/file").get_json()["partis"][0]
+    assert element["tiktok_url"] == URL and element["tiktok_publiee"] is False
+    assert element["tiktok"] is None and element["legende"] == "Titre"

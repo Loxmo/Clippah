@@ -1788,9 +1788,16 @@ kbd {
   cursor: pointer;
 }
 
+.export-sortie {
+  color: var(--second);
+  font-size: 0.875rem;
+}
+
 .file-tiktok-pc {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  margin-top: 0.4rem;
   gap: 0.25rem 1rem;
 }
 

@@ -157,9 +157,10 @@ Rien ne part sans ta confirmation, et un clip ajouté ensuite attend un nouveau 
 annuler une sortie ou changer sa date, passe par YouTube Studio : Clippah suit le
 changement.
 
-**Publier depuis le PC** copie le texte, ouvre TikTok Studio dans ton navigateur et montre
+**Exporter sur TikTok** copie le texte, ouvre TikTok Studio dans ton navigateur et montre
 la vidéo dans l'Explorateur : glisse-la, colle, puis programme-la à l'heure du Short. TikTok
-la publie ensuite tout seul, même PC éteint. TikTok permet de programmer jusqu'à 10 jours à l'avance, 30 sur certains comptes.
+la publie ensuite tout seul, même PC éteint. La limite est de 10 ou 30 jours à l'avance
+selon les comptes. La file montre ce qui reste à faire ; clique sur **C'est fait** après.
 
 **Envoyer aussi sur TikTok** dépose la même vidéo dans tes brouillons TikTok à l'heure où le Short
 sort ; tu la publies ensuite depuis ton téléphone. TikTok ne reçoit pas de texte : un

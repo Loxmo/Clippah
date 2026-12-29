@@ -59,10 +59,16 @@ window.OngletTikTok = ({
     const copie = await navigator.clipboard.writeText(texte).then(() => true, () => false);
     boutonPc.disabled = true;
     if (await envoyer("/pc", { method: "POST" })) {
+      const sortie = clipActuel().file?.actif && clipActuel().file.date;
+      const heure = sortie && new Date(sortie) > new Date()
+        ? ` Programme-la pour ${new Date(sortie).toLocaleString("fr-FR", {
+            weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+          })}.`
+        : "";
       dire(
-        copie && texte
+        (copie && texte
           ? "Texte copié. Glisse la vidéo de l'Explorateur dans TikTok Studio, clique dans la description, puis Ctrl + A et Ctrl + V."
-          : "Glisse la vidéo de l'Explorateur dans TikTok Studio. Le texte n'a pas été copié."
+          : "Glisse la vidéo de l'Explorateur dans TikTok Studio. Le texte n'a pas été copié.") + heure
       );
     }
     maj();

@@ -1238,7 +1238,31 @@
     return [texte, file.actif && file.message, tiktok].filter(Boolean).join(" ");
   }
 
+  function texteSortie({ file, tiktok }) {
+    if (!file?.date || !["attente", "confirme", "incertain", "programme", "publie"].includes(file.etat)) {
+      return "";
+    }
+    const date = new Date(file.date).toLocaleString("fr-FR", {
+      weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+    });
+    const debut = {
+      attente: "Sortie prévue, à confirmer :",
+      publie: "Sorti sur YouTube :",
+    }[file.etat] || "Sortie YouTube :";
+    const suite = tiktok.publiee
+      ? "✓ fait"
+      : tiktok.brouillon
+      ? "brouillon à publier"
+      : file.tiktok?.etat === "prevu"
+      ? "brouillon prévu à la même heure"
+      : "à faire";
+    return `${debut} ${date}. TikTok : ${suite}.`;
+  }
+
   function majFile(clip) {
+    const sortie = texteSortie(clip);
+    element("export-sortie").textContent = sortie;
+    element("export-sortie").hidden = !sortie;
     const dedans = Boolean(clip.file?.actif);
     boutonFile.hidden = dedans;
     boutonFile.disabled =
