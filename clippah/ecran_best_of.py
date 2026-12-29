@@ -362,6 +362,12 @@ def _poser_image(entree: int, rang: int, element: dict[str, Any]) -> tuple[str, 
     x, y = f"{element['x'] * LARGEUR:.1f}-w/2", f"{element['y'] * HAUTEUR:.1f}-h/2"
     filtre = f"[{entree}:v]format=rgba,scale={round(taille * LOGO_FORME)}:{taille}"
     filtre += ":force_original_aspect_ratio=decrease:flags=lanczos"
+    # Avant le zoom : le fondu refuse une image qui change de taille.
+    if animation != "aucune":
+        filtre += (
+            f",fade=t=in:st={debut:.3f}:d={arrivee:.3f}:alpha=1"
+            f",fade=t=out:st={fin - depart:.3f}:d={depart:.3f}:alpha=1"
+        )
     # Va de 0 à 1 pendant l'arrivée.
     part = f"min(max((t-{debut:.3f})/{arrivee:.3f},0),1)"
     if animation == "monte":
@@ -371,11 +377,6 @@ def _poser_image(entree: int, rang: int, element: dict[str, Any]) -> tuple[str, 
     elif animation == "zoom":
         facteur = f"({ZOOM}+{1 - ZOOM:g}*{part})"
         filtre += f",scale=w='max(2,iw*{facteur})':h='max(2,ih*{facteur})':eval=frame"
-    if animation != "aucune":
-        filtre += (
-            f",fade=t=in:st={debut:.3f}:d={arrivee:.3f}:alpha=1"
-            f",fade=t=out:st={fin - depart:.3f}:d={depart:.3f}:alpha=1"
-        )
     return (
         f"{filtre}[i{rang}]",
         f"overlay=x='{x}':y='{y}':enable='between(t,{debut:.3f},{fin:.3f})'",

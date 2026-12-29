@@ -338,6 +338,9 @@ def test_de_l_intro_a_l_envoi_prive(client, faux, tmp_path, monkeypatch) -> None
     assert etat["creation"]["erreur"] is None and etat["video"]["actuelle"]
     video = client.get(f"{etat['video']['url']}&telecharger=1")
     assert "Best of VOD du 26_12.mp4" in video.headers["Content-Disposition"]
+    # Windows ne peut pas effacer une vidéo encore ouverte par ce téléchargement.
+    assert video.data
+    video.close()
 
     # Une grosse vidéo part sans être chargée en mémoire.
     monkeypatch.setattr(test_envoi_youtube, "TAILLE", len(video.data))
