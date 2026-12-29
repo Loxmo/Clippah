@@ -421,6 +421,10 @@ class ChoiceStore:
         try:
             with self.path.open(encoding="utf-8-sig", newline="") as handle:
                 lecteur = csv.DictReader(handle)
+                colonnes = lecteur.fieldnames
+                if colonnes and not set(CHAMPS_CHOIX[:4]) <= set(colonnes):
+                    # Réenregistré par Excel avec des « ; », par exemple.
+                    raise csv.Error("colonnes attendues absentes")
                 for ligne in lecteur:
                     if not ligne:
                         continue

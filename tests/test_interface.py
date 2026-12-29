@@ -904,3 +904,15 @@ def test_accessibilite_commune(arbre: dict[str, Path]) -> None:
     # Une suppression définitive ne part pas d'un simple appui sur Entrée.
     js = client.get("/static/stockage.js").get_data(as_text=True)
     assert "boutonAnnuler.focus()" in js and "boutonConfirmer.focus()" not in js
+
+
+def test_choix_reenregistre_par_excel_n_est_pas_efface(tmp_path: Path) -> None:
+    chemin = tmp_path / "choix.csv"
+    ChoiceStore(chemin).set("vod", 0.0, 10.0, "garder")
+    contenu = chemin.read_text(encoding="utf-8").replace(",", ";")
+    chemin.write_text(contenu, encoding="utf-8")
+
+    with pytest.raises(OSError, match="illisible"):
+        ChoiceStore(chemin).set("vod", 20.0, 30.0, "jeter")
+
+    assert chemin.read_text(encoding="utf-8") == contenu

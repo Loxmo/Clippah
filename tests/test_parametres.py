@@ -256,3 +256,32 @@ def test_page_parametres_sans_bouton_enregistrer(client) -> None:
 
     assert 'type="submit"' not in html
     assert "s'enregistrent tout seuls" in html
+
+
+def test_reglages_abimes_copies_avant_d_etre_remplaces(tmp_path: Path) -> None:
+    parametres = Parametres(tmp_path)
+    parametres.fichier.write_text('{"texte": "Abonne-toi", ', encoding="utf-8")
+
+    parametres.enregistrer({"duree": 3})
+
+    copie = tmp_path / "parametres.abime.json"
+    assert copie.read_text(encoding="utf-8") == '{"texte": "Abonne-toi", '
+    assert parametres.lire()["duree"] == 3
+
+
+def test_reglages_impossibles_a_lire_ne_sont_pas_remplaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parametres = Parametres(tmp_path)
+    parametres.enregistrer({"texte": "Abonne-toi"})
+    avant = parametres.fichier.read_bytes()
+
+    def refuser(chemin: Path) -> bytes:
+        raise PermissionError("fichier ouvert ailleurs")
+
+    with monkeypatch.context() as contexte:
+        contexte.setattr(Path, "read_bytes", refuser)
+        with pytest.raises(PermissionError):
+            parametres.enregistrer({"duree": 3})
+
+    assert parametres.fichier.read_bytes() == avant

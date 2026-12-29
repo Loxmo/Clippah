@@ -192,9 +192,21 @@ class Parametres:
         with self._verrou:
             return self._enregistrer(donnees)
 
+    def _proteger(self) -> None:
+        """Ne laisse pas des réglages illisibles être remplacés sans copie."""
+        try:
+            contenu = self.fichier.read_bytes()
+        except FileNotFoundError:
+            return  # Une autre erreur empêche l'enregistrement : rien n'est perdu.
+        try:
+            _valider(json.loads(contenu.decode("utf-8")))
+        except ValueError:
+            self.fichier.with_name("parametres.abime.json").write_bytes(contenu)
+
     def _enregistrer(self, donnees: Any) -> dict[str, Any]:
         if isinstance(donnees, dict):
             # Une partie absente garde ses réglages actuels.
+            self._proteger()
             donnees = {**self.lire(), **donnees}
         reglages = _valider(donnees)
         if reglages["active"] and not reglages["texte"] and not self.logo.is_file():
