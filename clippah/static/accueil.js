@@ -7,17 +7,16 @@
   const adresses = page.dataset;
   const DELAI = 60000;
 
-  const formatDate = new Intl.DateTimeFormat("fr-FR", {
-    weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
-  });
   const formatCourt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const compter = (total, mot) => `${formats.entier(total)} ${mot}${total > 1 ? "s" : ""}`;
 
+  // Le nombre, quand il y en a un, est détaché de la phrase pour se lire d'un coup d'œil.
   function tache(texte, action, adresse, alerte = false) {
     const item = creer("li", undefined, alerte ? "alerte" : undefined);
+    const [, nombre, suite] = texte.match(/^(\d[\d\s]*) (.+)$/) || [];
     const lien = creer("a", action, "bouton secondaire");
     lien.href = adresse;
-    item.append(creer("span", texte), lien);
+    item.append(creer("strong", nombre || (alerte ? "!" : "✓")), creer("span", suite || texte), lien);
     return item;
   }
 
@@ -33,7 +32,7 @@
       taches.push(tache("La dernière analyse de VOD a échoué.", "Voir pourquoi", adresses.vod, true));
     }
     if (donnees.analyse.en_cours) {
-      taches.push(tache("Une VOD est en cours d'analyse.", "Suivre", adresses.vod));
+      taches.push(tache("1 VOD en cours d'analyse", "Suivre", adresses.vod));
     }
     if (donnees.a_trier) {
       taches.push(tache(`${compter(donnees.a_trier, "clip")} à trier`, "Trier", adresses.tri));
@@ -48,16 +47,18 @@
       taches.push(tache(`${compter(donnees.a_programmer, "clip")} dans la file, à programmer`, "Programmer", adresses.file));
     }
     if (donnees.stats.nouveau) {
-      taches.push(tache("Le résumé de la semaine est prêt.", "Lire", adresses.stats));
+      taches.push(tache("1 résumé de la semaine à lire", "Lire", adresses.stats));
     }
     if (!taches.length) {
       taches.push(tache("Tout est fait. Prochaine étape : un nouveau live.", "Générer des clips", adresses.vod));
     }
+    // Un seul bouton plein : la première chose à faire.
+    taches[0].querySelector(".bouton").className = "bouton action";
     element("liste-faire").replaceChildren(...taches);
   }
 
   function tuile(nom, valeur, note) {
-    const bloc = creer("div", undefined, "tuile-stat");
+    const bloc = creer("div");
     bloc.append(creer("span", nom), creer("strong", valeur));
     if (note) {
       bloc.append(creer("small", note));
@@ -98,14 +99,21 @@
     afficherChaine(stats);
     remplir("liste-sorties", donnees.prochaines.map((sortie) => {
       const item = creer("li");
-      item.append(creer("strong", sortie.titre), creer("small", formatDate.format(new Date(sortie.date)) + (sortie.etat === "programme" ? "" : ", pas encore envoyée")));
+      const infos = creer("div");
+      infos.append(
+        creer("strong", sortie.titre),
+        creer("small", Dates.phrase(sortie.date) + (sortie.etat === "programme" ? "" : ", pas encore envoyée")),
+      );
+      item.append(Dates.tuile(sortie.date), infos);
       return item;
     }), "Aucune sortie programmée.");
     remplir("liste-vues", stats.videos.map((video) => {
       const item = creer("li");
       const lien = creer("a", video.titre);
       lien.href = `${adresses.stats}#video=${encodeURIComponent(video.id)}`;
-      item.append(lien, creer("small", `${compter(video.vues, "vue")}, ${compter(video.likes || 0, "like")}`));
+      const vues = creer("span", undefined, "accueil-mesure");
+      vues.append(creer("strong", formats.entier(video.vues)), creer("small", video.vues > 1 ? "vues" : "vue"));
+      item.append(lien, vues);
       return item;
     }), "Aucune vidéo publique pour l'instant.");
     remplir("liste-lives", donnees.lives.map((live) => {
@@ -114,10 +122,12 @@
       const barre = creer("span", undefined, "barre-valeur");
       barre.style.width = `${(100 * live.tries) / live.total}%`;
       piste.append(barre);
+      const reste = live.total - live.tries;
       item.append(
         creer("strong", live.nom),
-        creer("small", `${live.tries} sur ${live.total} triés, ${compter(live.gardes, "gardé")}, ${compter(live.publies, "envoyé")} sur YouTube`),
+        creer("span", reste ? `${live.tries} sur ${live.total} triés` : "✓ Tout trié", reste ? undefined : "fini"),
         piste,
+        creer("small", `${compter(live.gardes, "gardé")}, ${compter(live.publies, "envoyé")} sur YouTube`),
       );
       return item;
     }), "Aucun clip pour l'instant.");

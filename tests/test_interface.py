@@ -873,3 +873,11 @@ def test_un_choix_non_enregistre_n_est_pas_retenu(
     with pytest.raises(OSError):
         store.retirer("vod1", 1.0, 2.0)
     assert store.choix_pour("vod1", 1.0, 2.0) == "garder"
+
+
+def test_dates_de_sortie_communes(arbre: dict[str, Path]) -> None:
+    client = create_app(arbre["clips"], arbre["choix"]).test_client()
+    for page, script in (("/", "accueil.js"), ("/file-attente", "file_attente.js")):
+        html = client.get(page).get_data(as_text=True)
+        assert html.index("dates.js") < html.index(script)
+        assert "Dates.tuile" in client.get(f"/static/{script}").get_data(as_text=True)

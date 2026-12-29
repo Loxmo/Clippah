@@ -8,6 +8,7 @@
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
   <script src="{{ url_for('static', filename='graphiques.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='dates.js') }}" defer></script>
   <script src="{{ url_for('static', filename='accueil.js') }}" defer></script>
 </head>
 <body class="clippah">
@@ -34,38 +35,42 @@
     </div>
 
     <div class="accueil-grille">
-      <section class="panneau accueil-large" aria-labelledby="titre-faire">
-        <h2 id="titre-faire">À faire</h2>
-        <ul id="liste-faire" class="accueil-faire"></ul>
-      </section>
+      <div class="accueil-colonne">
+        <section class="panneau" aria-labelledby="titre-faire">
+          <h2 id="titre-faire">À faire</h2>
+          <ul id="liste-faire" class="accueil-faire"></ul>
+        </section>
 
-      <section class="panneau accueil-large" aria-labelledby="titre-chaine">
-        <div class="file-section-entete">
-          <h2 id="titre-chaine">Ta chaîne</h2>
-          <a href="{{ url_for('page_stats') }}">Toutes les stats</a>
-        </div>
-        <div id="chaine-chiffres" class="tuiles"></div>
-        <div id="chaine-courbe"></div>
-        <p id="chaine-note" class="aide"></p>
-      </section>
+        <section class="panneau" aria-labelledby="titre-chaine">
+          <div class="file-section-entete">
+            <h2 id="titre-chaine">Ta chaîne</h2>
+            <a class="lien-discret" href="{{ url_for('page_stats') }}">Toutes les stats</a>
+          </div>
+          <div id="chaine-chiffres" class="chiffres"></div>
+          <div id="chaine-courbe"></div>
+          <p id="chaine-note" class="aide"></p>
+        </section>
 
-      <section class="panneau" aria-labelledby="titre-sorties">
-        <div class="file-section-entete">
-          <h2 id="titre-sorties">Prochaines sorties</h2>
-          <a href="{{ url_for('page_file_attente') }}">File d'attente</a>
-        </div>
-        <ol id="liste-sorties" class="accueil-liste"></ol>
-      </section>
+        <section class="panneau" aria-labelledby="titre-lives">
+          <h2 id="titre-lives">Tes lives</h2>
+          <ul id="liste-lives" class="accueil-lives"></ul>
+        </section>
+      </div>
 
-      <section class="panneau" aria-labelledby="titre-vues">
-        <h2 id="titre-vues">Tes vidéos les plus vues</h2>
-        <ol id="liste-vues" class="accueil-liste"></ol>
-      </section>
+      <div class="accueil-colonne">
+        <section class="panneau" aria-labelledby="titre-sorties">
+          <div class="file-section-entete">
+            <h2 id="titre-sorties">Prochaines sorties</h2>
+            <a class="lien-discret" href="{{ url_for('page_file_attente') }}">File d'attente</a>
+          </div>
+          <ol id="liste-sorties" class="accueil-sorties"></ol>
+        </section>
 
-      <section class="panneau accueil-large" aria-labelledby="titre-lives">
-        <h2 id="titre-lives">Tes lives</h2>
-        <ul id="liste-lives" class="accueil-lives"></ul>
-      </section>
+        <section class="panneau" aria-labelledby="titre-vues">
+          <h2 id="titre-vues">Tes vidéos les plus vues</h2>
+          <ol id="liste-vues" class="accueil-vues"></ol>
+        </section>
+      </div>
     </div>
   </main>
 </body>

@@ -127,7 +127,7 @@
   }
 
   function lien(texte, adresse, externe) {
-    const cree = creer("a", "bouton secondaire", texte);
+    const cree = creer("a", `bouton ${externe ? "discret" : "secondaire"}`, texte);
     cree.href = adresse;
     if (externe) {
       cree.target = "_blank";
@@ -139,15 +139,15 @@
   function texteDate(clip) {
     if (clip.etat === "attente") {
       const reserve = etat.jours_connus ? "" : " (jour à vérifier)";
-      return clip.date ? `Prévu ${dateLisible(clip.date)}${reserve}` : clip.raison;
+      return clip.date ? `Prévu ${Dates.phrase(clip.date)}${reserve}` : clip.raison;
     }
     if (clip.etat === "publie") {
-      return `Sorti ${dateLisible(clip.date)}`;
+      return `Sorti ${Dates.phrase(clip.date)}`;
     }
     if (["annule", "supprime", "refuse"].includes(clip.etat)) {
-      return `Était prévu ${dateLisible(clip.date)}`;
+      return `Était prévu ${Dates.phrase(clip.date)}`;
     }
-    return `Sortie ${dateLisible(clip.date)}`;
+    return `Sortie ${Dates.phrase(clip.date)}`;
   }
 
   function ligne(clip, index) {
@@ -205,10 +205,7 @@
     if (!["envoi", "programme"].includes(clip.etat)) {
       actions.append(boutonIcone("✕", `Retirer « ${clip.titre} » de la file`, () => retirer(clip)));
     }
-    if (clip.etat === "attente") {
-      cree.append(creer("span", "file-rang", String(index + 1)));
-    }
-    cree.append(apercu(clip), infos);
+    cree.append(Dates.tuile(clip.date), apercu(clip), infos);
     if (badge) {
       cree.append(creer("span", `badge ${badge[0]}`, badge[1]));
     }
@@ -221,6 +218,7 @@
     observateur.takeRecords();
     liste.replaceChildren(...clips.map(ligne));
     element(`section-${nom}`).hidden = clips.length === 0;
+    element(`compte-${nom}`).textContent = String(clips.length);
   }
 
   function jourPris(sortie) {
@@ -266,8 +264,13 @@
     element("section-pris").hidden = ailleurs.length === 0;
     element("liste-pris").replaceChildren(
       ...ailleurs.map((sortie) => {
-        const cree = jourPris(sortie);
-        cree.append(lien("YouTube Studio", sortie.studio_url, true));
+        const cree = creer("li", "file-ligne");
+        const infos = creer("div", "file-infos");
+        infos.append(
+          creer("p", "file-nom", sortie.titre),
+          creer("p", "file-date", `Sortie ${Dates.phrase(sortie.date)}`)
+        );
+        cree.append(Dates.tuile(sortie.date), infos, lien("YouTube Studio", sortie.studio_url, true));
         return cree;
       })
     );

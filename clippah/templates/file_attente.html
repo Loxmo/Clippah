@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='dates.js') }}" defer></script>
   <script src="{{ url_for('static', filename='file_attente.js') }}" defer></script>
 </head>
 <body class="clippah">
@@ -59,14 +60,14 @@
     </p>
 
     <section id="section-attente" aria-labelledby="titre-attente" hidden>
-      <h2 id="titre-attente" class="file-titre">À programmer</h2>
+      <h2 id="titre-attente" class="file-titre">À programmer <span id="compte-attente" class="file-compte"></span></h2>
       <p class="aide">Glisse les clips pour changer l'ordre. Rien ne part tant que tu n'as pas confirmé.</p>
       <ol id="liste-attente" class="liste-file"></ol>
     </section>
 
     <section id="section-partis" aria-labelledby="titre-partis" hidden>
       <div class="file-section-entete">
-        <h2 id="titre-partis" class="file-titre">Programmés</h2>
+        <h2 id="titre-partis" class="file-titre">Programmés <span id="compte-partis" class="file-compte"></span></h2>
         <button id="btn-arreter" class="bouton secondaire" type="button" hidden>Arrêter les envois restants</button>
       </div>
       <ol id="liste-partis" class="liste-file"></ol>
@@ -75,11 +76,11 @@
     <section id="section-pris" aria-labelledby="titre-pris" hidden>
       <h2 id="titre-pris" class="file-titre">Jours pris par d'autres vidéos</h2>
       <p class="aide">Toutes les vidéos de ta chaîne comptent, pas seulement les Shorts.</p>
-      <ul id="liste-pris" class="liste-pris"></ul>
+      <ul id="liste-pris" class="liste-file"></ul>
     </section>
 
     <section id="section-termines" aria-labelledby="titre-termines" hidden>
-      <h2 id="titre-termines" class="file-titre">Terminés</h2>
+      <h2 id="titre-termines" class="file-titre">Terminés <span id="compte-termines" class="file-compte"></span></h2>
       <ol id="liste-termines" class="liste-file"></ol>
     </section>
   </main>
