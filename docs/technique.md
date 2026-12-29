@@ -504,8 +504,9 @@ nouvelle VOD :
   ensuite transcrit automatiquement avec `whisper-cli` (Vulkan,
   `large-v3-turbo`, `-l fr`, `-ojf`, `-otxt`) puis `sous_titres.py` produit
   `clip_XX.srt` (mêmes réglages que le parcours manuel, WAV mono 16 kHz
-  temporaire). Si la transcription échoue, les vidéos sont conservées et
-  l'erreur s'affiche dans l'état.
+  temporaire). Les clips sont donnés cinq par cinq à `whisper-cli`, qui ne charge
+  alors le modèle qu'une fois ; un groupe en échec est refait clip par clip. Si la
+  transcription échoue, les vidéos sont conservées et l'erreur s'affiche dans l'état.
 
 Sécurité : l'interface reste sur `127.0.0.1` uniquement (`debug=False`, pas
 d'option `--host`). Toute requête dont l'en-tête `Host` n'est pas
