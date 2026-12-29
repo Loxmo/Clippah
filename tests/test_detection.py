@@ -548,3 +548,13 @@ def test_repartition_plafonne_globalement_au_nombre_de_pics_par_tranche() -> Non
     assert [clip.peak_time for clip in clips] == [
         60.0, 160.0, 260.0, 360.0, 460.0
     ]
+
+
+def test_repartir_avec_moins_de_clips_que_de_tranches() -> None:
+    peaks = [synthetic_peak(time=t, score=10.0) for t in (50.0, 150.0, 250.0)]
+
+    clips = select_clips_per_slice(
+        peaks, video_duration=300.0, clip_duration=30.0, max_clips=3
+    )
+
+    assert [clip.peak_time for clip in clips] == [50.0, 150.0, 250.0]

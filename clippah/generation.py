@@ -470,6 +470,9 @@ def _valider_generation(
     if not isinstance(donnees, dict):
         raise ValueError("corps JSON attendu")
     vod = donnees.get("vod")
+    if isinstance(vod, str):
+        # Windows met des guillemets avec « Copier en tant que chemin d'accès ».
+        vod = vod.strip().strip('"')
     if not isinstance(vod, str) or not vod.strip():
         raise ValueError("chemin de VOD manquant")
     debut_brut = donnees.get("debut", "00:00")

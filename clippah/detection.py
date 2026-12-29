@@ -380,6 +380,7 @@ def select_clips_per_slice(
     à la tranche contenant son instant (une borne intérieure appartient à la
     tranche suivante). Chaque tranche fournit au plus ``max_clips //
     slice_count`` clips ; une tranche sans pic n'est pas complétée.
+    Avec ``max_clips`` plus petit que ``slice_count``, il y a une tranche par clip.
 
     Les candidats sont examinés par score décroissant (puis par instant
     croissant), tous les clips déjà retenus étant pris en compte : un clip
@@ -396,9 +397,9 @@ def select_clips_per_slice(
     if max_clips <= 0:
         return []
 
+    # Moins de clips que de tranches : une tranche par clip, sinon aucun clip.
+    slice_count = min(slice_count, max_clips)
     per_slice_limit = max_clips // slice_count
-    if per_slice_limit <= 0:
-        return []
 
     inner_boundaries = [
         video_duration * index / slice_count

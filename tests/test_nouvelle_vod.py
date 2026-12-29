@@ -1070,3 +1070,9 @@ def test_deux_echecs_sont_tous_les_deux_signales(
     assert fin["sans_sous_titres"] is False
     assert "sans modele (test)" in fin["message"]
     assert "sans encodeur (test)" in fin["message"]
+
+
+def test_chemin_colle_avec_les_guillemets_de_windows(tmp_path: Path) -> None:
+    vod = tmp_path / "ma vod.mp4"
+
+    assert generation._valider_generation({"vod": f' "{vod}" '})[0] == str(vod)
