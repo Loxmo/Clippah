@@ -31,7 +31,7 @@ NOMS = {
 }
 # Durées habituelles en secondes : par minute de VOD, puis par clip de 30 s.
 PAR_MINUTE = {"son": 0.25, "moments": 0.06}
-PAR_CLIP = {"texte": 6.0, "decoupe": 7.0, "transcription": 2.3, "verticales": 8.0}
+PAR_CLIP = {"texte": 6.0, "decoupe": 7.0, "transcription": 1.1, "verticales": 8.0}
 MINUTES_INCONNUES = 90.0  # avant que clips.py ait lu la durée de la VOD
 
 # Un temps restant n'est donné qu'après ce délai, et si des nouvelles arrivent.

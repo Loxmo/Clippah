@@ -3,7 +3,7 @@
 Mêmes réglages que le parcours manuel documenté dans docs/technique.md :
 - extraction audio WAV mono 16 kHz par FFmpeg ;
 - whisper-cli Vulkan avec le modèle large-v3-turbo, en français, sorties JSON
-  complète (``-ojf``) et texte (``-otxt``) ;
+  complète (``-ojf``) et texte (``-otxt``), par lots de clips ;
 - ajustement du JSON en SRT par ``sous_titres.py`` (2 lignes de 42 caractères
   maximum, durée de 0,8 à 6 s) ;
 - calage des horaires sur la voix par ``calage.py``.
@@ -11,7 +11,7 @@ Mêmes réglages que le parcours manuel documenté dans docs/technique.md :
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 import csv
 import os
 from pathlib import Path
@@ -24,6 +24,9 @@ from calage import CalageError, caler_fichiers
 from commun import noms_des_clips
 
 MODELE_FILENAME = "ggml-large-v3-turbo.bin"
+# Clips transcrits par un même whisper-cli : charger le modèle prend plus de temps
+# qu'écouter un clip. Un petit lot laisse l'avancement bouger.
+LOT = 5
 
 
 class TranscriptionError(RuntimeError):
@@ -109,6 +112,28 @@ def _executer(
         )
 
 
+def commande_wav(ffmpeg: str, video: Path, wav: Path) -> list[str]:
+    return [
+        ffmpeg, "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", str(wav)
+    ]  # fmt: skip
+
+
+def commande_whisper(
+    whisper_cli: str | Path,
+    modele: str | Path,
+    fichiers: Sequence[tuple[Path, Path]],
+    *sorties: str,
+) -> list[str]:
+    """Transcrit chaque ``(wav, base)`` ; ``base`` est le nom des sorties, sans extension."""
+    commande = [str(whisper_cli), "-m", str(modele)]
+    for wav, _ in fichiers:
+        commande += ["-f", str(wav)]
+    commande += ["-l", "fr", *sorties]
+    for _, base in fichiers:
+        commande += ["-of", str(base)]
+    return commande
+
+
 def transcrire_clip(
     video: str | Path,
     dossier_clip: str | Path,
@@ -121,8 +146,12 @@ def transcrire_clip(
     script_sous_titres: str | Path,
     env: dict[str, str],
     dossier_temporaire: str | Path,
+    deja_transcrit: bool = False,
 ) -> None:
-    """Extrait l'audio, transcrit un clip et écrit son SRT ajusté."""
+    """Extrait l'audio, transcrit un clip et écrit son SRT ajusté.
+
+    ``deja_transcrit`` : le WAV, le JSON et le texte viennent de ``_transcrire_lot``.
+    """
     video_path = Path(video)
     dossier = Path(dossier_clip)
     wav = Path(dossier_temporaire) / f"{clip_id}.wav"
@@ -131,44 +160,21 @@ def transcrire_clip(
     txt_path = dossier / f"{clip_id}.txt"
     srt_path = dossier / f"{clip_id}.srt"
 
-    _executer(
-        [
-            ffmpeg,
-            "-y",
-            "-i",
-            str(video_path),
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            str(wav),
-        ],
-        env=env,
-        etape=f"Extraction audio de {clip_id}",
-    )
-    if not wav.is_file():
-        raise TranscriptionError(
-            f"Extraction audio de {clip_id} : fichier WAV absent"
+    if not deja_transcrit:
+        _executer(
+            commande_wav(ffmpeg, video_path, wav),
+            env=env,
+            etape=f"Extraction audio de {clip_id}",
         )
-
-    _executer(
-        [
-            str(whisper_cli),
-            "-m",
-            str(modele),
-            "-f",
-            str(wav),
-            "-l",
-            "fr",
-            "-ojf",
-            "-otxt",
-            "-of",
-            str(base),
-        ],
-        env=env,
-        etape=f"Transcription de {clip_id}",
-    )
+        if not wav.is_file():
+            raise TranscriptionError(
+                f"Extraction audio de {clip_id} : fichier WAV absent"
+            )
+        _executer(
+            commande_whisper(whisper_cli, modele, [(wav, base)], "-ojf", "-otxt"),
+            env=env,
+            etape=f"Transcription de {clip_id}",
+        )
     if not json_path.is_file():
         raise TranscriptionError(
             f"Transcription de {clip_id} : fichier JSON absent ({json_path.name})"
@@ -193,6 +199,52 @@ def transcrire_clip(
         caler_fichiers(json_path, wav, srt_path)
     except CalageError as exc:
         print(f"Calage de {clip_id} ignoré : {exc}", file=sys.stderr)
+
+
+def _transcrire_lot(
+    lot: Sequence[tuple[str, Path]],
+    *,
+    whisper_cli: Path,
+    modele: Path,
+    ffmpeg: str,
+    env: dict[str, str],
+    dossier_temporaire: str,
+) -> set[str]:
+    """Transcrit plusieurs clips en chargeant le modèle une fois.
+
+    Renvoie les clips réussis. Les autres seront repris un par un : c'est là
+    qu'une erreur est signalée, avec le nom du bon clip.
+    """
+    # Un ancien résultat ferait croire à une réussite.
+    fichiers = {
+        clip_id: (Path(dossier_temporaire) / f"{clip_id}.wav", video.parent / clip_id, video)
+        for clip_id, video in lot
+        if not any((video.parent / f"{clip_id}.{ext}").exists() for ext in ("json", "txt"))
+    }
+    if len(fichiers) < 2:
+        return set()
+    try:
+        for wav, _, video in fichiers.values():
+            _executer(commande_wav(ffmpeg, video, wav), env=env, etape="Extraction audio")
+        _executer(
+            commande_whisper(
+                whisper_cli,
+                modele,
+                [(wav, base) for wav, base, _ in fichiers.values()],
+                "-ojf",
+                "-otxt",
+            ),
+            env=env,
+            etape="Transcription",
+        )
+    except TranscriptionError:
+        return set()
+    return {
+        clip_id
+        for clip_id, (wav, base, _) in fichiers.items()
+        if wav.is_file()
+        and all(base.with_name(f"{clip_id}.{ext}").is_file() for ext in ("json", "txt"))
+    }
 
 
 def _lister_clips(dossier: Path) -> list[tuple[str, Path]]:
@@ -251,10 +303,20 @@ def transcrire_clips(
         raise TranscriptionError(f"sous_titres.py introuvable : {script}")
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
+    prets: set[str] = set()
     with tempfile.TemporaryDirectory(prefix="clips_transcription_") as tmp:
         for index, (clip_id, video) in enumerate(clips, start=1):
             if progression:
                 progression(index, len(clips))
+            if index % LOT == 1:
+                prets = _transcrire_lot(
+                    clips[index - 1 : index - 1 + LOT],
+                    whisper_cli=whisper,
+                    modele=model,
+                    ffmpeg=ffmpeg_path,
+                    env=env,
+                    dossier_temporaire=tmp,
+                )
             transcrire_clip(
                 video,
                 video.parent,
@@ -266,5 +328,6 @@ def transcrire_clips(
                 script_sous_titres=script,
                 env=env,
                 dossier_temporaire=tmp,
+                deja_transcrit=clip_id in prets,
             )
     return len(clips)

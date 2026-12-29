@@ -188,30 +188,38 @@ def transcrire(
     env = os.environ.copy()
     textes: list[str] = []
     with tempfile.TemporaryDirectory(prefix="clips_accroche_") as temporaire:
-        for index, clip in enumerate(candidats, start=1):
-            print(f"  Transcription {index}/{len(candidats)}", flush=True)
-            signaler(
-                "texte",
-                part=(index - 1) / (2 * len(candidats)),
-                detail=f"écoute du moment {index} sur {len(candidats)}",
-            )
-            base = Path(temporaire) / f"candidat_{index:02d}"
-            wav = base.with_suffix(".wav")
+        for depart in range(0, len(candidats), transcription.LOT):
+            fichiers: list[tuple[Path, Path]] = []
+            for index, clip in enumerate(
+                candidats[depart : depart + transcription.LOT], start=depart + 1
+            ):
+                print(f"  Transcription {index}/{len(candidats)}", flush=True)
+                signaler(
+                    "texte",
+                    part=(index - 1) / (2 * len(candidats)),
+                    detail=f"écoute du moment {index} sur {len(candidats)}",
+                )
+                base = Path(temporaire) / f"candidat_{index:02d}"
+                wav = base.with_suffix(".wav")
+                transcription._executer(
+                    [tools.ffmpeg, "-v", "error", "-nostdin", "-y"]
+                    + ["-ss", f"{clip.start:.3f}", "-i", str(vod)]
+                    + ["-t", f"{clip.duration:.3f}", "-map", f"0:a:{piste_audio}"]
+                    + ["-vn", "-ac", "1", "-ar", "16000", str(wav)],
+                    env=env,
+                    etape=f"Extraction audio du candidat {index}",
+                )
+                fichiers.append((wav, base))
+            # Le modèle n'est chargé qu'une fois par lot.
             transcription._executer(
-                [tools.ffmpeg, "-v", "error", "-nostdin", "-y"]
-                + ["-ss", f"{clip.start:.3f}", "-i", str(vod)]
-                + ["-t", f"{clip.duration:.3f}", "-map", f"0:a:{piste_audio}"]
-                + ["-vn", "-ac", "1", "-ar", "16000", str(wav)],
+                transcription.commande_whisper(whisper, modele, fichiers, "-otxt"),
                 env=env,
-                etape=f"Extraction audio du candidat {index}",
+                etape=f"Transcription des candidats {depart + 1} à {depart + len(fichiers)}",
             )
-            transcription._executer(
-                [str(whisper), "-m", str(modele), "-f", str(wav)]
-                + ["-l", "fr", "-otxt", "-of", str(base)],
-                env=env,
-                etape=f"Transcription du candidat {index}",
-            )
-            textes.append(base.with_suffix(".txt").read_text(encoding="utf-8").strip())
+            textes += [
+                base.with_suffix(".txt").read_text(encoding="utf-8").strip()
+                for _, base in fichiers
+            ]
     return textes
 
 

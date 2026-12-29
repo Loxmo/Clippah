@@ -252,3 +252,83 @@ def test_outil_ou_modele_manquant_est_signale(
 
     with pytest.raises(TranscriptionError):
         transcrire_clips(tmp_path / "sans_serie", **outils)
+
+
+def _serie(tmp_path: Path, nombre: int) -> Path:
+    dossier = tmp_path / "serie"
+    lignes = ["nom,debut,fin,pic,score"]
+    for rang in range(1, nombre + 1):
+        clip_id = f"clip_{rang:02d}"
+        (dossier / clip_id).mkdir(parents=True)
+        (dossier / clip_id / f"{clip_id}.mp4").write_bytes(b"FAKE")
+        lignes.append(f"{clip_id}.mp4,{60 * rang}.0,{60 * rang + 30}.0,{60 * rang + 20}.0,9")
+    (dossier / "clips.csv").write_text("\n".join(lignes) + "\n", encoding="utf-8")
+    return dossier
+
+
+def _faux_whisper(monkeypatch: pytest.MonkeyPatch, echoue) -> list[list[str]]:
+    """Whisper qui écrit le nom du son dans le texte ; renvoie les sons de chaque appel."""
+    appels: list[list[str]] = []
+
+    def executer(commande, *, env, etape):
+        if "-of" in commande:
+            sons, bases = (
+                [commande[i + 1] for i, mot in enumerate(commande) if mot == option]
+                for option in ("-f", "-of")
+            )
+            noms = [Path(son).stem for son in sons]
+            appels.append(noms)
+            if echoue(noms):
+                raise TranscriptionError(f"{etape} a échoué")
+            for nom, base in zip(noms, bases, strict=True):
+                contenu = {"transcription": [{"text": nom, "offsets": {"from": 0, "to": 2000}}]}
+                Path(f"{base}.json").write_text(json.dumps(contenu), encoding="utf-8")
+                Path(f"{base}.txt").write_text(nom, encoding="utf-8")
+        elif str(commande[1]).endswith("sous_titres.py"):
+            sous_titres.convert_json_file(commande[2], commande[3])
+        else:
+            Path(commande[-1]).write_bytes(b"WAV")
+
+    monkeypatch.setattr(transcription, "_executer", executer)
+    return appels
+
+
+def test_les_clips_sont_transcrits_par_lots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dossier = _serie(tmp_path, transcription.LOT + 2)
+    appels = _faux_whisper(monkeypatch, lambda noms: False)
+    vus: list[int] = []
+
+    transcrire_clips(dossier, lambda index, total: vus.append(index), **_outils(tmp_path))
+
+    assert [len(noms) for noms in appels] == [transcription.LOT, 2]
+    assert vus == list(range(1, transcription.LOT + 3))
+    for clip in dossier.glob("clip_*"):
+        assert clip.name in (clip / f"{clip.name}.srt").read_text(encoding="utf-8")
+
+
+def test_un_lot_en_echec_est_repris_clip_par_clip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dossier = _serie(tmp_path, 3)
+    appels = _faux_whisper(monkeypatch, lambda noms: "clip_02" in noms)
+
+    with pytest.raises(TranscriptionError, match="Transcription de clip_02"):
+        transcrire_clips(dossier, **_outils(tmp_path))
+
+    assert appels == [["clip_01", "clip_02", "clip_03"], ["clip_01"], ["clip_02"]]
+    assert (dossier / "clip_01" / "clip_01.srt").is_file()
+
+
+def test_un_ancien_texte_n_est_pas_pris_pour_un_nouveau(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dossier = _serie(tmp_path, 2)
+    for ext in ("json", "txt"):
+        (dossier / "clip_01" / f"clip_01.{ext}").write_text("ancien", encoding="utf-8")
+    _faux_whisper(monkeypatch, lambda noms: False)
+
+    transcrire_clips(dossier, **_outils(tmp_path))
+
+    assert (dossier / "clip_01" / "clip_01.txt").read_text(encoding="utf-8") == "clip_01"
