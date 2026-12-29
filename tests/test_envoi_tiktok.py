@@ -217,3 +217,17 @@ def test_la_video_ne_part_que_chez_tiktok() -> None:
     assert sure("https://open-upload.tiktokapis.com/video/?a=1")
     for url in (None, "", "http://open-upload.tiktokapis.com/", "https://tiktokapis.com.x.fr/"):
         assert not sure(url)
+
+
+def test_publier_depuis_le_pc_ouvre_sans_rien_envoyer(client, faux, clip, monkeypatch) -> None:
+    ouverts, lances = [], []
+    monkeypatch.setattr(envoi_tiktok.webbrowser, "open", ouverts.append)
+    monkeypatch.setattr(envoi_tiktok.subprocess, "Popen", lances.append)
+    assert client.post(f"{URL}/pc").status_code == 200
+    assert ouverts == ["https://www.tiktok.com/tiktokstudio/upload"]
+    assert lances[0].endswith(f'/select,"{export.chemin_vertical(clip).resolve()}"')
+    assert faux.demandes == []
+    etat = client.application.extensions["file_export"]
+    monkeypatch.setattr(etat, "etat", lambda *_: {"etat": "absente", "erreur": None, "version": None})
+    assert client.post(f"{URL}/pc").status_code == 409
+    assert len(ouverts) == 1

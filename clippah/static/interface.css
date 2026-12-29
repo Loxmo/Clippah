@@ -1788,6 +1788,12 @@ kbd {
   cursor: pointer;
 }
 
+.file-tiktok-pc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
 .option-tiktok:not([hidden]) {
   flex-basis: 100%;
 }

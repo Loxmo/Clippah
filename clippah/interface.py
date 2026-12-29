@@ -919,6 +919,22 @@ def create_app(
             return jsonify({"erreur": "La vidéo ne peut pas être lue."}), 500
         return jsonify(etat_export(clip))
 
+    @app.post("/api/export/<vod>/<debut>/<fin>/tiktok/pc")
+    def api_export_tiktok_pc(vod: str, debut: str, fin: str):
+        """Prépare la publication à la main depuis le PC ; rien n'est envoyé."""
+        clip = clip_demande(vod, debut, fin)
+        if file_export.etat(clip.cle, clip.video)["etat"] != "prete":
+            return jsonify({"erreur": "Crée ou refais d'abord la vidéo."}), 409
+        try:
+            # Sinon, le brouillon automatique ferait un doublon.
+            file_youtube.reprendre_a_la_main(clip.cle)
+            envoi_tiktok.ouvrir_sur_pc(export.chemin_vertical(clip.video))
+        except file_attente.FileRefus as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except OSError:
+            return jsonify({"erreur": "Impossible d'ouvrir l'Explorateur."}), 500
+        return jsonify(etat_export(clip))
+
     @app.post("/api/export/<vod>/<debut>/<fin>/tiktok/annuler")
     def api_export_tiktok_annuler(vod: str, debut: str, fin: str):
         clip = clip_demande(vod, debut, fin)
@@ -952,6 +968,8 @@ def create_app(
                 if version is None
                 else url_for("media_vertical", **position, v=version),
                 "export_url": url_for("page_export", _anchor=clip.cle),
+                "tiktok_url": url_for("api_export_tiktok", **position),
+                "tiktok_publiee": envoi_tiktok.lire(clip.video)["publiee"] is not None,
             }
 
         return file_youtube.etat(decrire)

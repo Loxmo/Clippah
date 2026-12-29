@@ -14,11 +14,13 @@ import http.client
 import json
 import os
 from pathlib import Path
+import subprocess
 import threading
 from typing import Any, TypeVar
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 
 from envoi_youtube import EnvoiAnnule, EnvoiOccupe, EnvoiRefuse, _SansRedirection
 import tiktok
@@ -29,6 +31,7 @@ T = TypeVar("T")
 # TikTok compte comme le navigateur : un émoji compte double.
 LEGENDE_MAX = 2200
 URL_ENVOI = tiktok.URL_API + "post/publish/inbox/video/init/"
+URL_STUDIO = "https://www.tiktok.com/tiktokstudio/upload"
 URL_STATUT = tiktok.URL_API + "post/publish/status/fetch/"
 # TikTok veut des morceaux de 5 à 64 Mo ; le dernier prend aussi le reste.
 MORCEAU = 10 * 1024 * 1024
@@ -80,6 +83,17 @@ def _ecrire(clip: Path, fiche: dict[str, Any]) -> None:
         json.dumps(fiche, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     os.replace(provisoire, fichier)
+
+
+def ouvrir_sur_pc(video: Path) -> None:
+    """Ouvre TikTok Studio dans le navigateur, et montre la vidéo dans l'Explorateur.
+
+    Clippah ne clique sur rien : l'utilisateur glisse la vidéo et publie lui-même.
+    """
+    webbrowser.open(URL_STUDIO)
+    explorateur = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "explorer.exe"
+    # Une seule chaîne : l'Explorateur veut les guillemets après la virgule.
+    subprocess.Popen(f'"{explorateur}" /select,"{video.resolve()}"')
 
 
 def verifier_legende(legende: Any) -> str:

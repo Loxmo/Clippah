@@ -477,6 +477,17 @@ class FileAttente:
             self._enregistrer()
         self._demarrer()
 
+    def reprendre_a_la_main(self, cle: str) -> None:
+        """L'utilisateur publie ce clip depuis le PC : le brouillon ne part plus."""
+        with self._verrou:
+            prevus = [e for e in self._elements if e["cle"] == cle and self._tiktok_prevu(e)]
+            for element in prevus:
+                self._refuser_pendant_tiktok(element["id"])
+            for element in prevus:
+                del element["tiktok"]
+            if prevus:
+                self._enregistrer()
+
     def _prevoir_tiktok(self, element: dict[str, Any], clip: ClipEntry | None) -> None:
         if clip is None:
             raise FileRefus("Ce clip a été supprimé, ou n'est plus gardé dans Tri.")
@@ -736,9 +747,7 @@ class FileAttente:
                     "message": element.get("message"),
                     "tiktok": element.get("tiktok"),
                     # TikTok ne reçoit aucun texte : la page propose de le copier.
-                    "legende": "\n\n".join(filter(None, (titre, description)))
-                    if element.get("tiktok")
-                    else None,
+                    "legende": "\n\n".join(filter(None, (titre, description))),
                     "tiktok_en_cours": self.tiktok is not None
                     and self.tiktok.envoi_id == element["id"],
                     "meme_jour": self._meme_jour(element)

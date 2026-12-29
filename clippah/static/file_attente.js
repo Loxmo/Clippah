@@ -155,6 +155,9 @@
   // Case « Aussi sur TikTok », ou ce que le brouillon est devenu.
   function choixTiktok(clip) {
     const suivi = clip.tiktok;
+    if (clip.tiktok_publiee) {
+      return creer("p", "aide", "✓ Fait sur TikTok");
+    }
     if (clip.tiktok_en_cours) {
       return creer("p", "aide", "Envoi du brouillon sur TikTok…");
     }
@@ -189,6 +192,57 @@
     return bloc;
   }
 
+  async function copierTexte(clip) {
+    return navigator.clipboard.writeText(clip.legende).then(() => true, () => false);
+  }
+
+  async function agirTiktok(clip, suffixe, corps) {
+    const reponse = await fetch(`${clip.tiktok_url}${suffixe}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(corps),
+    }).catch(() => null);
+    const donnees = (await reponse?.json().catch(() => null)) || {};
+    if (!reponse?.ok) {
+      throw new Error(donnees.erreur || "L'application ne répond pas.");
+    }
+    afficher(await demander());
+  }
+
+  // Tout faire sur le PC : l'utilisateur glisse la vidéo et colle le texte dans TikTok Studio.
+  function tiktokPc(clip) {
+    const bloc = creer("div", "file-tiktok-pc");
+    const bouton = (texte, action) => {
+      const cree = creer("button", "lien-copier", texte);
+      cree.type = "button";
+      cree.setAttribute("aria-label", `${texte} : « ${clip.titre} »`);
+      cree.addEventListener("click", () => action().catch((erreur) => afficherMessage(erreur.message, true)));
+      bloc.append(cree);
+    };
+    if (clip.tiktok_publiee) {
+      bouton("Pas encore fait", () => agirTiktok(clip, "/publiee", { publiee: false }));
+      return bloc;
+    }
+    bouton("Publier sur TikTok depuis le PC", async () => {
+      const copie = await copierTexte(clip);
+      const prevu = clip.tiktok?.etat === "prevu";
+      await agirTiktok(clip, "/pc", {});
+      const date = clip.date && new Date(clip.date) > new Date() ? ` Programme-la pour ${dateLisible(clip.date)}.` : "";
+      afficherMessage(
+        `${copie ? "Texte copié. " : ""}Glisse la vidéo de l'Explorateur dans TikTok Studio, clique dans la description, puis Ctrl + A et Ctrl + V.${date}${
+          prevu ? " Le brouillon automatique est annulé pour ce clip." : ""
+        }`
+      );
+      message.scrollIntoView({ block: "nearest" });
+    });
+    bouton("Copier le texte", async () => {
+      const copie = await copierTexte(clip);
+      afficherMessage(copie ? "Titre et description copiés." : "Copie impossible.", !copie);
+    });
+    bouton("C'est fait", () => agirTiktok(clip, "/publiee", { publiee: true }));
+    return bloc;
+  }
+
   function ligne(clip, index) {
     const cree = creer("li", "file-ligne");
     cree.dataset.id = clip.id;
@@ -218,20 +272,8 @@
     if (tiktok) {
       infos.append(tiktok);
     }
-    if (clip.legende) {
-      const copier = creer("button", "lien-copier", "Copier le texte");
-      copier.type = "button";
-      copier.title = "Le même titre et la même description que sur YouTube, à coller dans TikTok";
-      copier.setAttribute("aria-label", `Copier le texte de « ${clip.titre} » pour TikTok`);
-      copier.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(clip.legende);
-          afficherMessage("Titre et description copiés. Colle-les dans TikTok.");
-        } catch {
-          afficherMessage("Copie impossible.", true);
-        }
-      });
-      infos.append(copier);
+    if (clip.tiktok_url && !["annule", "supprime", "refuse"].includes(clip.etat)) {
+      infos.append(tiktokPc(clip));
     }
     if (clip.etat === "envoi") {
       const barre = creer("div", "barre-progression");

@@ -251,9 +251,21 @@ def test_suivi_abime_n_envoie_rien(banc) -> None:
 def test_texte_a_copier_identique_a_youtube(banc) -> None:
     banc.file.ajouter(banc.clips[0], tiktok=True)
     banc.file.ajouter(banc.clips[1])
-    assert [e["legende"] for e in banc.etat()["attente"]] == ["Titre 1\n\nTexte", None]
+    assert [e["legende"] for e in banc.etat()["attente"]] == [
+        "Titre 1\n\nTexte",
+        "Titre 2\n\nTexte",
+    ]
     banc.file.programmer(banc.etat()["jeton"])
     banc.vider()
     # Un changement après la confirmation ne touche plus ce que YouTube a reçu.
     banc.envois.enregistrer_textes(banc.clips[0].video, "Autre", "")
     assert banc.etat()["partis"][0]["legende"] == "Titre 1\n\nTexte"
+
+
+def test_publier_depuis_le_pc_annule_le_brouillon(banc) -> None:
+    banc.programmer()
+    banc.file.reprendre_a_la_main(banc.clips[0].cle)
+    banc.maintenant = SORTIE
+    banc.file.tiktok.avancer()
+    assert banc.ouvertures == 0
+    assert banc.resume("partis") == [("Titre 1", "programme")]

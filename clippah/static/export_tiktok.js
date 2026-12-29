@@ -18,7 +18,7 @@ window.OngletTikTok = ({
   const boutonAnnuler = element("btn-tiktok-annuler");
   const envoi = element("tiktok-envoi");
 
-  element("tiktok-ouvrir").href = "https://www.tiktok.com/tiktokstudio/upload";
+  const boutonPc = element("btn-tiktok-pc");
 
   function dire(texte, erreur = false) {
     message.textContent = texte;
@@ -49,9 +49,27 @@ window.OngletTikTok = ({
   legende.addEventListener("input", compter);
   legende.addEventListener("change", garder);
 
-  boutonReprendre.addEventListener("click", async () => {
+  function texteYoutube() {
     const { titre, description } = textesYoutube();
-    const texte = [titre.trim(), description.trim()].filter(Boolean).join("\n\n");
+    return [titre.trim(), description.trim()].filter(Boolean).join("\n\n");
+  }
+
+  boutonPc.addEventListener("click", async () => {
+    const texte = legende.value.trim() || texteYoutube();
+    const copie = await navigator.clipboard.writeText(texte).then(() => true, () => false);
+    boutonPc.disabled = true;
+    if (await envoyer("/pc", { method: "POST" })) {
+      dire(
+        copie && texte
+          ? "Texte copié. Glisse la vidéo de l'Explorateur dans TikTok Studio, clique dans la description, puis Ctrl + A et Ctrl + V."
+          : "Glisse la vidéo de l'Explorateur dans TikTok Studio. Le texte n'a pas été copié."
+      );
+    }
+    maj();
+  });
+
+  boutonReprendre.addEventListener("click", async () => {
+    const texte = texteYoutube();
     if (!texte) {
       dire("Écris d'abord un titre dans l'onglet YouTube, ou demande-le à l'IA.", true);
       return;
@@ -153,6 +171,7 @@ window.OngletTikTok = ({
     const prete = clip.etat === "prete";
     publiee.checked = Boolean(clip.tiktok.publiee);
     telecharger.hidden = !prete;
+    boutonPc.disabled = !prete;
     if (prete) {
       telecharger.href = `${clip.vertical_url}&telecharger=1`;
     }
