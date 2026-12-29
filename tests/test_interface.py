@@ -234,6 +234,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         "parametres.html",
         "export.html",
         "file_attente.html",
+        "best_of.html",
     ):
         source = (dossier_templates / nom).read_text(encoding="utf-8")
         assert '{% include "_menu.html" %}' in source
@@ -247,6 +248,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         ("/parametres", "parametres"),
         ("/export", "export"),
         ("/file-attente", "file_attente"),
+        ("/best-of", "best_of"),
     ):
         html = client.get(url).get_data(as_text=True)
         assert html.count('<nav class="menu-principal"') == 1
@@ -257,6 +259,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
             ("Paramètres", 'href="/parametres"'),
             ("Export", 'href="/export"'),
             ("File d'attente", 'href="/file-attente"'),
+            ("Best of", 'href="/best-of"'),
         ):
             assert libelle in html
             assert lien in html

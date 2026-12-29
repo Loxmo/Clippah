@@ -16,6 +16,7 @@ clippah/            tout le code
   commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
   file_attente.py   file d'attente et dates de sortie des shorts
+  best_of.py        passages du best of de chaque VOD
   static/ templates/
   outils/           construire_exe.py, diagnostic.py et notation.py
 tests/              tests automatiques
@@ -327,6 +328,21 @@ publication : le PC peut être éteint.
   une nouvelle confirmation.
 - N'ouvre pas deux fois Clippah sur les mêmes données : chacun enverrait la file.
 
+### Best of
+
+`best_of.py` garde un best of par VOD dans `parametres/best_of/`. Pour l'instant, il
+prépare seulement la liste des passages.
+
+- **Choix** : clips gardés de `choix.csv` d'abord, puis moments forts du plus fort au
+  moins fort, jusqu'à la durée voulue (3 à 14 minutes). La détection est celle de
+  `clips.py`, avec les réglages de **Découpe des VOD**. Un moment qui touche un clip jeté
+  est écarté.
+- **Passages voisins** : à moins de 5 secondes d'écart, ils n'en font qu'un.
+- **Corrections** : un passage dure au moins 3 secondes, et deux passages ne montrent
+  jamais le même moment. Un moment retiré n'est pas reproposé par **Ajouter un moment**.
+- **VOD** : elle est seulement lue. Si elle a été déplacée, la page demande où elle est
+  et refuse un fichier d'une autre taille.
+
 ### Écran de fin (logo et texte)
 
 L'onglet **Paramètres** permet d'ajouter un écran de fin aux vidéos verticales :
@@ -367,7 +383,7 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   dans le navigateur avec les mêmes mesures que FFmpeg. Les corrections sont
   enregistrées toutes seules dans `clip_XX.montage.json` ; le clip et son SRT
   ne sont pas modifiés. Une seule vidéo est créée à la fois.
-- Une barre latérale commune aux pages (**Tri**, **Export**, **File d'attente**, **Nouvelle VOD**,
+- Une barre latérale commune aux pages (**Tri**, **Export**, **File d'attente**, **Best of**, **Nouvelle VOD**,
   **Stockage**, **Paramètres**) met en évidence la page actuelle et signale une analyse en
   cours. Le nom affiché vient de `NOM_APPLICATION` dans `interface.py`.
 - **Mode sombre / Mode clair** : suit le réglage de Windows au
@@ -567,7 +583,7 @@ pas seulement du texte transcrit.
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Résultat attendu : `388 passed, 2 xfailed`. Les deux `xfailed` sont des limites
+Résultat attendu : tout passe, avec `2 xfailed`. Les deux `xfailed` sont des limites
 connues documentées ci-dessous. Les tests de la page Stockage
 (`tests/test_stockage.py`) travaillent uniquement sur des dossiers temporaires
 et ne suppriment aucun clip réel.

@@ -411,6 +411,15 @@ class ChoiceStore:
         entree = self.get(vod, debut, fin)
         return entree["choix"] if entree is not None else None
 
+    def bornes(self, vod: str, choix: str) -> list[tuple[float, float]]:
+        """Moments d'une VOD qui ont ce choix, même si leurs clips sont supprimés."""
+        with self._verrou:
+            return sorted(
+                (entree["debut"], entree["fin"])
+                for entree in self._choix.values()
+                if entree["vod"] == vod and entree["choix"] == choix
+            )
+
     def set(self, vod: str, debut: float, fin: float, choix: str) -> dict[str, Any]:
         if choix not in CHOIX_AUTORISES:
             raise ValueError(f"choix invalide : {choix!r}")

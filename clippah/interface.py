@@ -24,8 +24,10 @@ from urllib.parse import urlsplit
 
 from flask import Flask, abort, jsonify, render_template, request, send_file, url_for
 
+import best_of
 from bibliotheque import (
     CHOIX_AUTORISES,
+    _lire_source_donnees,
     _parse_nombre,
     ChoiceStore,
     clip_key,
@@ -141,6 +143,9 @@ def create_app(
         clips_gardes,
         lambda clip: file_export.etat(clip.cle, clip.video)["etat"],
     )
+    best_ofs = best_of.BestOfs(
+        Path(choix_csv).resolve().parent / "parametres" / "best_of"
+    )
     # Une seule demande à l'IA à la fois : elle occupe la carte graphique.
     verrou_titres = threading.Lock()
     app.config["CLIPS_DIR"] = str(racine_clips)
@@ -150,6 +155,7 @@ def create_app(
     app.extensions["file_export"] = file_export
     app.extensions["envois"] = envois
     app.extensions["file_youtube"] = file_youtube
+    app.extensions["best_ofs"] = best_ofs
 
     @app.context_processor
     def injecter_nom() -> dict[str, str]:
@@ -208,6 +214,17 @@ def create_app(
     @app.get("/file-attente")
     def page_file_attente() -> str:
         return render_template("file_attente.html")
+
+    @app.get("/best-of")
+    def page_best_of() -> str:
+        return render_template(
+            "best_of.html",
+            minutes_defaut=best_of.MINUTES_DEFAUT,
+            minutes_min=best_of.MINUTES_MIN,
+            minutes_max=best_of.MINUTES_MAX,
+            duree_max=best_of.DUREE_MAX,
+            duree_min=best_of.DUREE_MIN,
+        )
 
     @app.get("/stockage")
     def page_stockage() -> str:
@@ -755,6 +772,167 @@ def create_app(
         except OSError:
             return jsonify({"erreur": "File d'attente non enregistrée."}), 500
         return jsonify(etat_file())
+
+    def vods_best_of(clips: list[ClipEntry]) -> dict[str, dict[str, Any]]:
+        """VOD découpées ou déjà préparées, avec leur dernier emplacement connu."""
+        noms = noms_series(racine_clips)
+        vods: dict[str, dict[str, Any]] = {}
+        for clip in clips:
+            source = _lire_source_donnees(racine_clips / clip.serie)
+            vods.setdefault(
+                best_of.identifiant(clip.vod),
+                {
+                    "vod": clip.vod,
+                    # Sans source.json, la VOD est le premier dossier sous clips/.
+                    "nom": noms.get(clip.serie, clip.serie) if source else clip.vod,
+                    "chemin": source["chemin"] if source else None,
+                    "taille": source["taille"] if source else None,
+                },
+            )
+        for ident, fiche in best_ofs.tous().items():
+            connue = vods.setdefault(
+                ident, {"vod": fiche["vod"], "nom": fiche["nom"], "taille": None}
+            )
+            connue["chemin"] = fiche["chemin"]
+        return vods
+
+    def vod_best_of(ident: str) -> dict[str, Any]:
+        connue = vods_best_of(discover_clips(racine_clips)).get(ident)
+        if connue is None:
+            abort(404)
+        return connue
+
+    def etat_best_of(ident: str) -> dict[str, Any]:
+        clips = discover_clips(racine_clips)
+        connue = vods_best_of(clips).get(ident)
+        if connue is None:
+            abort(404)
+        fiche = best_ofs.lire(ident)
+        reponse: dict[str, Any] = {
+            "id": ident,
+            "nom": connue["nom"],
+            "gardes": len(store.bornes(connue["vod"], "garder")),
+            "vod_presente": bool(connue["chemin"]) and Path(connue["chemin"]).is_file(),
+            "preparation": best_ofs.preparation(ident),
+            "passages": None,
+        }
+        if fiche is None:
+            return reponse
+        phrases = [
+            (clip.debut, clip.fin, description_clip(clip, {})["phrase"])
+            for clip in clips
+            if clip.vod == connue["vod"]
+        ]
+        return {
+            **reponse,
+            "minutes": fiche["minutes"],
+            "duree_vod": fiche["duree_vod"],
+            "video_url": url_for("media_vod", ident=ident),
+            "passages": [
+                {
+                    **passage,
+                    "phrase": next(
+                        (
+                            phrase
+                            for debut, fin, phrase in phrases
+                            if phrase and debut < passage["fin"] and passage["debut"] < fin
+                        ),
+                        "",
+                    ),
+                }
+                for passage in fiche["passages"]
+            ],
+        }
+
+    @app.get("/api/best-of")
+    def api_best_of():
+        fiches = best_ofs.tous()
+        return jsonify(
+            {
+                "vods": [
+                    {
+                        "id": ident,
+                        "nom": vod["nom"],
+                        "url": url_for("api_best_of_vod", ident=ident),
+                        "duree": best_of.duree_totale(fiches[ident]["passages"])
+                        if ident in fiches
+                        else None,
+                    }
+                    for ident, vod in vods_best_of(discover_clips(racine_clips)).items()
+                ]
+            }
+        )
+
+    @app.get("/api/best-of/<ident>")
+    def api_best_of_vod(ident: str):
+        return jsonify(etat_best_of(ident))
+
+    @app.put("/api/best-of/<ident>")
+    def api_best_of_modifier(ident: str):
+        vod_best_of(ident)
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        try:
+            best_ofs.modifier(ident, donnees.get("passages"))
+        except best_of.BestOfErreur as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except OSError:
+            return jsonify({"erreur": "Best of non enregistré."}), 500
+        return jsonify(etat_best_of(ident))
+
+    @app.post("/api/best-of/<ident>/ajouter")
+    def api_best_of_ajouter(ident: str):
+        vod_best_of(ident)
+        try:
+            ajoute = best_ofs.ajouter(ident)
+        except best_of.BestOfErreur as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except OSError:
+            return jsonify({"erreur": "Best of non enregistré."}), 500
+        return jsonify({**etat_best_of(ident), "ajoute": ajoute})
+
+    @app.post("/api/best-of/<ident>/preparer")
+    def api_best_of_preparer(ident: str):
+        """Choisit les passages ; ``chemin`` sert si la VOD a été déplacée."""
+        connue = vod_best_of(ident)
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        choisi = donnees.get("chemin")
+        chemin = Path(choisi if isinstance(choisi, str) and choisi else connue["chemin"] or "")
+        try:
+            if not chemin.is_file():
+                raise best_of.VodIntrouvable("Cette VOD n'est plus à sa place.")
+            # Une VOD déplacée garde sa taille : une autre VOD serait mal découpée.
+            if connue["taille"] is not None and chemin.stat().st_size != connue["taille"]:
+                raise best_of.BestOfErreur(
+                    "Ce fichier n'est pas la même VOD : sa taille est différente."
+                )
+            if manager.est_en_cours():
+                raise best_of.BestOfOccupe(MESSAGE_ANALYSE_EN_COURS)
+            best_ofs.preparer(
+                connue["vod"],
+                connue["nom"],
+                chemin.resolve(),
+                donnees.get("minutes"),
+                store.bornes(connue["vod"], "garder"),
+                store.bornes(connue["vod"], "jeter"),
+                parametres.lire()["decoupe"],
+            )
+        except best_of.VodIntrouvable as exc:
+            return jsonify({"erreur": str(exc), "vod_introuvable": True}), 409
+        except best_of.BestOfErreur as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except OSError as exc:
+            return jsonify({"erreur": f"VOD illisible : {exc}"}), 500
+        return jsonify(etat_best_of(ident))
+
+    @app.get("/media-vod/<ident>")
+    def media_vod(ident: str):
+        """La VOD d'un best of préparé, lue par morceaux pour l'aperçu."""
+        fiche = best_ofs.lire(ident)
+        if fiche is None or not Path(fiche["chemin"]).is_file():
+            abort(404)
+        return send_file(fiche["chemin"], conditional=True)
 
     @app.post("/api/export/<vod>/<debut>/<fin>/youtube/annuler")
     def api_export_youtube_annuler(vod: str, debut: str, fin: str):

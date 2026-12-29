@@ -4,6 +4,7 @@
   {%- elif nom == "vod" %}<path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/>
   {%- elif nom == "export" %}<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>
   {%- elif nom == "file" %}<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="m9 16 2 2 4-4"/>
+  {%- elif nom == "best_of" %}<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>
   {%- elif nom == "stockage" %}<path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/>
   {%- elif nom == "parametres" %}<path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/>
   {%- elif nom == "plus" %}<path d="M5 12h14"/><path d="M12 5v14"/>
@@ -30,6 +31,11 @@
         href="{{ url_for('page_file_attente') }}"
         {% if page_active == 'file_attente' %}aria-current="page"{% endif %}
       >{{ icone("file") }} File d'attente</a>
+      <a
+        class="menu-lien{% if page_active == 'best_of' %} actif{% endif %}"
+        href="{{ url_for('page_best_of') }}"
+        {% if page_active == 'best_of' %}aria-current="page"{% endif %}
+      >{{ icone("best_of") }} Best of</a>
       <a
         class="menu-lien{% if page_active == 'nouvelle_vod' %} actif{% endif %}"
         href="{{ url_for('page_nouvelle_vod') }}"

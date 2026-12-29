@@ -109,6 +109,19 @@ Rien ne part sans ta confirmation, et un clip ajouté ensuite attend un nouveau 
 annuler une sortie ou changer sa date, passe par YouTube Studio : Clippah suit le
 changement.
 
+### 6. Best of : une longue vidéo par VOD
+
+Clippah choisit les meilleurs moments d'une VOD pour en faire une longue vidéo, au
+format du live. Rien n'est automatique : tu choisis les VOD qui le méritent.
+
+1. Choisis une VOD et la durée voulue (12 minutes au départ), puis clique sur
+   **Préparer le best of**. Tes clips gardés y sont d'office, les clips jetés jamais.
+2. Clique sur un passage pour le lire : les suivants s'enchaînent.
+3. Retire, déplace, rallonge ou raccourcis les passages. **Ajouter un moment** propose
+   le meilleur moment suivant, et **Annuler** revient en arrière.
+
+Tout s'enregistre tout seul. La création de la vidéo n'est pas encore disponible.
+
 ## Les autres pages
 
 - **Paramètres** : tout s'enregistre tout seul et sert aux prochaines vidéos. Tu y
@@ -126,7 +139,7 @@ changement.
 |---|---|
 | `clips\` | Tes clips, leurs sous-titres et leurs vidéos verticales |
 | `choix.csv` | Tes choix garder ou jeter |
-| `parametres\` | Tes réglages, ton logo, tes musiques et ta file d'attente |
+| `parametres\` | Tes réglages, ton logo, tes musiques, ta file d'attente et tes best of |
 | `%LOCALAPPDATA%\Clippah\youtube` | Ta connexion YouTube : ne partage pas ce dossier |
 | `%LOCALAPPDATA%\Clippah\journal.txt` | Les messages d'erreur de `Clippah.exe` |
 
