@@ -303,8 +303,8 @@ def test_interface_transmet_la_case(tmp_path: Path) -> None:
 
     assert "--accroche" in manager._commande("v.mp4", tmp_path, 0, None, 10, False, True)
     assert "--accroche" not in manager._commande("v.mp4", tmp_path, 0, None, 10, False)
-    assert generation._valider_generation({"vod": "v.mp4", "accroche": True})[-1] is True
-    assert generation._valider_generation({"vod": "v.mp4"})[-1] is False
+    assert generation._valider_generation({"vod": "v.mp4", "accroche": True})[5] is True
+    assert generation._valider_generation({"vod": "v.mp4"})[5] is False
     with pytest.raises(ValueError, match="accroche"):
         generation._valider_generation({"vod": "v.mp4", "accroche": "oui"})
 

@@ -177,7 +177,9 @@ def test_page_nouvelle_vod_et_lien_depuis_le_tri(tmp_path: Path) -> None:
         "les clips sont conservés et l'erreur s'affiche",
     ):
         assert attendu in html
-    assert "checked" not in html
+    # Seule la monétisation YouTube est cochée au départ.
+    assert html.count("checked") == 1
+    assert 'id="youtube" type="checkbox" checked>' in html
     assert "http://" not in html
     assert "https://" not in html
 

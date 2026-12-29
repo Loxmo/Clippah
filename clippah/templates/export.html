@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='musique.js') }}" defer></script>
   <script src="{{ url_for('static', filename='export.js') }}" defer></script>
 </head>
 <body class="clippah">
@@ -17,6 +18,7 @@
     class="contenu page-export"
     id="export"
     data-export-url="{{ url_for('api_export') }}"
+    data-musique-url="{{ url_for('api_musique') }}"
     data-musiques-url="{{ url_for('api_musiques') }}"
     data-media-musique-url="{{ url_for('media_musique', nom='') }}"
     data-manquantes-url="{{ url_for('api_export_manquantes') }}"
@@ -46,6 +48,7 @@
           <div class="editeur-nom">
             <h2 id="export-titre" class="page-titre"></h2>
             <p id="export-sous-titre" class="page-sous-titre"></p>
+            <p id="alerte-musique" class="alerte-musique" hidden></p>
           </div>
           <p id="export-message" class="message" role="status" aria-live="polite"></p>
           <div class="editeur-actions">
@@ -166,6 +169,10 @@
             seuls, un par jour choisi, après ta confirmation. «&nbsp;Envoyer en privé&nbsp;» envoie la
             vidéo tout de suite, et tu la publies toi-même dans YouTube Studio. Elle est classée dans
             «&nbsp;Jeux vidéo&nbsp;» et déclarée «&nbsp;non conçue pour les enfants&nbsp;».
+          </p>
+          <p class="aide">
+            Avant la sortie, regarde la colonne «&nbsp;Restrictions&nbsp;» de YouTube Studio&nbsp;:
+            elle montre si une musique est réclamée.
           </p>
           <div class="onglet-bas">
             <button id="btn-file" class="bouton action" type="button">Envoyer dans la file d'attente</button>

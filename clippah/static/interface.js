@@ -20,6 +20,8 @@
   const selectVitesse = document.getElementById("vitesse");
   const casePresPic = document.getElementById("pres-pic");
 
+  const alerteMusique = document.getElementById("alerte-musique");
+
   const CLE_VITESSE = "tri-clips.vitesse";
   const CLE_PRES_PIC = "tri-clips.pres-pic";
   const VITESSES = [1, 1.5, 2];
@@ -217,6 +219,19 @@
     });
   }
 
+  function majMusique() {
+    liste.querySelectorAll(".clip-item").forEach((bouton) => {
+      window.Musique.marquer(bouton, etat.clips[Number(bouton.dataset.index)].cle);
+    });
+    const clip = etat.clips[etat.index];
+    if (clip) {
+      window.Musique.detailler(alerteMusique, clip.cle, (debut) => {
+        lecteur.currentTime = debut;
+        lireClip();
+      });
+    }
+  }
+
   function majSousTitres() {
     const temps = lecteur.currentTime;
     const cue = etat.cues.find(
@@ -347,6 +362,7 @@
     lecteur.playbackRate = etat.vitesse;
     lecteur.load();
     majSelectionEtBadges();
+    majMusique();
     majBoutons();
 
     if (lireAutomatiquement) {
@@ -469,6 +485,7 @@
       const premierNonTrie = etat.clips.findIndex(
         (clip) => clip.choix === null
       );
+      window.Musique.suivre(application.dataset.musiqueUrl, majMusique);
       await selectionner(premierNonTrie >= 0 ? premierNonTrie : 0, false);
     } else {
       afficherMessage("Aucun clip trouvé dans le dossier clips.");

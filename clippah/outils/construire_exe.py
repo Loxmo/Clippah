@@ -47,6 +47,7 @@ def main() -> int:
     for source, cible in (
         ("templates", "templates"),
         ("static", "static"),
+        ("modeles", "modeles"),
         # Lancés par leur chemin : le code vérifie que ces fichiers existent.
         ("clips.py", "."),
         ("sous_titres.py", "."),

@@ -392,6 +392,31 @@ p {
   color: var(--rouge-texte);
 }
 
+.marque-musique {
+  flex: none;
+  padding: 0 0.375rem;
+  border-radius: 4px;
+  background: var(--teinte-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.alerte-musique {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+}
+
+.passage-musique {
+  margin-left: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--teinte-2);
+  color: var(--texte);
+  font: inherit;
+  cursor: pointer;
+}
+
 /* Feuille principale */
 
 .contenu {

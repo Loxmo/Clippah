@@ -34,6 +34,7 @@
   const listeTextes = element("liste-textes");
   const boutonAjouterTexte = element("btn-ajouter-texte");
   const listeCoupes = element("liste-coupes");
+  const alerteMusique = element("alerte-musique");
   const dureeFinale = element("duree-finale");
   const pistes = element("pistes");
   const pisteTextes = element("piste-textes");
@@ -247,6 +248,27 @@
     boutonToutes.hidden = !etat.clips.some((clip) => clip.etat === "prete");
     boutonManquantes.textContent =
       nombre === 1 ? "Créer la vidéo restante" : `Créer les ${nombre} restantes`;
+  }
+
+  function majMusique() {
+    liste.querySelectorAll(".clip-item").forEach((bouton, index) => {
+      window.Musique.marquer(bouton, etat.clips[index].cle);
+    });
+    if (!etat.montage) {
+      return;
+    }
+    // Un passage entièrement coupé n'est plus dans la vidéo.
+    const coupes = coupesFusionnees();
+    window.Musique.detailler(
+      alerteMusique,
+      clipActuel().cle,
+      (debut) => {
+        allerA(debut);
+        source.play().catch(() => {});
+      },
+      ([debut, fin]) =>
+        !coupes.some((coupe) => coupe.debut <= debut && Math.min(fin, etat.duree) <= coupe.fin)
+    );
   }
 
   function remplacerClip(donnees) {
@@ -570,6 +592,7 @@
         ? `linear-gradient(to right, ${morceaux.join(", ")})`
         : "none"
     );
+    majMusique();
   }
 
   function essayerCoupe(coupe) {
@@ -1572,6 +1595,7 @@
       afficherListe();
       programmerSuivi();
       if (etat.clips.length > 0) {
+        window.Musique.suivre(page.dataset.musiqueUrl, majMusique);
         // Lien « Corriger » de la file d'attente : ouvre directement ce clip.
         const cle = decodeURIComponent(window.location.hash.slice(1));
         const demande = etat.clips.findIndex((clip) => clip.cle === cle);

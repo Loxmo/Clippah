@@ -30,6 +30,8 @@ MOIS = (
 )  # fmt: skip
 CHAMPS_CHOIX = ("vod", "debut", "fin", "choix", "horodatage")
 SOURCE_FILENAME = "source.json"
+# Dans source.json : clips destinés à être monétisés sur YouTube Shorts.
+CLE_YOUTUBE = "monetisable_youtube"
 ECHEC_FILENAME = "echec.json"
 _TIMECODE_RE = re.compile(
     r"(\d+):(\d{2}):(\d{2})[,.](\d+)\s*-->\s*"

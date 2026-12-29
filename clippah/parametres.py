@@ -22,6 +22,9 @@ from vertical import TAILLE_TEXTE, Outro, Reglages, Zone
 
 DOSSIER_DEFAUT = Path(__file__).resolve().parent.parent / "parametres"
 LONGUEUR_TEXTE_MAX = 60
+# Au-delà d'une minute, YouTube bloque un short dont la musique est réclamée. Une
+# seconde de marge, écran de fin compris.
+DUREE_MAX_YOUTUBE = 59.0
 DUREE_MIN, DUREE_MAX = 1.0, 3.0
 TAILLE_LOGO_MAX = 10 * 1024 * 1024
 TAILLE_MUSIQUE_MAX = 50 * 1024 * 1024
@@ -38,6 +41,7 @@ DEFAUTS: dict[str, Any] = {
         "nombre": 10,
         "repartir": False,
         "accroche": False,
+        "youtube": True,
         "ecart_min": MIN_EXCESS_ABOVE_MEDIAN_DB,
         "filtrer_souffle": True,
     },
@@ -267,6 +271,14 @@ class Parametres:
                 raise ValueError("musique illisible")
             os.replace(provisoire, sortie)
         return sortie.name
+
+    def duree_clip(self, youtube: bool) -> float:
+        """Durée des prochains clips, raccourcie s'ils doivent être monétisables."""
+        duree = self.lire()["decoupe"]["duree"]
+        if not youtube:
+            return duree
+        outro = self.outro()
+        return min(duree, DUREE_MAX_YOUTUBE - (outro.duree if outro else 0))
 
     def outro(self) -> Outro | None:
         """Écran de fin à ajouter aux vidéos, ou ``None`` s'il est désactivé."""

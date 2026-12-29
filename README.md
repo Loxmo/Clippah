@@ -43,6 +43,8 @@ Avant de lancer, tu peux aussi :
 - changer le **nombre de clips** ;
 - **répartir les clips** sur toute la VOD, au lieu de prendre seulement les moments
   les plus forts ;
+- décocher **Monétisable sur YouTube Shorts**. Coché, Clippah garde les clips sous une
+  minute et te prévient quand il entend peut-être de la musique ;
 - **choisir aussi selon le texte**, pour garder les moments accrocheurs. C'est un peu
   plus long et il faut Ollama.
 
@@ -60,6 +62,12 @@ revient au clip précédent. **Jeter** ne supprime aucun fichier.
 | `R` | Relire depuis le début |
 | `F` | Plein écran |
 | `Échap` | Quitter le plein écran |
+
+**⚠ musique** à côté d'un clip veut dire que Clippah y entend peut-être de la musique.
+Clique sur le passage indiqué pour l'écouter, puis garde le clip, jette-le ou coupe le
+passage dans **Export**. Clippah se trompe parfois et ne sait pas si la musique sera
+réclamée : même quelques secondes peuvent l'être. Avant la sortie, regarde la colonne
+**Restrictions** dans YouTube Studio.
 
 ### 3. Export : corriger la vidéo
 

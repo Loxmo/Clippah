@@ -246,6 +246,7 @@
     nombre: element("decoupe-nombre"),
     repartir: element("decoupe-repartir"),
     accroche: element("decoupe-accroche"),
+    youtube: element("decoupe-youtube"),
     souffle: element("decoupe-souffle"),
   };
   // Le curseur va de peu à beaucoup de moments ; l'écart en dB fait l'inverse.
@@ -272,6 +273,7 @@
     decoupe.nombre.value = String(valeurs.nombre);
     decoupe.repartir.checked = valeurs.repartir;
     decoupe.accroche.checked = valeurs.accroche;
+    decoupe.youtube.checked = valeurs.youtube;
     decoupe.souffle.checked = valeurs.filtrer_souffle;
     majDecoupe();
   }
@@ -289,6 +291,7 @@
       nombre: decoupe.nombre.valueAsNumber,
       repartir: decoupe.repartir.checked,
       accroche: decoupe.accroche.checked,
+      youtube: decoupe.youtube.checked,
       filtrer_souffle: decoupe.souffle.checked,
     };
   }

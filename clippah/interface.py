@@ -27,6 +27,7 @@ from flask import Flask, abort, jsonify, render_template, request, send_file, ur
 import best_of
 from bibliotheque import (
     CHOIX_AUTORISES,
+    CLE_YOUTUBE,
     _lire_source_donnees,
     _parse_nombre,
     ChoiceStore,
@@ -48,6 +49,7 @@ from generation import (
 )
 from media import MediaError
 import montage_fichier
+import musique
 from parametres import DEFAUTS, TAILLE_LOGO_MAX, TAILLE_MUSIQUE_MAX, Parametres
 from stockage import (
     _apercu_public,
@@ -146,6 +148,9 @@ def create_app(
     best_ofs = best_of.BestOfs(
         Path(choix_csv).resolve().parent / "parametres" / "best_of"
     )
+    analyses_musique = musique.Analyses(
+        Path(choix_csv).resolve().parent / "parametres" / "musique.json"
+    )
     # Une seule demande à l'IA à la fois : elle occupe la carte graphique.
     verrou_titres = threading.Lock()
     app.config["CLIPS_DIR"] = str(racine_clips)
@@ -156,6 +161,7 @@ def create_app(
     app.extensions["envois"] = envois
     app.extensions["file_youtube"] = file_youtube
     app.extensions["best_ofs"] = best_ofs
+    app.extensions["analyses_musique"] = analyses_musique
 
     @app.context_processor
     def injecter_nom() -> dict[str, str]:
@@ -204,7 +210,9 @@ def create_app(
     @app.get("/nouvelle-vod")
     def page_nouvelle_vod() -> str:
         return render_template(
-            "nouvelle_vod.html", decoupe=parametres.lire()["decoupe"]
+            "nouvelle_vod.html",
+            decoupe=parametres.lire()["decoupe"],
+            duree_youtube=parametres.duree_clip(True),
         )
 
     @app.get("/export")
@@ -426,7 +434,8 @@ def create_app(
                         "Relance la suppression.",
                         409,
                     )
-                return _executer_suppression(plan)
+                with analyses_musique.lecture:
+                    return _executer_suppression(plan)
 
             resultat = manager.executer_si_inactive(
                 lambda: file_export.executer_si_inactive(
@@ -478,6 +487,7 @@ def create_app(
                 tries += 1
             elements.append(
                 {
+                    "cle": clip.cle,
                     "vod": clip.vod,
                     "serie": clip.serie,
                     "clip": clip.clip,
@@ -494,6 +504,21 @@ def create_app(
         return jsonify(
             {"clips": elements, "tries": tries, "total": len(elements)}
         )
+
+    @app.get("/api/musique")
+    def api_musique():
+        """Passages avec musique des clips à monétiser ; lance les écoutes manquantes."""
+        defaut = parametres.lire()["decoupe"]["youtube"]
+        voulues: dict[str, bool] = {}
+        clips = []
+        for clip in discover_clips(racine_clips):
+            if clip.serie not in voulues:
+                source = _lire_source_donnees(racine_clips / clip.serie) or {}
+                # Les clips d'avant cette option suivent le réglage de Paramètres.
+                voulues[clip.serie] = source.get(CLE_YOUTUBE, defaut) is True
+            if voulues[clip.serie]:
+                clips.append(clip)
+        return jsonify(analyses_musique.etat(clips))
 
     @app.get("/media/<vod>/<debut>/<fin>")
     def media_clip(vod: str, debut: str, fin: str):

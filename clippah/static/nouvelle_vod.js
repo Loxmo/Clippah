@@ -9,6 +9,8 @@
   const champNombre = document.getElementById("nombre");
   const caseRepartir = document.getElementById("repartir");
   const caseAccroche = document.getElementById("accroche");
+  const caseYoutube = document.getElementById("youtube");
+  const dureeClip = document.getElementById("duree-clip");
   const boutonParcourir = document.getElementById("btn-parcourir");
   const boutonGenerer = document.getElementById("btn-generer");
   const messageFormulaire = document.getElementById("message-formulaire");
@@ -255,6 +257,7 @@
       nombre: Number.isInteger(nombre) ? nombre : nombreTexte,
       repartir: caseRepartir.checked,
       accroche: caseAccroche.checked,
+      youtube: caseYoutube.checked,
     };
     effacerMessage();
     boutonGenerer.disabled = true;
@@ -283,6 +286,10 @@
 
   boutonParcourir.addEventListener("click", parcourir);
   formulaire.addEventListener("submit", generer);
+  caseYoutube.addEventListener("change", () => {
+    const { youtube, normale } = dureeClip.dataset;
+    dureeClip.textContent = caseYoutube.checked ? youtube : normale;
+  });
 
   // Des clips répartis sont choisis au volume seul.
   function majAccroche() {

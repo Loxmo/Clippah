@@ -15,6 +15,7 @@ from typing import Any
 
 import avancement
 from bibliotheque import (
+    CLE_YOUTUBE,
     ECHEC_FILENAME,
     SOURCE_FILENAME,
     _est_sous,
@@ -255,6 +256,7 @@ class GenerationManager:
         nombre: int,
         repartir: bool,
         accroche: bool = False,
+        youtube: bool = False,
     ) -> list[str]:
         commande = [
             self.python,
@@ -275,6 +277,7 @@ class GenerationManager:
         if accroche:
             commande.append("--accroche")
         decoupe = self.parametres.lire()["decoupe"]
+        decoupe["duree"] = self.parametres.duree_clip(youtube)
         for option, cle in (
             ("--duree", "duree"),
             ("--avant", "avant"),
@@ -294,15 +297,17 @@ class GenerationManager:
         nombre: int,
         repartir: bool,
         accroche: bool = False,
+        youtube: bool = False,
     ) -> dict[str, Any]:
         info = info_source_vod(vod)
+        info[CLE_YOUTUBE] = youtube
         with self._verrou:
             if self._etat["etat"] == "en_cours":
                 raise GenerationOccupee("une analyse est deja en cours")
             dossier = creer_dossier_unique(self.racine, info["chemin"])
             _ecrire_json(dossier / SOURCE_FILENAME, info)
             commande = self._commande(
-                info["chemin"], dossier, debut, fin, nombre, repartir, accroche
+                info["chemin"], dossier, debut, fin, nombre, repartir, accroche, youtube
             )
             env = os.environ.copy()
             env["PYTHONUTF8"] = "1"
@@ -312,7 +317,7 @@ class GenerationManager:
                 nombre,
                 texte=accroche and not repartir,
                 minutes=None if fin is None else (fin - debut) / 60,
-                duree_clip=self.parametres.lire()["decoupe"]["duree"],
+                duree_clip=self.parametres.duree_clip(youtube),
             )
             self._etat = {
                 "etat": "en_cours",
@@ -436,7 +441,7 @@ def creer_verticales(
 
 def _valider_generation(
     donnees: Any,
-) -> tuple[str, float, float | None, int, bool, bool]:
+) -> tuple[str, float, float | None, int, bool, bool, bool]:
     if not isinstance(donnees, dict):
         raise ValueError("corps JSON attendu")
     vod = donnees.get("vod")
@@ -469,4 +474,7 @@ def _valider_generation(
     accroche = donnees.get("accroche", False)
     if not isinstance(accroche, bool):
         raise ValueError("accroche doit etre un booleen")
-    return vod.strip(), debut, fin, nombre, repartir, accroche
+    youtube = donnees.get("youtube", True)
+    if not isinstance(youtube, bool):
+        raise ValueError("youtube doit etre un booleen")
+    return vod.strip(), debut, fin, nombre, repartir, accroche, youtube

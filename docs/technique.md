@@ -16,7 +16,9 @@ clippah/            tout le code
   commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
   file_attente.py   file d'attente et dates de sortie des shorts
+  musique.py        alertes « musique possible » à côté des clips
   best_of.py        passages du best of de chaque VOD
+  modeles/          modèle YAMNet, livré avec Clippah
   static/ templates/
   outils/           construire_exe.py, diagnostic.py et notation.py
 tests/              tests automatiques
@@ -477,6 +479,29 @@ un `Origin` ou un `Referer` d'un autre site, ou `Sec-Fetch-Site: cross-site`.
 Aucun en-tête CORS n'est ajouté. Le dossier de sortie est toujours créé par le
 serveur sous `clips/`, jamais fourni par le client, et la VOD n'est ouverte
 qu'en lecture par `clips.py`.
+
+## Monétisation sur YouTube Shorts
+
+La case **Monétisable sur YouTube Shorts** de **Nouvelle VOD** est cochée au départ
+(réglage `decoupe.youtube`). Le choix est gardé dans `source.json`
+(`monetisable_youtube`) ; les clips plus anciens suivent le réglage de **Paramètres**.
+
+- **Durée** : 59 s au plus, écran de fin compris (`Parametres.duree_clip`). YouTube n'a
+  pas de durée minimale, mais bloque un short de plus d'une minute dont la musique est
+  réclamée. `clips.py` lancé à la main n'a pas cette limite.
+- **Musique** : `musique.py` écoute les clips en arrière-plan quand **Tri** ou **Export**
+  s'ouvre, avec YAMNet et onnxruntime, sur ce PC. Un passage est signalé si la note
+  « Music » dépasse 0,3 pendant au moins 1,4 s. Les résultats sont dans
+  `parametres/musique.json` et un clip n'est réécouté que si sa vidéo change. L'alerte
+  de la liste porte sur le clip d'origine, même si le passage est coupé dans **Export**.
+- **Limites** : YAMNet ne dit ni le titre, ni si la musique sera réclamée. La musique d'un
+  jeu compte aussi. Le best of n'est pas concerné.
+
+Mesure sur 18 clips de 6 dossiers : une musique de synthèse ajoutée 20 dB sous le son du
+clip a été repérée dans les 18. Seul un passage réel a été vérifié à l'oreille.
+
+Le modèle `clippah/modeles/yamnet.onnx` vient du `yamnet.tflite` de Google MediaPipe
+(licence Apache 2.0, `LICENCE-yamnet.txt`), converti avec tf2onnx sans autre changement.
 
 ## Page « Stockage »
 

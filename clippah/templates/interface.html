@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
   <script src="{{ url_for('static', filename='theme.js') }}"></script>
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='musique.js') }}" defer></script>
   <script src="{{ url_for('static', filename='interface.js') }}" defer></script>
 </head>
 <body class="clippah">
@@ -18,6 +19,7 @@
     id="application"
     data-clips-url="{{ url_for('api_clips') }}"
     data-choix-url="{{ url_for('api_choix') }}"
+    data-musique-url="{{ url_for('api_musique') }}"
   >
     <h1 class="visuellement-cache">Tri des clips</h1>
     <section class="colonne" aria-label="Lecteur vidéo">
@@ -26,6 +28,7 @@
         <div class="tri-nom">
           <h2 id="titre-clip" class="page-titre">Choisis un clip</h2>
           <p id="sous-titre-clip" class="page-sous-titre"></p>
+          <p id="alerte-musique" class="alerte-musique" hidden></p>
         </div>
         <div class="options-lecture">
           <label class="option" for="pres-pic">
