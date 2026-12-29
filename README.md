@@ -155,6 +155,16 @@ format du live. Rien n'est automatique : tu choisis les VOD qui le méritent.
 Tout s'enregistre tout seul. Une vidéo de 12 minutes pèse environ 1 Go, et il faut le
 double de place libre pendant sa création.
 
+### 7. Stats : voir ce qui marche
+
+La page **Stats** lit les chiffres de tes shorts publics : vues, likes, commentaires,
+partages, abonnés gagnés et part de la vidéo regardée. Elle compare les types de moment,
+les titres et les descriptions, et résume chaque semaine, du lundi au dimanche.
+
+L'IA de ton PC propose le type de moment de chaque short : corrige-le si elle se trompe.
+Une différence n'est retenue qu'avec au moins 5 shorts par groupe et un écart net. Elle
+sert alors aux prochains titres proposés.
+
 ## Les autres pages
 
 - **Paramètres** : tout s'enregistre tout seul et sert aux prochaines vidéos. Tu y

@@ -70,6 +70,7 @@ from stockage import (
     _inventaire_stockage,
     StockageErreur,
 )
+import statistiques
 import titres_ia
 import youtube
 
@@ -171,6 +172,44 @@ def create_app(
     creations = montage_best_of.Creations(Path(choix_csv).resolve().parent / "best_of")
     # Une seule demande à l'IA à la fois : elle occupe la carte graphique.
     verrou_titres = threading.Lock()
+
+    def infos_videos() -> dict[str, dict[str, Any]]:
+        """Clip, jeu et paroles de chaque vidéo envoyée par Clippah."""
+        clips = {clip.cle: clip for clip in discover_clips(racine_clips)}
+        videos = {
+            ident: clips[cle]
+            for ident, cle in file_youtube.videos_envoyees().items()
+            if cle in clips
+        }
+        fiches = {cle: envoi_youtube.lire(clip.video) for cle, clip in clips.items()}
+        for cle, fiche in fiches.items():
+            if fiche["video"] is not None:
+                videos[str(fiche["video"]["id"])] = clips[cle]
+        infos = {}
+        for ident, clip in videos.items():
+            montage = montage_fichier.lire(clip.video, parametres)
+            infos[ident] = {
+                "cle": clip.cle,
+                "jeu": fiches[clip.cle]["jeu"],
+                "contexte": fiches[clip.cle]["contexte"],
+                "paroles": ""
+                if montage is None
+                else titres_ia.paroles(montage.captions, montage.montage.coupes),
+            }
+        return infos
+
+    def deviner_reaction(short: dict[str, Any]) -> str | None:
+        if manager.est_en_cours():
+            return None
+        with verrou_titres:
+            return titres_ia.classer_reaction(short, list(statistiques.REACTIONS))
+
+    stats = statistiques.Statistiques(
+        Path(choix_csv).resolve().parent / "parametres" / "stats.json",
+        connexion_youtube,
+        infos_videos,
+        deviner=deviner_reaction,
+    )
     app.config["CLIPS_DIR"] = str(racine_clips)
     app.config["CHOIX_CSV"] = str(Path(choix_csv))
     app.extensions["choice_store"] = store
@@ -179,12 +218,16 @@ def create_app(
     app.extensions["envois"] = envois
     app.extensions["file_youtube"] = file_youtube
     app.extensions["best_ofs"] = best_ofs
+    app.extensions["stats"] = stats
     app.extensions["analyses_musique"] = analyses_musique
     app.extensions["creations_best_of"] = creations
 
     @app.context_processor
-    def injecter_nom() -> dict[str, str]:
-        return {"nom_application": NOM_APPLICATION}
+    def injecter_nom() -> dict[str, Any]:
+        return {
+            "nom_application": NOM_APPLICATION,
+            "resume_nouveau": stats.nouveau_resume(),
+        }
 
     @app.before_request
     def verifier_origine():
@@ -241,6 +284,11 @@ def create_app(
     @app.get("/file-attente")
     def page_file_attente() -> str:
         return render_template("file_attente.html")
+
+    @app.get("/stats")
+    def page_stats() -> str:
+        stats.noter_vue()
+        return render_template("stats.html")
 
     @app.get("/best-of")
     def page_best_of() -> str:
@@ -744,6 +792,7 @@ def create_app(
                 texte,
                 jeu,
                 contexte,
+                stats.consignes(),
             )
         except titres_ia.TitresErreur as exc:
             return jsonify({"erreur": str(exc)}), 502
@@ -819,6 +868,32 @@ def create_app(
         except OSError:
             return jsonify({"erreur": "File d'attente non enregistrée."}), 500
         return jsonify(etat_file())
+
+    @app.get("/api/stats")
+    def api_stats():
+        return jsonify(stats.etat())
+
+    @app.post("/api/stats/<action>")
+    def api_stats_action(action: str):
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        actions = {
+            "actualiser": lambda: stats.actualiser(donnees.get("forcer") is True),
+            "reaction": lambda: stats.choisir_reaction(
+                donnees.get("id"), donnees.get("reaction")
+            ),
+        }
+        if action not in actions:
+            abort(404)
+        try:
+            actions[action]()
+        except statistiques.StatsRefus as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except youtube.YouTubeErreur as exc:
+            return jsonify({"erreur": str(exc)}), 502
+        except OSError:
+            return jsonify({"erreur": "Stats non enregistrées."}), 500
+        return jsonify(stats.etat())
 
     def vods_best_of(clips: list[ClipEntry]) -> dict[str, dict[str, Any]]:
         """VOD découpées ou déjà préparées, avec leur dernier emplacement connu."""

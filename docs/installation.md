@@ -134,6 +134,9 @@ une seule fois :
    choisis ta chaîne et accepte les deux autorisations (envoyer des vidéos,
    voir ta chaîne). Son nom s'affiche ensuite.
 
+Pour les stats détaillées, active aussi **YouTube Analytics API** dans ce projet : la page
+**Stats** donne le lien. Il n'y a pas besoin de se reconnecter.
+
 Les identifiants et le jeton sont enregistrés dans
 `%LOCALAPPDATA%\Clippah\youtube`, hors du projet, et ne sont pas chiffrés : ne
 partage pas ce dossier. **Déconnecter** efface le jeton et demande à Google de

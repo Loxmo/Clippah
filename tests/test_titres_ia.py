@@ -284,3 +284,25 @@ def test_images_prises_dans_le_clip(tmp_path: Path) -> None:
     images = titres_ia._images(video, 2, 4)
     assert len(images) == 3  # à 0, 2 et 3,5 s
     assert all(image.startswith("/9j/") for image in images)
+
+
+def test_consignes_des_stats_ajoutees_aux_titres(clip, ollama) -> None:
+    titres_ia.proposer(clip, 20, 30, "", "", "je tombe", ["Aucun titre n'est une question."])
+    [systeme, *_] = [
+        corps["messages"][0]["content"]
+        for corps in ollama.appels
+        if "titres" in corps["format"]["properties"]
+    ]
+    assert systeme.endswith("- Aucun titre n'est une question.")
+
+
+def test_reaction_d_un_short(ollama, monkeypatch) -> None:
+    ollama.choix = {"reaction": "peur"}
+    assert titres_ia.classer_reaction({"titre": "Bouh"}, ["peur", "rire"]) == "peur"
+    assert "Titre : Bouh" in ollama.demandes("reaction")[0]
+
+    def eteint(*args):
+        raise accroche.AccrocheError("éteint")
+
+    monkeypatch.setattr(accroche, "verifier_modele", eteint)
+    assert titres_ia.classer_reaction({"titre": "Bouh"}, ["peur"]) is None

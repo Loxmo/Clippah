@@ -235,6 +235,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         "parametres.html",
         "export.html",
         "file_attente.html",
+        "stats.html",
         "best_of.html",
     ):
         source = (dossier_templates / nom).read_text(encoding="utf-8")
@@ -249,6 +250,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         ("/parametres", "parametres"),
         ("/export", "export"),
         ("/file-attente", "file_attente"),
+        ("/stats", "stats"),
         ("/best-of", "best_of"),
     ):
         html = client.get(url).get_data(as_text=True)
@@ -265,7 +267,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
             assert libelle in html
             assert lien in html
         assert re.findall(r'class="menu-lien[^"]*"\s+href="([^"]+)"', html) == [
-            "/nouvelle-vod", "/", "/export", "/file-attente", "/best-of",
+            "/nouvelle-vod", "/", "/export", "/file-attente", "/stats", "/best-of",
             "/stockage", "/parametres",
         ]  # fmt: skip
         assert re.findall(

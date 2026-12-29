@@ -133,6 +133,18 @@ Un bon titre est vrai, dit précisément ce qui arrive, se comprend sans avoir v
 Écarte ceux qui ajoutent un fait qui n'est pas écrit, qui sont vagues, bizarres, dramatiques ou mal écrits. Ne garde pas deux titres presque pareils."""
 
 
+_SYSTEME_REACTION = """Tu classes un court extrait de live de jeu vidéo selon la réaction du streamer. Tu reçois son titre, parfois sa description, ce qui s'y passe et les paroles transcrites automatiquement, pleines de fautes.
+Choisis une seule réaction, celle qui domine :
+peur : il a peur ou sursaute.
+rire : il rit, se moque ou fait une blague.
+rage : il s'énerve ou crie de colère.
+surprise : il est étonné par ce qu'il voit.
+echec : il meurt, perd ou rate quelque chose.
+reussite : il gagne ou réussit quelque chose.
+discussion : il parle tranquillement, sans action forte.
+autre : rien de tout cela."""
+
+
 class TitresErreur(RuntimeError):
     """Proposition impossible ; le message est destiné à l'utilisateur."""
 
@@ -289,9 +301,18 @@ def verifier_indications(jeu: Any, contexte: Any) -> tuple[str, str]:
 
 
 def proposer(
-    clip: Path, pic: float, duree: float, texte: str, jeu: str, contexte: str
+    clip: Path,
+    pic: float,
+    duree: float,
+    texte: str,
+    jeu: str,
+    contexte: str,
+    consignes: Sequence[str] = (),
 ) -> dict[str, Any]:
-    """Titres et description pour un clip, à relire par l'utilisateur."""
+    """Titres et description pour un clip, à relire par l'utilisateur.
+
+    ``consignes`` vient des stats de la chaîne et passe avant les règles de base.
+    """
     try:
         accroche.verifier_modele()
     except accroche.AccrocheError as exc:
@@ -322,12 +343,16 @@ def proposer(
     scene = "\n".join(
         f"{nom} : {valeur}" for nom, valeur in [("Jeu", jeu), *lignes] if valeur
     )
+    systeme = _SYSTEME_TITRES
+    if consignes:
+        systeme += "\n\nCe qui marche sur cette chaîne, à suivre en priorité\n"
+        systeme += "\n".join(f"- {consigne}" for consigne in consignes)
     candidats: list[Any] = []
     description = ""
     for essai, temperature in enumerate((0.3, 0.6, 0.8)):
         if essai == 2 and trier_titres(candidats, texte, contexte):
             break  # Le troisième essai ne sert que si tout a été écarté.
-        reponse = _demander(_SYSTEME_TITRES, scene, _SCHEMA_TITRES, temperature)
+        reponse = _demander(systeme, scene, _SCHEMA_TITRES, temperature)
         recus = reponse.get("titres")
         candidats += recus if isinstance(recus, list) else []
         description = description or _nettoyer(reponse.get("description"), contexte)
@@ -341,3 +366,27 @@ def proposer(
         "titres": _choisir(titres, scene),
         "description": f"{description}\n\n{tags}".strip(),
     }
+
+
+def classer_reaction(short: dict[str, Any], reactions: Sequence[str]) -> str | None:
+    """Réaction qui domine dans un short, ou ``None`` si l'IA n'est pas prête."""
+    schema = {
+        "type": "object",
+        "properties": {"reaction": {"type": "string", "enum": list(reactions)}},
+        "required": ["reaction"],
+    }
+    texte = "\n".join(
+        f"{nom} : {short[cle]}"
+        for nom, cle in (
+            ("Titre", "titre"),
+            ("Description", "description"),
+            ("Ce qui se passe", "contexte"),
+            ("Paroles", "paroles"),
+        )
+        if short.get(cle)
+    )
+    try:
+        accroche.verifier_modele()
+        return _demander(_SYSTEME_REACTION, texte, schema, 0).get("reaction")
+    except (accroche.AccrocheError, TitresErreur):
+        return None

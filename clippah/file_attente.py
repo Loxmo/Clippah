@@ -288,6 +288,11 @@ class FileAttente:
                 }
             return resume
 
+    def videos_envoyees(self) -> dict[str, str]:
+        """Clip de chaque vidéo partie par la file."""
+        with self._verrou:
+            return {e["video"]: e["cle"] for e in self._elements if e.get("video")}
+
     def retient(self, cle: str) -> bool:
         """Vrai si la file doit encore envoyer ce clip."""
         return cle in self.cles_a_envoyer()

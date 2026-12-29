@@ -32,6 +32,7 @@ URL_JETON = "https://oauth2.googleapis.com/token"
 URL_REVOCATION = "https://oauth2.googleapis.com/revoke"
 URL_CHAINE = "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true"
 URL_API = "https://www.googleapis.com/youtube/v3/"
+URL_RAPPORT = "https://youtubeanalytics.googleapis.com/v2/reports"
 # Nombre de vidéos que YouTube accepte dans une seule demande.
 PAR_APPEL = 50
 # YouTube ne liste pas plus de 20 000 vidéos par chaîne.
@@ -39,6 +40,7 @@ PAGES_MAX = 400
 URL_ACTIVATION = (
     "https://console.developers.google.com/apis/api/youtube.googleapis.com/overview"
 )
+URL_ACTIVATION_STATS = URL_ACTIVATION.replace("youtube.", "youtubeanalytics.", 1)
 API_INACTIVE = (
     "« YouTube Data API v3 » n'est pas encore active dans le projet Google de ton "
     "fichier. Active-la avec le lien, puis laisse cette page ouverte : un nouvel "
@@ -49,6 +51,12 @@ PORTEES = (
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
 )
+# Page Stats : la lecture de la chaîne suffit, sans autorisation de plus.
+MESURES = (
+    "views", "likes", "comments", "shares", "subscribersGained", "averageViewPercentage"
+)
+# Limite de YouTube Analytics pour un rapport par vidéo.
+PAR_RAPPORT = 200
 DELAI_RESEAU = 30.0
 DELAI_AUTORISATION = 300.0
 # Un jeton est renouvelé un peu avant sa fin.
@@ -74,6 +82,14 @@ class PanneYouTube(YouTubeErreur):
 
 class CompteRefuse(YouTubeErreur):
     """Le compte ou le projet Google bloque toutes les demandes."""
+
+
+class StatsInactives(YouTubeErreur):
+    """« YouTube Analytics API » n'est pas activée dans le projet Google."""
+
+
+class StatsNonAutorisees(YouTubeErreur):
+    """La connexion date d'avant les stats détaillées, ou la case n'était pas cochée."""
 
 
 def dossier_defaut() -> Path:
@@ -124,6 +140,10 @@ def erreur_google(code: int, contenu: bytes) -> YouTubeErreur:
         return CompteRefuse(
             "Google ne reconnaît pas ces identifiants. Télécharge à nouveau le fichier."
         )
+    if "youtubeanalytics" in texte and "SERVICE_DISABLED" in texte:
+        return StatsInactives("« YouTube Analytics API » n'est pas encore active.")
+    if "ACCESS_TOKEN_SCOPE_INSUFFICIENT" in texte or "insufficientPermissions" in texte:
+        return StatsNonAutorisees("Il manque une autorisation. Reconnecte ta chaîne.")
     if "accessNotConfigured" in texte or "SERVICE_DISABLED" in texte:
         return CompteRefuse(API_INACTIVE)
     if "quotaExceeded" in texte:
@@ -369,6 +389,71 @@ class Connexion:
         Une vidéo envoyée il y a longtemps peut sortir demain : aucune page n'est
         sautée. Une lecture coûte environ 2 unités de quota pour 50 vidéos.
         """
+        return self.videos(self._identifiants_chaine())
+
+    def mesures(self) -> dict[str, dict[str, Any]]:
+        """Textes, durée, vues, likes et commentaires de toute la chaîne."""
+        idents = self._identifiants_chaine()
+        trouvees: dict[str, dict[str, Any]] = {}
+        for debut in range(0, len(idents), PAR_APPEL):
+            for video in self._lire_api(
+                "videos",
+                part="snippet,status,statistics,contentDetails",
+                id=",".join(idents[debut : debut + PAR_APPEL]),
+            ):
+                infos = video.get("snippet") or {}
+                chiffres = video.get("statistics") or {}
+                trouvees[str(video.get("id"))] = {
+                    "titre": str(infos.get("title") or ""),
+                    "description": str(infos.get("description") or ""),
+                    "publiee": infos.get("publishedAt"),
+                    "publique": (video.get("status") or {}).get("privacyStatus") == "public",
+                    "duree": _secondes((video.get("contentDetails") or {}).get("duration")),
+                    "vues": _entier(chiffres.get("viewCount")),
+                    # Absents si les likes ou les commentaires sont masqués.
+                    "likes": _entier(chiffres.get("likeCount")),
+                    "commentaires": _entier(chiffres.get("commentCount")),
+                }
+        return trouvees
+
+    def rapport(
+        self, debut: str, fin: str, identifiants: list[str]
+    ) -> dict[str, dict[str, float]]:
+        """Mesures de YouTube Analytics entre deux jours compris (AAAA-MM-JJ).
+
+        Une vidéo sans vue sur la période est absente.
+        """
+        trouvees: dict[str, dict[str, float]] = {}
+        for rang in range(0, len(identifiants), PAR_RAPPORT):
+            parametres = {
+                "ids": "channel==MINE",
+                "startDate": debut,
+                "endDate": fin,
+                "dimensions": "video",
+                "metrics": ",".join(MESURES),
+                "filters": "video==" + ",".join(identifiants[rang : rang + PAR_RAPPORT]),
+                "sort": "-views",
+                "maxResults": str(PAR_RAPPORT),
+            }
+            reponse = _appeler(
+                f"{URL_RAPPORT}?{urllib.parse.urlencode(parametres)}",
+                jeton=self.jeton_acces(),
+            )
+            try:
+                noms = [colonne["name"] for colonne in reponse["columnHeaders"]]
+                for ligne in reponse.get("rows") or []:
+                    valeurs = dict(zip(noms, ligne, strict=True))
+                    ident = str(valeurs.pop("video"))
+                    trouvees[ident] = {nom: float(v or 0) for nom, v in valeurs.items()}
+            except (KeyError, TypeError, ValueError):
+                raise YouTubeErreur("Réponse de YouTube Analytics illisible.") from None
+        return trouvees
+
+    def activation_stats(self) -> str:
+        """Page d'activation de YouTube Analytics, dans le bon projet Google."""
+        return _url_activation(self._lire(self._identifiants), URL_ACTIVATION_STATS)
+
+    def _identifiants_chaine(self) -> list[str]:
         parametres = {
             "part": "contentDetails",
             "playlistId": self._liste_envois(),
@@ -383,7 +468,7 @@ class Connexion:
             except (KeyError, TypeError):
                 raise YouTubeErreur("Réponse de YouTube illisible.") from None
             if not page.get("nextPageToken"):
-                return self.videos(list(identifiants))
+                return list(identifiants)
             parametres["pageToken"] = str(page["nextPageToken"])
         raise YouTubeErreur("Ta chaîne a trop de vidéos pour être lue en entier.")
 
@@ -512,11 +597,31 @@ class Connexion:
         os.replace(temporaire, fichier)
 
 
-def _url_activation(identifiants: dict[str, Any] | None) -> str:
+def _url_activation(
+    identifiants: dict[str, Any] | None, page: str = URL_ACTIVATION
+) -> str:
     """Page d'activation de l'API, dans le projet qui a créé les identifiants."""
     # Un identifiant de client commence par le numéro de son projet.
     numero = re.match(r"(\d+)-", (identifiants or {}).get("client_id", ""))
-    return URL_ACTIVATION + (f"?project={numero[1]}" if numero else "")
+    return page + (f"?project={numero[1]}" if numero else "")
+
+
+def _entier(valeur: Any) -> int | None:
+    try:
+        return int(valeur)
+    except (TypeError, ValueError):
+        return None
+
+
+def _secondes(duree: Any) -> int | None:
+    """Durée ISO 8601 de YouTube : « PT1M3S » vaut 63."""
+    morceaux = re.fullmatch(
+        r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", str(duree)
+    )
+    if morceaux is None:
+        return None
+    jours, heures, minutes, secondes = (int(m or 0) for m in morceaux.groups())
+    return ((jours * 24 + heures) * 60 + minutes) * 60 + secondes
 
 
 def _acces(reponse: dict[str, Any]) -> dict[str, Any]:

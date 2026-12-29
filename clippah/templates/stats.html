@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stats · {{ nom_application }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='stats.js') }}" defer></script>
+</head>
+<body class="clippah">
+  {% set page_active = "stats" %}
+  {% include "_menu.html" %}
+
+  <main class="contenu stats" id="stats" data-url="{{ url_for('api_stats') }}">
+    <div class="page-entete">
+      <div>
+        <h1 class="page-titre">Stats</h1>
+        <p id="stats-resume" class="page-sous-titre" aria-live="polite">Chargement…</p>
+      </div>
+      <button id="btn-actualiser" class="bouton secondaire" type="button" disabled>Actualiser</button>
+    </div>
+
+    <p id="stats-message" class="message" role="status" aria-live="polite"></p>
+    <p id="stats-connexion" class="aide" hidden>
+      Pour voir tes stats, connecte ta chaîne dans
+      <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
+    </p>
+    <p id="stats-inactive" class="aide" hidden>
+      Pour voir aussi la durée regardée, les partages et les abonnés gagnés,
+      <a id="stats-activation" target="_blank" rel="noopener noreferrer">active YouTube Analytics chez Google</a>,
+      attends quelques minutes, puis clique sur Actualiser.
+    </p>
+    <p id="stats-autorisation" class="aide" hidden>
+      Pour voir aussi la durée regardée, les partages et les abonnés gagnés, il faut une
+      autorisation de plus.
+      <button id="btn-autoriser" class="bouton secondaire" type="button">Autoriser chez Google</button>
+    </p>
+
+    <section id="section-semaines" class="panneau" aria-labelledby="titre-semaines" hidden>
+      <div class="file-section-entete">
+        <h2 id="titre-semaines">Résumé de la semaine</h2>
+        <button id="btn-copier" class="bouton secondaire" type="button">Copier le résumé</button>
+      </div>
+      <div id="semaine-derniere"></div>
+      <details id="semaines-avant" hidden>
+        <summary>Semaines d'avant</summary>
+        <ul id="liste-semaines" class="liste-pris"></ul>
+      </details>
+    </section>
+
+    <section id="section-lecons" class="panneau" aria-labelledby="titre-lecons" hidden>
+      <h2 id="titre-lecons">Ce qui marche</h2>
+      <p id="lecons-vide" class="aide"></p>
+      <ul id="liste-lecons"></ul>
+      <div id="bloc-consignes" hidden>
+        <p class="aide">Déjà appliqué quand tu cliques sur «&nbsp;Proposer titres et description&nbsp;» :</p>
+        <ul id="liste-consignes"></ul>
+      </div>
+    </section>
+
+    <section id="section-tableaux" class="panneau" aria-labelledby="titre-tableaux" hidden>
+      <h2 id="titre-tableaux">Comparer</h2>
+      <p class="aide">
+        Valeur du milieu de chaque groupe, avec les shorts sortis depuis au moins 3 jours.
+        Réactions&nbsp;: likes, commentaires et partages pour 100 vues.
+      </p>
+      <div id="tableaux" class="stats-tableaux"></div>
+    </section>
+
+    <section id="section-shorts" class="panneau" aria-labelledby="titre-shorts" hidden>
+      <h2 id="titre-shorts">Tes shorts</h2>
+      <p class="aide">
+        L'IA propose le type de moment. Corrige-le si elle se trompe&nbsp;: les comparaisons en dépendent.
+        <span id="stats-classement" hidden>Classement en cours…</span>
+      </p>
+      <div class="stats-defile">
+        <table class="stats-table">
+          <thead id="entete-shorts"></thead>
+          <tbody id="corps-shorts"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
