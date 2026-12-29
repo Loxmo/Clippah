@@ -2944,6 +2944,17 @@ kbd {
   font-weight: 600;
 }
 
+.tiktok-reprendre {
+  justify-self: start;
+  align-self: start;
+}
+
+#formulaire-tiktok:not([hidden]) {
+  display: grid;
+  gap: 16px;
+  margin-block: 16px;
+}
+
 .youtube-suivi {
   flex: 1 1 14rem;
 }

@@ -125,6 +125,9 @@ sur **Refaire la vidéo**. Le menu **⋯** permet de revenir au montage automati
 
 - **Télécharger** te donne le fichier. Pour TikTok, l'onglet **TikTok** t'aide à copier
   la légende et ouvre la page d'envoi.
+- **Envoyer en brouillon**, dans l'onglet **TikTok**, dépose la vidéo dans ton application
+  TikTok, où tu la publies toi-même. C'est facultatif et en test : voir
+  [la partie TikTok](docs/installation.md#tiktok-facultatif-en-test).
 - **Envoyer dans la file d'attente**, dans l'onglet **YouTube**, la range pour une
   sortie automatique (voir plus bas).
 - **Envoyer en privé** l'envoie tout de suite sur ta chaîne sans la rendre publique. Tu
@@ -250,8 +253,8 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
 
 ## Prochaine version
 
-La v4, en préparation, ajoute TikTok : clips de plus d'une minute et onglet **TikTok** dans
-**Export**.
+La v4, en préparation, ajoute TikTok : clips de plus d'une minute, onglet **TikTok** dans
+**Export** et envoi en brouillon.
 
 ## Pour aller plus loin
 
