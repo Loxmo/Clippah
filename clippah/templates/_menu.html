@@ -17,6 +17,11 @@
     <a class="bouton action bouton-nouveau" href="{{ url_for('page_nouvelle_vod') }}">{{ icone("plus") }} Générer des clips</a>
     <nav class="menu-principal" aria-label="Navigation principale">
       <a
+        class="menu-lien{% if page_active == 'nouvelle_vod' %} actif{% endif %}"
+        href="{{ url_for('page_nouvelle_vod') }}"
+        {% if page_active == 'nouvelle_vod' %}aria-current="page"{% endif %}
+      >{{ icone("vod") }} Nouvelle VOD</a>
+      <a
         class="menu-lien{% if page_active == 'tri' %} actif{% endif %}"
         href="{{ url_for('accueil') }}"
         {% if page_active == 'tri' %}aria-current="page"{% endif %}
@@ -36,11 +41,6 @@
         href="{{ url_for('page_best_of') }}"
         {% if page_active == 'best_of' %}aria-current="page"{% endif %}
       >{{ icone("best_of") }} Best of</a>
-      <a
-        class="menu-lien{% if page_active == 'nouvelle_vod' %} actif{% endif %}"
-        href="{{ url_for('page_nouvelle_vod') }}"
-        {% if page_active == 'nouvelle_vod' %}aria-current="page"{% endif %}
-      >{{ icone("vod") }} Nouvelle VOD</a>
       <a
         class="menu-lien{% if page_active == 'stockage' %} actif{% endif %}"
         href="{{ url_for('page_stockage') }}"

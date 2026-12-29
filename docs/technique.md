@@ -383,7 +383,7 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   dans le navigateur avec les mêmes mesures que FFmpeg. Les corrections sont
   enregistrées toutes seules dans `clip_XX.montage.json` ; le clip et son SRT
   ne sont pas modifiés. Une seule vidéo est créée à la fois.
-- Une barre latérale commune aux pages (**Tri**, **Export**, **File d'attente**, **Best of**, **Nouvelle VOD**,
+- Une barre latérale commune aux pages (**Nouvelle VOD**, **Tri**, **Export**, **File d'attente**, **Best of**,
   **Stockage**, **Paramètres**) met en évidence la page actuelle et signale une analyse en
   cours. Le nom affiché vient de `NOM_APPLICATION` dans `interface.py`.
 - **Mode sombre / Mode clair** : suit le réglage de Windows au

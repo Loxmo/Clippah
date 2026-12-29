@@ -263,6 +263,10 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
         ):
             assert libelle in html
             assert lien in html
+        assert re.findall(r'class="menu-lien[^"]*"\s+href="([^"]+)"', html) == [
+            "/nouvelle-vod", "/", "/export", "/file-attente", "/best-of",
+            "/stockage", "/parametres",
+        ]  # fmt: skip
         assert re.findall(
             r'class="menu-lien actif"\s+href="([^"]+)"\s+aria-current="page"',
             html,
