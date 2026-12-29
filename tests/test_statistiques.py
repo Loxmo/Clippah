@@ -414,3 +414,19 @@ def test_accueil_compte_ce_qui_reste_a_faire(tmp_path) -> None:
     [live] = donnees["lives"]
     assert (live["total"], live["tries"], live["gardes"], live["publies"]) == (3, 2, 1, 0)
     assert donnees["connecte"] is False and donnees["prochaines"] == []
+
+
+def test_fichier_bloque_un_instant_n_est_pas_mis_de_cote(
+    tmp_path, connexion, monkeypatch
+) -> None:
+    creer(tmp_path, connexion).actualiser()
+    lire, pannes = Path.read_text, [PermissionError("bloqué")]
+
+    def bloque(self: Path, *args, **kwargs) -> str:
+        if self.name == "stats.json" and pannes:
+            raise pannes.pop()
+        return lire(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", bloque)
+    assert creer(tmp_path, connexion).etat()["videos"]
+    assert not (tmp_path / "stats.json.abime").exists()

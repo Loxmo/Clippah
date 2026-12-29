@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 from statistics import median
 import threading
+import time
 import traceback
 from typing import Any
 
@@ -28,6 +29,7 @@ import youtube
 DUREE_SHORT = 180
 # Un short fait l'essentiel de ses vues au début : avant, il serait désavantagé.
 AGE_MIN = timedelta(days=3)
+ESSAIS_LECTURE = 5
 FRAICHEUR = timedelta(minutes=30)
 # Relevés des vues : un par lecture pendant 3 jours, puis un par jour.
 RELEVES_FINS = timedelta(days=3)
@@ -260,7 +262,7 @@ class Statistiques:
             "videos": {}, "reactions": {}, "semaines": {}, "compte": {}, "releves": [],
         }  # fmt: skip
         try:
-            lues = json.loads(self._chemin.read_text(encoding="utf-8"))
+            lues = json.loads(self._lire_fichier())
             for nom, defaut in self._donnees.items():
                 # Un fichier d'une version plus ancienne n'a pas tous les champs.
                 valeur = lues.get(nom, defaut)
@@ -275,6 +277,17 @@ class Statistiques:
                 os.replace(self._chemin, self._chemin.with_name(self._chemin.name + ".abime"))
             except OSError:
                 pass
+
+    def _lire_fichier(self) -> str:
+        """Contenu du fichier ; un antivirus peut le bloquer un court instant."""
+        for _ in range(ESSAIS_LECTURE):
+            try:
+                return self._chemin.read_text(encoding="utf-8")
+            except FileNotFoundError:
+                raise
+            except OSError:
+                time.sleep(0.1)
+        return self._chemin.read_text(encoding="utf-8")
 
     def _enregistrer(self) -> None:
         self._chemin.parent.mkdir(parents=True, exist_ok=True)

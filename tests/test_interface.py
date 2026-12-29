@@ -828,3 +828,48 @@ def test_la_phrase_suit_le_fichier_de_sous_titres(arbre: dict[str, Path]) -> Non
     assert [phrase("un"), phrase("deux mots"), phrase(None), phrase("trois")] == [
         "un", "deux mots", "", "trois"
     ]  # fmt: skip
+
+
+def test_choix_illisibles_jamais_ecrases(
+    arbre: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contenu = "vod,debut,fin,choix,horodatage\nvod1,1.000,2.000,garder,\n"
+    arbre["choix"].write_text(contenu, encoding="utf-8")
+    ouvrir = Path.open
+
+    def bloque(self: Path, mode: str = "r", *args, **kwargs):
+        if self == arbre["choix"]:
+            raise PermissionError("ouvert ailleurs")
+        return ouvrir(self, mode, *args, **kwargs)
+
+    with monkeypatch.context() as blocage:
+        blocage.setattr(Path, "open", bloque)
+        client = create_app(arbre["clips"], arbre["choix"]).test_client()
+        clip = client.get("/api/clips").get_json()["clips"][0]
+        demande = {nom: clip[nom] for nom in ("vod", "debut", "fin")}
+        refus = client.post("/api/choix", json={**demande, "choix": "garder"})
+        assert refus.status_code == 500 and refus.get_json()["erreur"]
+    assert arbre["choix"].read_text(encoding="utf-8") == contenu
+
+    # Le fichier redevient lisible : l'ancien choix est toujours là.
+    assert client.post("/api/choix", json={**demande, "choix": "garder"}).status_code == 200
+    relu = ChoiceStore(arbre["choix"])
+    assert relu.choix_pour("vod1", 1.0, 2.0) == "garder"
+    assert relu.choix_pour(clip["vod"], clip["debut"], clip["fin"]) == "garder"
+
+
+def test_un_choix_non_enregistre_n_est_pas_retenu(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ChoiceStore(tmp_path / "choix.csv")
+    store.set("vod1", 1.0, 2.0, "garder")
+
+    def panne(*args) -> None:
+        raise PermissionError("disque plein")
+
+    monkeypatch.setattr("bibliotheque.os.replace", panne)
+    with pytest.raises(OSError):
+        store.set("vod1", 1.0, 2.0, "jeter")
+    with pytest.raises(OSError):
+        store.retirer("vod1", 1.0, 2.0)
+    assert store.choix_pour("vod1", 1.0, 2.0) == "garder"

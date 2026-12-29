@@ -411,16 +411,16 @@ class ChoiceStore:
         self.path = Path(chemin)
         self._verrou = threading.Lock()
         self._choix: dict[str, dict[str, Any]] = {}
+        # Vrai si le fichier existe sans avoir pu être lu : ne jamais l'écraser.
+        self._illisible = False
         self._charger()
 
     def _charger(self) -> None:
-        if not self.path.is_file():
-            return
+        self._illisible = False
+        choix_lus: dict[str, dict[str, Any]] = {}
         try:
             with self.path.open(encoding="utf-8-sig", newline="") as handle:
                 lecteur = csv.DictReader(handle)
-                if not lecteur.fieldnames:
-                    return
                 for ligne in lecteur:
                     if not ligne:
                         continue
@@ -444,9 +444,12 @@ class ChoiceStore:
                         "choix": choix,
                         "horodatage": (ligne.get("horodatage") or "").strip(),
                     }
-                    self._choix[clip_key(vod, debut, fin)] = entree
-        except (OSError, csv.Error):
-            return
+                    choix_lus[clip_key(vod, debut, fin)] = entree
+        except FileNotFoundError:
+            pass
+        except (OSError, csv.Error, UnicodeError):
+            self._illisible = True
+        self._choix = choix_lus
 
     def get(self, vod: str, debut: float, fin: float) -> dict[str, Any] | None:
         entree = self._choix.get(clip_key(vod, debut, fin))
@@ -478,15 +481,32 @@ class ChoiceStore:
             ),
         }
         with self._verrou:
-            self._choix[clip_key(vod, debut, fin)] = entree
-            self._sauvegarder()
+            self._remplacer(clip_key(vod, debut, fin), entree)
         return dict(entree)
 
     def retirer(self, vod: str, debut: float, fin: float) -> None:
         """Remet un clip à trier."""
         with self._verrou:
-            if self._choix.pop(clip_key(vod, debut, fin), None) is not None:
-                self._sauvegarder()
+            self._remplacer(clip_key(vod, debut, fin), None)
+
+    def _remplacer(self, cle: str, entree: dict[str, Any] | None) -> None:
+        """Change un choix ; en cas d'échec, la mémoire reste comme le fichier."""
+        if self._illisible:
+            self._charger()  # Il était peut-être seulement ouvert ailleurs.
+            if self._illisible:
+                raise OSError(f"{self.path.name} est illisible, il n'a pas été modifié")
+        avant = self._choix
+        apres = {c: e for c, e in avant.items() if c != cle}
+        if entree is not None:
+            apres[cle] = entree
+        elif cle not in avant:
+            return
+        self._choix = apres
+        try:
+            self._sauvegarder()
+        except OSError:
+            self._choix = avant
+            raise
 
     def _sauvegarder(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 from pathlib import Path
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -235,3 +237,48 @@ def test_erreur_reseau_ne_cite_pas_le_secret(monkeypatch) -> None:
     with pytest.raises(youtube.YouTubeErreur) as erreur:
         youtube._appeler(URL_JETON, formulaire={"client_secret": "secret-client"})
     assert "secret-client" not in str(erreur.value)
+
+
+def test_reponse_coupee_est_une_panne(monkeypatch) -> None:
+    def coupee(*args, **kwargs):
+        raise http.client.IncompleteRead(b"{")
+
+    monkeypatch.setattr(youtube.urllib.request, "urlopen", coupee)
+    with pytest.raises(youtube.PanneYouTube):
+        youtube._appeler(URL_CHAINE)
+
+
+@pytest.mark.parametrize("pendant", ["rien", "deconnexion", "autre-compte"])
+def test_renouveler_le_jeton_ne_bloque_pas_les_pages(
+    client, dossier, monkeypatch, pendant: str
+) -> None:
+    _connecter(client)
+    fichier = dossier / "jeton.json"
+    jeton = json.loads(fichier.read_text(encoding="utf-8"))
+    fichier.write_text(json.dumps({**jeton, "expire": 0}), encoding="utf-8")
+    autre = {**jeton, "acces": "autre", "renouvellement": "autre-durable"}
+    connexion = youtube.Connexion(dossier)
+    etats: list[dict] = []
+
+    def google_lent(url, **options):
+        # Une page demande l'état pendant que Google répond.
+        page = threading.Thread(target=lambda: etats.append(connexion.etat()), daemon=True)
+        page.start()
+        page.join(5)
+        if pendant == "deconnexion":
+            fichier.unlink()
+        elif pendant == "autre-compte":
+            fichier.write_text(json.dumps(autre), encoding="utf-8")
+        return {"access_token": "acces-2", "expires_in": 3600}
+
+    monkeypatch.setattr(youtube, "_appeler", google_lent)
+    if pendant == "rien":
+        assert connexion.jeton_acces() == "acces-2"
+    else:
+        with pytest.raises(youtube.YouTubeErreur):
+            connexion.jeton_acces()
+    assert len(etats) == 1 and etats[0]["connecte"]
+    if pendant == "deconnexion":
+        assert not fichier.exists()
+    elif pendant == "autre-compte":
+        assert json.loads(fichier.read_text(encoding="utf-8")) == autre

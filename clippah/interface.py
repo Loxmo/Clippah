@@ -291,7 +291,10 @@ def create_app(
 
     @app.get("/stats")
     def page_stats() -> str:
-        stats.noter_vue()
+        try:
+            stats.noter_vue()
+        except OSError:
+            pass  # Sans gravité : la pastille « nouveau » reste affichée.
         return render_template("stats.html")
 
     @app.get("/best-of")
@@ -1442,17 +1445,20 @@ def create_app(
         cle = clip_key(vod, debut, fin)
         if not any(clip.cle == cle for clip in clips):
             return jsonify({"erreur": "clip inconnu"}), 404
-        if choix is None:
-            store.retirer(vod, debut, fin)
-            entree = {
-                "vod": vod,
-                "debut": round(debut, 3),
-                "fin": round(fin, 3),
-                "choix": None,
-                "horodatage": None,
-            }
-        else:
-            entree = store.set(vod, debut, fin, choix)
+        try:
+            if choix is None:
+                store.retirer(vod, debut, fin)
+                entree = {
+                    "vod": vod,
+                    "debut": round(debut, 3),
+                    "fin": round(fin, 3),
+                    "choix": None,
+                    "horodatage": None,
+                }
+            else:
+                entree = store.set(vod, debut, fin, choix)
+        except OSError as exc:
+            return jsonify({"erreur": f"Enregistrement impossible : {exc}"}), 500
         tries = sum(
             1
             for clip in clips

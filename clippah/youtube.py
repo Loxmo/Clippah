@@ -14,6 +14,7 @@ import base64
 from collections.abc import Callable, Sequence
 from datetime import date
 import hashlib
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -112,12 +113,13 @@ def _appeler(
         headers={} if jeton is None else {"Authorization": f"Bearer {jeton}"},
     )
     try:
-        with urllib.request.urlopen(requete, timeout=DELAI_RESEAU) as reponse:
-            contenu = reponse.read()
-    except urllib.error.HTTPError as exc:
-        with exc:
-            raise erreur_google(exc.code, exc.read()) from None
-    except OSError:
+        try:
+            with urllib.request.urlopen(requete, timeout=DELAI_RESEAU) as reponse:
+                contenu = reponse.read()
+        except urllib.error.HTTPError as exc:
+            with exc:
+                raise erreur_google(exc.code, exc.read()) from None
+    except (OSError, http.client.HTTPException):  # Réponse coupée en route comprise.
         raise PanneYouTube(
             "Google ne répond pas. Vérifie ta connexion Internet."
         ) from None
@@ -272,6 +274,8 @@ class Connexion:
         self._identifiants = dossier / "identifiants.json"
         self._jeton = dossier / "jeton.json"
         self._verrou = threading.RLock()
+        # Un seul renouvellement à la fois, sans bloquer etat() pendant l'appel.
+        self._renouvellement = threading.Lock()
         self._attente: _Attente | None = None
         self._erreur: str | None = None
 
@@ -348,23 +352,41 @@ class Connexion:
 
     def jeton_acces(self) -> str:
         """Jeton valable pour appeler YouTube, renouvelé si besoin."""
+        with self._renouvellement:
+            with self._verrou:
+                enregistre = self._lire(self._jeton)
+                if enregistre is None:
+                    raise ConnexionExpiree("YouTube n'est pas connecté.")
+                if enregistre["expire"] - MARGE > time.time():
+                    return enregistre["acces"]
+                client = self._client()
+            durable = enregistre["renouvellement"]
+            try:
+                reponse = _appeler(
+                    URL_JETON,
+                    formulaire={
+                        **client,
+                        "grant_type": "refresh_token",
+                        "refresh_token": durable,
+                    },
+                )
+            except ConnexionExpiree:
+                self._meme_connexion(durable)
+                raise
+            with self._verrou:
+                nouveau = {**self._meme_connexion(durable), **_acces(reponse)}
+                self._ecrire(self._jeton, nouveau)
+                return nouveau["acces"]
+
+    def _meme_connexion(self, durable: str) -> dict[str, Any]:
+        """Jeton enregistré, s'il vient toujours de la même autorisation."""
         with self._verrou:
-            enregistre = self._lire(self._jeton)
-            if enregistre is None:
-                raise ConnexionExpiree("YouTube n'est pas connecté.")
-            if enregistre["expire"] - MARGE > time.time():
-                return enregistre["acces"]
-            reponse = _appeler(
-                URL_JETON,
-                formulaire={
-                    **self._client(),
-                    "grant_type": "refresh_token",
-                    "refresh_token": enregistre["renouvellement"],
-                },
-            )
-            nouveau = {**enregistre, **_acces(reponse)}
-            self._ecrire(self._jeton, nouveau)
-            return nouveau["acces"]
+            actuel = self._lire(self._jeton)
+        if actuel is None:
+            raise ConnexionExpiree("YouTube n'est pas connecté.")
+        if actuel["renouvellement"] != durable:
+            raise YouTubeErreur("La connexion YouTube vient de changer. Réessaie.")
+        return actuel
 
     def videos(self, identifiants: list[str]) -> dict[str, dict[str, Any]]:
         """État des vidéos demandées ; celles qui n'existent plus sont absentes."""
