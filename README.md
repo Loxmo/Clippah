@@ -113,6 +113,7 @@ tu n'as rien à changer. Sinon, chaque onglet règle une chose :
 | **Coupes** | Revoir les passages retirés, les ajuster ou les remettre |
 | **Musique** | Ajouter un morceau et régler son volume |
 | **YouTube** | Préparer le titre et la description, puis envoyer la vidéo |
+| **TikTok** | Préparer la légende, la copier et noter les vidéos publiées |
 
 La frise, en bas, montre tout le clip. Ses boutons **Commencer ici**, **Finir ici** et
 **Retirer un passage** servent à couper. `Espace` lance ou arrête la lecture.
@@ -122,7 +123,8 @@ sur **Refaire la vidéo**. Le menu **⋯** permet de revenir au montage automati
 
 ### 4. Publier
 
-- **Télécharger** te donne le fichier, par exemple pour TikTok.
+- **Télécharger** te donne le fichier. Pour TikTok, l'onglet **TikTok** t'aide à copier
+  la légende et ouvre la page d'envoi.
 - **Envoyer dans la file d'attente**, dans l'onglet **YouTube**, la range pour une
   sortie automatique (voir plus bas).
 - **Envoyer en privé** l'envoie tout de suite sur ta chaîne sans la rendre publique. Tu
@@ -248,8 +250,8 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
 
 ## Prochaine version
 
-La v4 apportera l'intégration de TikTok. En attendant, tu peux télécharger la vidéo et la
-publier toi-même sur TikTok.
+La v4, en préparation, ajoute TikTok : clips de plus d'une minute et onglet **TikTok** dans
+**Export**.
 
 ## Pour aller plus loin
 

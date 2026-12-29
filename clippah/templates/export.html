@@ -9,6 +9,7 @@
   <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
   <script src="{{ url_for('static', filename='musique.js') }}" defer></script>
   <script src="{{ url_for('static', filename='liste_vod.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='export_tiktok.js') }}" defer></script>
   <script src="{{ url_for('static', filename='export.js') }}" defer></script>
 </head>
 <body class="clippah">
@@ -73,6 +74,7 @@
           <button id="onglet-coupes" role="tab" type="button" aria-controls="panneau-coupes" aria-selected="false" tabindex="-1">Coupes <span id="nombre-coupes" class="onglet-nombre"></span></button>
           <button id="onglet-musique" role="tab" type="button" aria-controls="panneau-musique" aria-selected="false" tabindex="-1">Musique</button>
           <button id="onglet-youtube" role="tab" type="button" aria-controls="panneau-youtube" aria-selected="false" tabindex="-1">YouTube</button>
+          <button id="onglet-tiktok" role="tab" type="button" aria-controls="panneau-tiktok" aria-selected="false" tabindex="-1">TikTok</button>
         </div>
 
         <section id="panneau-textes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-textes">
@@ -199,6 +201,33 @@
               <div id="youtube-barre" class="barre-progression" role="progressbar" aria-label="Avancement de l'envoi" aria-valuemin="0" aria-valuemax="100" hidden>
                 <span id="youtube-remplie" class="barre-progression-remplie"></span>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="panneau-tiktok" class="onglet-panneau envoi-youtube" role="tabpanel" aria-labelledby="onglet-tiktok" hidden>
+          <div class="champ">
+            <label for="tiktok-legende">Légende, avec les hashtags</label>
+            <textarea id="tiktok-legende" rows="4" maxlength="2200" aria-describedby="tiktok-compteur"></textarea>
+            <p id="tiktok-compteur" class="aide"></p>
+          </div>
+          <p id="tiktok-duree" class="aide"></p>
+          <p class="aide">
+            Télécharge la vidéo, copie la légende, puis publie dans TikTok. Coche ensuite la case
+            pour retrouver les clips déjà publiés.
+          </p>
+          <label class="option" for="tiktok-publiee">
+            <input id="tiktok-publiee" type="checkbox">
+            Publiée sur TikTok
+          </label>
+          <div class="onglet-bas">
+            <button id="btn-tiktok-copier" class="bouton action" type="button">Copier la légende</button>
+            <a id="tiktok-telecharger" class="bouton secondaire" hidden>Télécharger la vidéo</a>
+            <a id="tiktok-ouvrir" class="bouton secondaire" target="_blank" rel="noopener noreferrer">Ouvrir TikTok<span class="visuellement-cache"> (nouvel onglet)</span></a>
+            <button id="btn-tiktok-reprendre" class="bouton secondaire" type="button">Reprendre les textes YouTube</button>
+            <div class="youtube-suivi">
+              <p id="tiktok-a-creer" class="aide" hidden>La vidéo n'est pas à jour : crée-la avec le bouton en haut.</p>
+              <p id="tiktok-etat" class="message" role="status" aria-live="polite"></p>
             </div>
           </div>
         </section>

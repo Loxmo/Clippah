@@ -39,6 +39,7 @@ clips.csv
 *.srt
 *.montage.json
 *.youtube.json
+*.tiktok.json
 
 # Choix de tri, avec leurs copies
 choix.csv*

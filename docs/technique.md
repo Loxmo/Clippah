@@ -559,6 +559,10 @@ La case **Monétisable sur TikTok** (réglage `decoupe.tiktok`, `monetisable_tik
 opposées. TikTok ne rémunère que les vidéos d'une minute ou plus : les clips durent au
 moins 65 s, sans compter l'écran de fin. L'alerte musique est la même que pour YouTube.
 
+L'onglet **TikTok** d'**Export** (`envoi_tiktok.py`, `export_tiktok.js`) garde la légende
+(2 200 caractères au plus) et la date de publication dans `clip_XX.tiktok.json`. La case
+**Publiée sur TikTok** est cochée à la main : Clippah ne lit rien sur TikTok.
+
 ## Page « Stockage »
 
 Depuis le lien **Stockage** en haut des écrans de tri et **Nouvelle VOD** (ou

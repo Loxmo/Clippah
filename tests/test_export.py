@@ -88,7 +88,7 @@ def test_seuls_les_clips_gardes_sont_listes(client) -> None:
 def test_page_avec_un_panneau_par_onglet(client) -> None:
     html = client.get("/export").get_data(as_text=True)
     onglets = re.findall(r'role="tab" type="button" aria-controls="([^"]+)"', html)
-    assert len(onglets) == 6
+    assert len(onglets) == 7
     for panneau in onglets:
         assert html.count(f'id="{panneau}"') == 1
     # Tous les éléments demandés par export.js existent dans la page.

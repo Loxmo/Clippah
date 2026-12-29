@@ -1,0 +1,109 @@
+/* Onglet TikTok de la page Export. */
+"use strict";
+
+window.OngletTikTok = ({ clipActuel, demander, remplacerClip, textesYoutube, dureeRestante }) => {
+  const UNE_MINUTE = 60;
+  const element = (id) => document.getElementById(id);
+  const legende = element("tiktok-legende");
+  const compteur = element("tiktok-compteur");
+  const duree = element("tiktok-duree");
+  const message = element("tiktok-etat");
+  const publiee = element("tiktok-publiee");
+  const telecharger = element("tiktok-telecharger");
+  const boutonReprendre = element("btn-tiktok-reprendre");
+  const boutonCopier = element("btn-tiktok-copier");
+
+  element("tiktok-ouvrir").href = "https://www.tiktok.com/tiktokstudio/upload";
+
+  function dire(texte, erreur = false) {
+    message.textContent = texte;
+    message.classList.toggle("erreur", erreur);
+  }
+
+  function compter() {
+    compteur.textContent = `${legende.value.length} / ${legende.maxLength}`;
+  }
+
+  // Une réponse arrivée après un changement de clip ne doit rien afficher.
+  async function envoyer(suffixe, options) {
+    const clip = clipActuel();
+    const memeClip = () => clipActuel().tiktok_url === clip.tiktok_url;
+    try {
+      remplacerClip(await demander(`${clip.tiktok_url}${suffixe}`, options));
+      return memeClip();
+    } catch (erreur) {
+      if (memeClip()) {
+        dire(erreur.message, true);
+      }
+      return false;
+    }
+  }
+
+  const garder = () => envoyer("", { method: "PUT", corps: { legende: legende.value } });
+
+  legende.addEventListener("input", compter);
+  legende.addEventListener("change", garder);
+
+  boutonReprendre.addEventListener("click", async () => {
+    const { titre, description } = textesYoutube();
+    const texte = [titre.trim(), description.trim()].filter(Boolean).join("\n\n");
+    if (!texte) {
+      dire("Écris d'abord un titre dans l'onglet YouTube, ou demande-le à l'IA.", true);
+      return;
+    }
+    if (legende.value.trim() && !window.confirm("Remplacer la légende actuelle ?")) {
+      return;
+    }
+    legende.value = texte.slice(0, legende.maxLength);
+    compter();
+    if (await garder()) {
+      dire("Légende reprise de l'onglet YouTube.");
+    }
+  });
+
+  boutonCopier.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(legende.value);
+      dire("Légende copiée. Colle-la dans TikTok.");
+    } catch {
+      legende.focus();
+      legende.select();
+      dire("Copie impossible : la légende est sélectionnée, fais Ctrl + C.", true);
+    }
+  });
+
+  publiee.addEventListener("change", async () => {
+    const corps = { publiee: publiee.checked };
+    if (!(await envoyer("/publiee", { method: "POST", corps }))) {
+      maj();
+    }
+  });
+
+  function majDuree() {
+    const secondes = dureeRestante();
+    const courte = secondes < UNE_MINUTE;
+    duree.textContent = courte
+      ? `Vidéo de ${Math.floor(secondes)} s : TikTok ne rémunère que les vidéos d'au moins une minute.`
+      : "La vidéo dure au moins une minute, comme TikTok le demande pour la rémunérer.";
+  }
+
+  function maj() {
+    const clip = clipActuel();
+    const prete = clip.etat === "prete";
+    publiee.checked = Boolean(clip.tiktok.publiee);
+    telecharger.hidden = !prete;
+    if (prete) {
+      telecharger.href = `${clip.vertical_url}&telecharger=1`;
+    }
+    element("tiktok-a-creer").hidden = prete;
+  }
+
+  // Appelé à l'ouverture d'un clip.
+  function ouvrir() {
+    legende.value = clipActuel().tiktok.legende;
+    compter();
+    dire("");
+  }
+
+  return { ouvrir, maj, majDuree };
+};

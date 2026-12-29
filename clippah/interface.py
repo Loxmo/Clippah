@@ -14,6 +14,7 @@ aucun fichier de clips n'est supprime, deplace ou modifie.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import hashlib
 import io
 from pathlib import Path
@@ -49,6 +50,7 @@ from bibliotheque import (
     noms_series,
 )
 import ecran_best_of
+import envoi_tiktok
 import envoi_youtube
 import export
 import file_attente
@@ -144,6 +146,7 @@ def create_app(
     file_export = export.FileExport(parametres)
     connexion_youtube = youtube.Connexion(dossier_youtube)
     envois = envoi_youtube.Envois(connexion_youtube)
+    envois_tiktok = envoi_tiktok.Envois()
 
     def clips_gardes() -> list[ClipEntry]:
         return [
@@ -671,6 +674,8 @@ def create_app(
             "creer_url": url("api_export_creer"),
             "youtube_url": url("api_export_youtube"),
             "youtube": envois.etat(clip.cle, clip.video, version),
+            "tiktok_url": url("api_export_tiktok"),
+            "tiktok": envois_tiktok.etat(clip.video),
             "file_url": url("api_export_file"),
             "file": en_file.get(clip.cle),
             "vertical_url": (
@@ -831,6 +836,30 @@ def create_app(
             return jsonify({"erreur": "File d'attente non enregistrée."}), 500
         return jsonify(etat_export(clip))
 
+    @app.put("/api/export/<vod>/<debut>/<fin>/tiktok")
+    def api_export_tiktok(vod: str, debut: str, fin: str):
+        """Garde la légende, sans rien envoyer."""
+        return noter_tiktok(
+            clip_demande(vod, debut, fin), "legende", envois_tiktok.enregistrer_legende
+        )
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/tiktok/publiee")
+    def api_export_tiktok_publiee(vod: str, debut: str, fin: str):
+        return noter_tiktok(
+            clip_demande(vod, debut, fin), "publiee", envois_tiktok.marquer_publiee
+        )
+
+    def noter_tiktok(clip: ClipEntry, champ: str, action: Callable[[Path, Any], None]):
+        donnees = request.get_json(silent=True)
+        donnees = donnees if isinstance(donnees, dict) else {}
+        try:
+            action(clip.video, donnees.get(champ))
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except OSError:
+            return jsonify({"erreur": "Enregistrement impossible."}), 500
+        return jsonify(etat_export(clip))
+
     def etat_file() -> dict[str, Any]:
         noms = noms_series(racine_clips)
 
@@ -905,7 +934,10 @@ def create_app(
             if choix != "garder":
                 continue
             live["gardes"] += 1
-            envoye = envoi_youtube.lire(clip.video)["video"] is not None
+            envoye = (
+                envoi_youtube.lire(clip.video)["video"] is not None
+                or envoi_tiktok.lire(clip.video)["publiee"] is not None
+            )
             live["publies"] += envoye
             etat = file_export.etat(clip.cle, clip.video)["etat"]
             if etat in export.A_CREER:

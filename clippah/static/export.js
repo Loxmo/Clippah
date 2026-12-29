@@ -227,7 +227,12 @@
       return ["garder", "✓ publiée"];
     }
     const envoyee = clip.etat === "prete" && clip.youtube.video?.actuelle;
-    return envoyee ? ["garder", "✓ envoyée"] : BADGES[clip.etat];
+    if (envoyee) {
+      return ["garder", "✓ envoyée"];
+    }
+    return clip.etat === "prete" && clip.tiktok.publiee
+      ? ["garder", "✓ TikTok"]
+      : BADGES[clip.etat];
   }
 
   function majListe() {
@@ -607,6 +612,7 @@
       etat.duree - restante < 0.05
         ? `/ ${formaterTemps(etat.duree)}`
         : `/ ${formaterTemps(etat.duree)}, vidéo de ${formaterTemps(restante)}`;
+    ongletTikTok.majDuree();
     element("nombre-coupes").textContent = etat.montage.coupes.length || "";
     element("coupes-vide").hidden = etat.montage.coupes.length > 0;
     const morceaux = coupesFusionnees().map(({ debut, fin }) => {
@@ -1119,7 +1125,16 @@
       montrerFinale(false);
     }
     majYoutube();
+    ongletTikTok.maj();
   }
+
+  const ongletTikTok = window.OngletTikTok({
+    clipActuel,
+    demander,
+    remplacerClip,
+    textesYoutube: () => textesYoutube(),
+    dureeRestante,
+  });
 
   /* Envoi sur YouTube */
 
@@ -1492,6 +1507,7 @@
       titreYoutube.value = titreGarde || (donnees.titres[0]?.texte ?? "").slice(0, 100);
       descriptionYoutube.value = description;
       preparerIA(clipActuel());
+      ongletTikTok.ouvrir();
       majActions();
     } catch (erreur) {
       if (etat.index === index) {
