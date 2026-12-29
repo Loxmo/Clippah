@@ -16,6 +16,7 @@ clippah/            tout le code
   commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
   file_attente.py   file d'attente et dates de sortie des shorts
+  file_tiktok.py    brouillons TikTok envoyés à l'heure des shorts
   statistiques.py   stats des vidéos, comparaisons et résumé de la semaine
   analytics.py      rapports détaillés de YouTube Analytics
   musique.py        alertes « musique possible » à côté des clips
@@ -569,6 +570,15 @@ confirmation pendant 2 minutes. La connexion est dans `tiktok.py` : PKCE avec un
 en hexadécimal, et retour sur `http://127.0.0.1:*/callback/`. La publication directe n'est
 pas utilisée : sans validation elle reste privée, et TikTok ne valide pas les outils faits
 pour ses propres comptes.
+
+**Brouillon TikTok automatique** (`file_tiktok.py`) envoie le brouillon quand le Short sort,
+après avoir relu sa date sur YouTube, dans un fil séparé des envois YouTube. L'état est dans
+le champ `tiktok` de chaque élément de la file : `prevu`, `parti` ou `arret`. La fiche du clip
+est notée avant le dernier morceau : un envoi douteux n'est jamais refait tout seul. Quand
+TikTok refuse à cause des 5 brouillons en attente, un nouvel essai a lieu une heure après.
+
+**Exporter sur TikTok** ouvre TikTok Studio dans le navigateur et montre la vidéo dans
+l'Explorateur. Clippah n'agit pas sur la page de TikTok, et annule le brouillon prévu.
 
 ## Page « Stockage »
 

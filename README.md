@@ -57,7 +57,8 @@ Pour créer `Clippah.exe` toi-même à partir du code, suis
 
 ## Faire une vidéo
 
-Le menu à gauche mène à toutes les pages. Le bouton **Mode sombre**, en bas, change
+Le menu à gauche mène à toutes les pages. **Aide** explique pas à pas les manipulations
+un peu compliquées, comme connecter YouTube ou TikTok. Le bouton **Mode sombre**, en bas, change
 les couleurs.
 
 ### 1. Nouvelle VOD : découper les clips

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aide · {{ nom_application }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='interface.css') }}">
+  <script src="{{ url_for('static', filename='theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='menu.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='aide.js') }}" defer></script>
+</head>
+<body class="clippah">
+  {% set page_active = "aide" %}
+  {% include "_menu.html" %}
+  {% macro externe(adresse, nom) %}<a href="{{ adresse }}" target="_blank" rel="noopener noreferrer">{{ nom }}<span class="visuellement-cache"> (nouvel onglet)</span></a>{% endmacro %}
+
+  <main class="contenu page-aide" id="aide" tabindex="-1">
+    <div class="page-entete">
+      <div>
+        <h1 class="page-titre">Aide</h1>
+        <p class="page-sous-titre">Clique sur une question pour voir les étapes.</p>
+      </div>
+    </div>
+
+    <section class="panneau" aria-labelledby="aide-debut">
+      <h2 id="aide-debut">Pour commencer</h2>
+      <details id="parcours" open>
+        <summary>D'une VOD à une vidéo publiée</summary>
+        <ol>
+          <li><a href="{{ url_for('page_nouvelle_vod') }}">Nouvelle VOD</a>&nbsp;: choisis ta VOD et lance l'analyse. Elle n'est jamais modifiée.</li>
+          <li><a href="{{ url_for('page_tri') }}">Tri</a>&nbsp;: regarde les clips, garde les bons et jette les autres.</li>
+          <li><a href="{{ url_for('page_export') }}">Export</a>&nbsp;: corrige les sous-titres et le cadrage, puis clique sur «&nbsp;Créer la vidéo&nbsp;».</li>
+          <li>Dans l'onglet YouTube d'Export, écris un titre, puis clique sur «&nbsp;Envoyer dans la file d'attente&nbsp;».</li>
+          <li><a href="{{ url_for('page_file_attente') }}">File d'attente</a>&nbsp;: choisis les jours et l'heure, puis clique sur «&nbsp;Tout programmer&nbsp;».</li>
+        </ol>
+      </details>
+      <details id="refaire">
+        <summary>J'ai corrigé un clip, mais la vidéo n'a pas changé</summary>
+        <p>Tes corrections sont gardées toutes seules, mais la vidéo doit être recréée&nbsp;: clique sur «&nbsp;Refaire la vidéo&nbsp;» dans Export.</p>
+      </details>
+    </section>
+
+    <section class="panneau" aria-labelledby="aide-youtube">
+      <h2 id="aide-youtube">YouTube</h2>
+      <details id="connecter-youtube">
+        <summary>Connecter ma chaîne (une seule fois)</summary>
+        <ol>
+          <li>Ouvre {{ externe("https://console.cloud.google.com/auth/overview/personal", "la console de Google") }} avec le compte de ta chaîne.</li>
+          <li>Crée un projet en mode <strong>Personnel</strong>, avec un client de type <strong>Application de bureau</strong>. Ce mode est définitif pour ce projet.</li>
+          <li>Télécharge le fichier JSON avant de fermer la fenêtre&nbsp;: Google ne montre le secret qu'une fois.</li>
+          <li>Dans le même projet, active <strong>YouTube Data API v3</strong>. Pour les stats détaillées, active aussi <strong>YouTube Analytics API</strong>.</li>
+          <li>Dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>, choisis ce fichier, clique sur «&nbsp;Connecter YouTube&nbsp;» et accepte les autorisations.</li>
+        </ol>
+        <p class="aide">Ne partage jamais ce fichier&nbsp;: il est lié à ton compte.</p>
+      </details>
+      <details id="file-youtube">
+        <summary>Publier un Short par jour tout seul</summary>
+        <ol>
+          <li>Ajoute tes clips à la file depuis l'onglet YouTube d'Export.</li>
+          <li>Dans <a href="{{ url_for('page_file_attente') }}">File d'attente</a>, choisis les jours, l'heure et l'ordre.</li>
+          <li>Clique sur «&nbsp;Tout programmer&nbsp;», relis les dates, puis confirme.</li>
+          <li>Laisse {{ nom_application }} ouvert jusqu'à la fin des envois. Ensuite, YouTube publie tout seul, même PC éteint.</li>
+        </ol>
+        <p>Pour changer une date ou annuler une sortie, passe par YouTube Studio&nbsp;: {{ nom_application }} suit le changement.</p>
+      </details>
+    </section>
+
+    <section class="panneau" aria-labelledby="aide-tiktok">
+      <h2 id="aide-tiktok">TikTok</h2>
+      <details id="tiktok-choisir">
+        <summary>Depuis le PC ou en brouillon&nbsp;: que choisir&nbsp;?</summary>
+        <ul>
+          <li><strong>Depuis le PC</strong>, le plus simple&nbsp;: rien à connecter dans {{ nom_application }}, et tu peux programmer l'heure dans TikTok Studio.</li>
+          <li><strong>En brouillon</strong>&nbsp;: la vidéo arrive toute seule sur ton téléphone, mais il faut d'abord un réglage plus long, et tu publies toi-même dans l'application.</li>
+        </ul>
+        <p>Dans les deux cas, tu colles le titre et la description&nbsp;: TikTok ne laisse pas {{ nom_application }} les remplir.</p>
+      </details>
+      <details id="tiktok-pc">
+        <summary>Publier ou programmer depuis le PC</summary>
+        <ol>
+          <li>Connecte-toi à TikTok dans ton navigateur.</li>
+          <li>Dans <a href="{{ url_for('page_file_attente') }}">File d'attente</a> ou dans l'onglet TikTok d'Export, clique sur «&nbsp;Exporter sur TikTok&nbsp;». Le texte est copié, TikTok Studio s'ouvre et l'Explorateur montre la vidéo.</li>
+          <li>Glisse la vidéo dans la page de TikTok Studio.</li>
+          <li>Clique dans la description, fais <kbd>Ctrl</kbd> + <kbd>A</kbd>, puis <kbd>Ctrl</kbd> + <kbd>V</kbd>.</li>
+          <li>Choisis de programmer la vidéo, avec la date et l'heure rappelées par {{ nom_application }}, puis valide.</li>
+          <li>Reviens dans la file et clique sur «&nbsp;C'est fait&nbsp;». Depuis Export, coche «&nbsp;Publiée sur TikTok&nbsp;».</li>
+        </ol>
+        <p>TikTok limite la programmation à 10 ou 30 jours à l'avance selon les comptes. Si tu ne vois pas l'option, ton compte n'y a peut-être pas droit.</p>
+      </details>
+      <details id="tiktok-brouillon">
+        <summary>Recevoir un brouillon sur mon téléphone à l'heure du Short</summary>
+        <ol>
+          <li>Connecte TikTok une fois (voir la question suivante).</li>
+          <li>Dans l'onglet YouTube d'Export, coche «&nbsp;Envoyer aussi sur TikTok&nbsp;» avant d'ajouter le clip à la file. Pour un clip déjà dans la file, coche «&nbsp;Brouillon TikTok automatique&nbsp;».</li>
+          <li>Laisse {{ nom_application }} ouvert à l'heure de sortie. Sinon, le brouillon part au prochain lancement.</li>
+          <li>Ouvre la notification de TikTok sur ton téléphone, colle le texte et publie.</li>
+        </ol>
+        <p>TikTok accepte 5 brouillons en attente par 24 heures. Au-delà, {{ nom_application }} réessaie toutes les heures&nbsp;: publie ou supprime les anciens.</p>
+      </details>
+      <details id="connecter-tiktok">
+        <summary>Connecter TikTok pour les brouillons (une seule fois)</summary>
+        <ol>
+          <li>Ouvre {{ externe("https://developers.tiktok.com/apps", "le site développeur de TikTok") }} avec ton compte et crée une application.</li>
+          <li>Passe-la en mode <strong>Sandbox</strong> et crée un bac à sable.</li>
+          <li>Ajoute <strong>Login Kit</strong>, plateforme <strong>Desktop</strong>, avec l'adresse de retour <code>{{ retour_tiktok }}</code></li>
+          <li>Ajoute <strong>Content Posting API</strong>, avec les autorisations <code>user.info.basic</code> et <code>video.upload</code>.</li>
+          <li>Dans les réglages du bac à sable, ajoute ton compte aux <strong>Target users</strong>.</li>
+          <li>Dans <a href="{{ url_for('page_parametres') }}#tiktok">Paramètres</a>, colle la <strong>Client key</strong> et le <strong>Client secret</strong>, puis clique sur «&nbsp;Connecter TikTok&nbsp;».</li>
+        </ol>
+        <p class="aide">Ne partage jamais le Client secret.</p>
+      </details>
+    </section>
+
+    <section class="panneau" aria-labelledby="aide-plus">
+      <h2 id="aide-plus">Aller plus loin</h2>
+      <details id="aide-best-of">
+        <summary>Faire un best of d'une VOD</summary>
+        <p>Dans <a href="{{ url_for('page_best_of') }}">Best of</a>, choisis une VOD et une durée. {{ nom_application }} propose les meilleurs moments, que tu peux retirer ou changer d'ordre avant de créer la vidéo.</p>
+      </details>
+      <details id="ollama">
+        <summary>Avoir des idées de titres par l'IA</summary>
+        <p>«&nbsp;Proposer titres et description&nbsp;» utilise {{ externe("https://ollama.com", "Ollama") }}, une IA gratuite qui tourne sur ton PC. Installe-la, puis tape dans PowerShell&nbsp;:</p>
+        <p><code>ollama pull {{ modele_ollama }}</code></p>
+        <p>Relis toujours ses idées&nbsp;: elle se trompe parfois.</p>
+      </details>
+      <details id="place">
+        <summary>Libérer de la place sur le disque</summary>
+        <p><a href="{{ url_for('page_stockage') }}">Stockage</a> montre la taille de chaque dossier et permet de supprimer les clips jetés. Tes VOD d'origine ne sont pas touchées.</p>
+      </details>
+    </section>
+
+    <section class="panneau" aria-labelledby="aide-problemes">
+      <h2 id="aide-problemes">Quelque chose ne marche pas</h2>
+      <details id="envois-en-pause">
+        <summary>Les envois sont en pause</summary>
+        <p>La raison est écrite en haut de la <a href="{{ url_for('page_file_attente') }}">File d'attente</a>. Si la connexion a expiré, reconnecte ton compte dans <a href="{{ url_for('page_parametres') }}">Paramètres</a>&nbsp;: les envois reprennent ensuite.</p>
+      </details>
+      <details id="doute-tiktok">
+        <summary>TikTok n'a pas confirmé l'arrivée d'un brouillon</summary>
+        <p>Regarde les notifications de TikTok sur ton téléphone. Si la vidéo n'y est pas, renvoie-la depuis l'onglet TikTok d'Export. {{ nom_application }} ne la renvoie pas tout seul, pour éviter un doublon.</p>
+      </details>
+      <details id="journal">
+        <summary>Où trouver les messages d'erreur</summary>
+        <p>Ils sont dans le fichier <code>%LOCALAPPDATA%\{{ nom_application }}\journal.txt</code>. Colle cette adresse dans la barre de l'Explorateur pour l'ouvrir. Relis-le avant de le partager&nbsp;: il peut contenir le nom de tes dossiers.</p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

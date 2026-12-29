@@ -34,6 +34,7 @@ from flask import (
     url_for,
 )
 
+import accroche
 import best_of
 from bibliotheque import (
     CHOIX_AUTORISES,
@@ -329,6 +330,12 @@ def create_app(
     @app.get("/parametres")
     def page_parametres() -> str:
         return render_template("parametres.html", defauts=DEFAUTS, polices=POLICES)
+
+    @app.get("/aide")
+    def page_aide() -> str:
+        return render_template(
+            "aide.html", retour_tiktok=tiktok.RETOUR, modele_ollama=accroche.MODELE_DEFAUT
+        )
 
     def _erreur_youtube(exc: Exception, code: int = 502):
         return jsonify({**connexion_youtube.etat(), "erreur": str(exc)}), code

@@ -3435,6 +3435,43 @@ kbd {
   flex: none;
 }
 
+.page-aide {
+  max-width: 52rem;
+}
+
+/* Sinon, le texte caché des liens allonge toute la page. */
+.page-aide a {
+  position: relative;
+}
+
+.page-aide .panneau {
+  margin-bottom: 1rem;
+}
+
+.page-aide details {
+  border-top: 1px solid var(--bord-champ);
+}
+
+.page-aide summary {
+  padding: 0.75rem 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page-aide details > :not(summary) {
+  margin: 0 0 0.75rem;
+}
+
+.page-aide :is(ol, ul) {
+  display: grid;
+  gap: 0.4rem;
+  padding-left: 1.5rem;
+}
+
+.page-aide code {
+  overflow-wrap: anywhere;
+}
+
 .stats details {
   margin-top: 0.75rem;
 }

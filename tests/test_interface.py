@@ -277,7 +277,7 @@ def test_menu_commun_sur_toutes_les_pages(arbre: dict[str, Path]) -> None:
             assert lien in html
         assert re.findall(r'class="menu-lien[^"]*"\s+href="([^"]+)"', html) == [
             "/", "/nouvelle-vod", "/tri", "/export", "/best-of", "/file-attente", "/stats",
-            "/stockage", "/parametres",
+            "/stockage", "/parametres", "/aide",
         ]  # fmt: skip
         assert re.findall(
             r'class="menu-lien actif"\s+href="([^"]+)"\s+aria-current="page"',
@@ -883,11 +883,28 @@ def test_dates_de_sortie_communes(arbre: dict[str, Path]) -> None:
         assert "Dates.tuile" in client.get(f"/static/{script}").get_data(as_text=True)
 
 
+def test_aide_et_liens_vers_les_questions(arbre: dict[str, Path]) -> None:
+    client = _client(arbre)
+    html = client.get("/aide").get_data(as_text=True)
+    assert html.count('aria-current="page"') == 1
+    questions = re.findall(r'<details id="([^"]+)"', html)
+    assert len(questions) == len(set(questions)) == html.count("<summary>")
+    # La même adresse que celle affichée dans Paramètres.
+    assert interface.tiktok.RETOUR in html
+    assert interface.accroche.MODELE_DEFAUT in html
+    # Les identifiants visés par les liens internes existent.
+    for page, cible in re.findall(r'href="(/[a-z-]+)#([^"]+)"', html):
+        assert f'id="{cible}"' in client.get(page).get_data(as_text=True)
+    for page in ("/export", "/file-attente", "/parametres"):
+        liens = re.findall(r'href="/aide#([^"]+)"', client.get(page).get_data(as_text=True))
+        assert liens and set(liens) <= set(questions)
+
+
 def test_accessibilite_commune(arbre: dict[str, Path]) -> None:
     client = _client(arbre)
     for url in (
         "/", "/nouvelle-vod", "/tri", "/export", "/best-of", "/file-attente", "/stats",
-        "/stockage", "/parametres",
+        "/stockage", "/parametres", "/aide",
     ):  # fmt: skip
         html = client.get(url).get_data(as_text=True)
         # Le lien d'évitement passe avant le menu et vise vraiment le contenu.
