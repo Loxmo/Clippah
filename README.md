@@ -84,11 +84,28 @@ sur **Refaire la vidéo**. Le menu **⋯** permet de revenir au montage automati
 ### 4. Publier
 
 - **Télécharger** te donne le fichier, par exemple pour TikTok.
-- **Envoyer en privé**, dans l'onglet **YouTube**, l'envoie sur ta chaîne sans la
-  rendre publique. Tu la publies ensuite toi-même dans YouTube Studio.
+- **Envoyer dans la file d'attente**, dans l'onglet **YouTube**, la range pour une
+  sortie automatique (voir plus bas).
+- **Envoyer en privé** l'envoie tout de suite sur ta chaîne sans la rendre publique. Tu
+  la publies ensuite toi-même dans YouTube Studio.
 
 **Proposer titres et description** demande des idées à l'IA de ton PC (Ollama). Elle se
 trompe parfois : relis toujours avant d'envoyer.
+
+### 5. File d'attente : un short par jour
+
+1. Choisis les jours et l'heure de sortie : tous les jours à 18:00 au départ.
+2. Glisse les clips, ou utilise les flèches, pour choisir l'ordre.
+3. Clique sur **Tout programmer**, relis les titres et les dates, puis confirme.
+
+Clippah envoie alors les vidéos une par une, en privé, et **YouTube les rend publiques
+tout seul aux dates prévues**. Laisse Clippah ouvert jusqu'à la fin des envois ; après,
+ton PC peut être éteint. Si tu fermes trop tôt, les envois reprennent au prochain
+lancement.
+
+Rien ne part sans ta confirmation, et un clip ajouté ensuite attend un nouveau clic. Pour
+annuler une sortie ou changer sa date, passe par YouTube Studio : Clippah suit le
+changement.
 
 ## Les autres pages
 
@@ -107,7 +124,7 @@ trompe parfois : relis toujours avant d'envoyer.
 |---|---|
 | `clips\` | Tes clips, leurs sous-titres et leurs vidéos verticales |
 | `choix.csv` | Tes choix garder ou jeter |
-| `parametres\` | Tes réglages, ton logo et tes musiques |
+| `parametres\` | Tes réglages, ton logo, tes musiques et ta file d'attente |
 | `%LOCALAPPDATA%\Clippah\youtube` | Ta connexion YouTube : ne partage pas ce dossier |
 | `%LOCALAPPDATA%\Clippah\journal.txt` | Les messages d'erreur de `Clippah.exe` |
 

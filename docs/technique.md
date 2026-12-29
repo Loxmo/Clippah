@@ -15,6 +15,7 @@ clippah/            tout le code
   bibliotheque.py   liste des clips et choix garder / jeter
   commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
+  file_attente.py   file d'attente et dates de sortie des shorts
   static/ templates/
   outils/           construire_exe.py, diagnostic.py et notation.py
 tests/              tests automatiques
@@ -264,8 +265,8 @@ Les musiques ajoutées dans **Export** sont rangées dans `parametres/musiques/`
 Dans **Export**, le panneau **YouTube** de chaque clip contient un titre, une
 description et le bouton **Envoyer en privé**.
 
-- La vidéo part toujours en privé : aucun réglage ne permet de la publier d'ici.
-  Tu la relis et la publies toi-même dans YouTube Studio.
+- La vidéo part toujours en privé. Avec **Envoyer en privé**, tu la relis et la publies
+  toi-même dans YouTube Studio. Avec la file d'attente, YouTube la publie à sa date.
 - Elle est classée dans « Jeux vidéo » et déclarée « non conçue pour les
   enfants », ce que tu peux changer dans YouTube Studio.
 - Il faut une vidéo à jour : après une correction, refais-la d'abord.
@@ -294,6 +295,32 @@ et rien n'est envoyé sans ton clic.
 
 Le titre, la description et le numéro de la vidéo sont gardés dans
 `clip_XX.youtube.json`, à côté du clip. Le code est dans `envoi_youtube.py`.
+
+### File d'attente
+
+`file_attente.py` garde la file dans `parametres/file_attente.json` et envoie les clips
+confirmés un par un, avec `privacyStatus: private` et `publishAt`. YouTube fait la
+publication : le PC peut être éteint.
+
+- **Dates** : un short par jour choisi, à l'heure du PC, avec le bon décalage d'été ou
+  d'hiver pour chaque date. Un jour déjà pris par une vidéo de la file est sauté. Les
+  vidéos programmées à la main dans YouTube Studio, hors de la file, ne sont pas vues.
+- **Créneau trop proche** : YouTube publie tout de suite si la date est passée. À moins
+  de 30 minutes, le clip prend donc le créneau libre suivant et la suite se décale.
+- **Confirmation** : elle vaut pour le titre, la description, la vidéo et la chaîne
+  affichés. Si l'un d'eux change avant l'envoi, le clip attend un nouveau clic.
+- **Envoi coupé à la toute fin** : Clippah cherche la vidéo parmi les 50 dernières de la
+  chaîne. Il ne la renvoie qu'après deux recherches vides, à 10 minutes d'écart, et
+  jamais si la chaîne ne peut pas être lue.
+- **Pauses** : coupure d'Internet (10 minutes), limite du jour (jusqu'au lendemain,
+  8 h 10 UTC), autorisation expirée (jusqu'à la reconnexion). Une erreur propre à un
+  clip ne bloque pas les autres.
+- **Suivi** : à l'ouverture de la page, puis toutes les 5 minutes, Clippah relit les
+  vidéos programmées (publiée, date changée, sortie annulée, supprimée). Il ne modifie
+  jamais une vidéo déjà en ligne.
+- **Fichier abîmé** : il est copié en `file_attente.json.abime-…`, et rien ne repart sans
+  une nouvelle confirmation.
+- N'ouvre pas deux fois Clippah sur les mêmes données : chacun enverrait la file.
 
 ### Écran de fin (logo et texte)
 
@@ -335,7 +362,7 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   dans le navigateur avec les mêmes mesures que FFmpeg. Les corrections sont
   enregistrées toutes seules dans `clip_XX.montage.json` ; le clip et son SRT
   ne sont pas modifiés. Une seule vidéo est créée à la fois.
-- Une barre latérale commune aux pages (**Tri**, **Export**, **Nouvelle VOD**,
+- Une barre latérale commune aux pages (**Tri**, **Export**, **File d'attente**, **Nouvelle VOD**,
   **Stockage**, **Paramètres**) met en évidence la page actuelle et signale une analyse en
   cours. Le nom affiché vient de `NOM_APPLICATION` dans `interface.py`.
 - **Mode sombre / Mode clair** : suit le réglage de Windows au

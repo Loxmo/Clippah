@@ -33,6 +33,8 @@ suffit pas).
 8. Envoi YouTube (privé d'abord), puis TikTok (brouillon en sandbox).
    Connexion à la chaîne (youtube.py). (fait)
    Envoi en privé depuis Export (envoi_youtube.py). (fait)
+   File d'attente avec sortie automatique (file_attente.py). (fait, à essayer
+   sur la vraie chaîne)
    Titres et description proposés par Ollama (titres_ia.py) ; à juger à l'usage.
 
 # Règles
