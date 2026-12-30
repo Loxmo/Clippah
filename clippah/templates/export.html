@@ -83,7 +83,12 @@
 
         <section id="panneau-textes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-textes">
           <ol id="liste-textes" class="liste-textes"></ol>
+          <p id="textes-masques" class="aide" hidden>Ces sous-titres ne sont pas affichés dans la vidéo.</p>
           <div class="onglet-bas">
+            <label class="option" for="afficher-textes">
+              <input id="afficher-textes" type="checkbox">
+              Afficher dans la vidéo
+            </label>
             <button id="btn-ajouter-texte" class="bouton secondaire" type="button">Ajouter ici</button>
             <label class="curseur-ligne" for="hauteur-texte">
               Position, du haut vers le bas
@@ -135,6 +140,13 @@
               Voix
               <select id="nom-voix"></select>
             </label>
+            <label class="curseur" for="mode-voix">
+              Place
+              <select id="mode-voix" aria-describedby="aide-voix">
+                <option value="dessus">Par-dessus le clip</option>
+                <option value="avant">Avant le clip, sur une image figée</option>
+              </select>
+            </label>
             <label class="curseur" for="vitesse-voix">
               <span>Vitesse : <output id="sortie-vitesse-voix"></output></span>
               <input id="vitesse-voix" type="range" min="{{ vitesse_min }}" max="{{ vitesse_max }}" step="0.05">
@@ -144,10 +156,16 @@
               <input id="volume-voix" type="range" min="0" max="1" step="0.05">
             </label>
           </div>
-          <p id="aide-voix" class="aide">
-            La voix commence à <output id="debut-voix"></output>. Le son du clip baisse pendant
-            qu'elle parle, puis remonte.
-          </p>
+          <div id="aide-voix">
+            <p id="aide-voix-dessus" class="aide">
+              La voix commence à <output id="debut-voix"></output>. Le son du clip baisse pendant
+              qu'elle parle, puis remonte.
+            </p>
+            <p id="aide-voix-avant" class="aide" hidden>
+              La première image reste figée pendant la voix, puis le clip démarre en entier. La
+              vidéo dure donc un peu plus longtemps.
+            </p>
+          </div>
           <p id="voix-etat" class="message" role="status" aria-live="polite"></p>
           <div class="onglet-bas">
             <button id="btn-voix-ecouter" class="bouton secondaire" type="button">Écouter</button>

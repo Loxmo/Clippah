@@ -1,4 +1,4 @@
-"""Voix de synthèse lue au début d'une vidéo, avec les voix installées dans Windows.
+"""Voix de synthèse lue dans une vidéo, avec les voix installées dans Windows.
 
 Rien n'est envoyé sur Internet et rien n'est à installer : PowerShell, présent sur
 tous les Windows 10 et 11, écrit la lecture dans un fichier WAV.
@@ -6,6 +6,7 @@ tous les Windows 10 et 11, écrit la lecture dans un fichier WAV.
 
 from __future__ import annotations
 
+from array import array
 from dataclasses import asdict, dataclass
 import json
 import math
@@ -15,10 +16,17 @@ import shutil
 import subprocess
 import tempfile
 from typing import Any
+import wave
 
 TEXTE_MAX = 300
 VITESSE_MIN, VITESSE_MAX = 0.7, 1.6
+# Par-dessus le clip, ou avant lui sur sa première image figée.
+MODES = DESSUS, AVANT = "dessus", "avant"
 DELAI = 60
+# Les voix de Windows finissent par plus d'une demi-seconde de silence.
+SEUIL_SILENCE = 30  # sur 32767 : plus bas que la fin d'un mot, même douce
+BLANC_DEBUT, BLANC_FIN = 0.05, 0.15  # secondes gardées
+VOIX_MIN = 0.1  # plus court, la mesure n'est pas fiable
 # Le texte passe par un fichier, jamais par la commande : il ne peut rien y exécuter.
 _SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
@@ -57,7 +65,8 @@ class VoixErreur(RuntimeError):
 class Voix:
     """Phrase lue dans une vidéo ; sans texte, rien n'est lu.
 
-    ``debut`` est un instant du clip d'origine, comme pour les titres.
+    ``debut`` est un instant du clip d'origine, comme pour les titres. Il ne sert pas
+    quand la voix est lue avant le clip.
     """
 
     texte: str = ""
@@ -65,6 +74,7 @@ class Voix:
     debut: float = 0.0
     volume: float = 1.0
     vitesse: float = 1.0
+    mode: str = DESSUS
 
     def en_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -135,13 +145,44 @@ def depuis_dict(donnees: Any, duree: float) -> Voix:
     texte = " ".join(texte.split())
     if len(texte) > TEXTE_MAX:
         raise ValueError(f"le texte lu fait {TEXTE_MAX} caractères au plus")
+    mode = donnees.get("mode", DESSUS)
+    if mode not in MODES:
+        raise ValueError("place de la voix invalide")
     return Voix(
         texte,
         nom.strip(),
         _nombre(donnees.get("debut", 0.0), "début de la voix", 0, duree),
         _nombre(donnees.get("volume", 1.0), "volume de la voix", 0, 1),
         _nombre(donnees.get("vitesse", 1.0), "vitesse", VITESSE_MIN, VITESSE_MAX),
+        mode,
     )
+
+
+def _couper_blancs(fichier: Path) -> None:
+    """Raccourcit le silence des deux bouts d'un WAV ; dans le doute, n'y touche pas."""
+    provisoire = fichier.with_name(fichier.name + ".tmp")
+    try:
+        with wave.open(str(fichier)) as lu:
+            format_son = lu.getparams()
+            brut = lu.readframes(lu.getnframes())
+        if format_son.sampwidth != 2:
+            return
+        sons = array("h", brut)
+        audibles = [rang for rang, son in enumerate(sons) if abs(son) > SEUIL_SILENCE]
+        canaux, cadence = format_son.nchannels, format_son.framerate
+        if not audibles:
+            return
+        premier, dernier = audibles[0] // canaux, audibles[-1] // canaux + 1
+        if dernier - premier < VOIX_MIN * cadence:
+            return
+        debut = max(0, premier - round(BLANC_DEBUT * cadence))
+        fin = dernier + round(BLANC_FIN * cadence)
+        with wave.open(str(provisoire), "wb") as ecrit:
+            ecrit.setparams(format_son)
+            ecrit.writeframes(sons[debut * canaux : fin * canaux].tobytes())
+        os.replace(provisoire, fichier)
+    except (wave.Error, EOFError, OSError, ValueError):
+        provisoire.unlink(missing_ok=True)
 
 
 def dire(voix_demandee: Voix, sortie: Path) -> Path:
@@ -168,4 +209,5 @@ def dire(voix_demandee: Voix, sortie: Path) -> Path:
         _powershell(demande)
     if not sortie.is_file() or sortie.stat().st_size < 100:
         raise VoixErreur("Windows n'a pas pu lire ce texte")
+    _couper_blancs(sortie)
     return sortie

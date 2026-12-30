@@ -37,6 +37,8 @@ CLE_YOUTUBE = "monetisable_youtube"
 CLE_TIKTOK = "monetisable_tiktok"
 # Dans source.json : codes des clips Twitch importés, au lieu d'une VOD découpée.
 CLE_TWITCH = "clips_twitch"
+# De même quand ces clips ont déjà des sous-titres dans l'image.
+CLE_SANS_SOUS_TITRES = "sans_sous_titres"
 ECHEC_FILENAME = "echec.json"
 _TIMECODE_RE = re.compile(
     r"(\d+):(\d{2}):(\d{2})[,.](\d+)\s*-->\s*"

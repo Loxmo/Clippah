@@ -82,7 +82,8 @@ Avant de lancer, tu peux aussi :
 **Tu as déjà un clip sur Twitch ?** Colle son lien dans **Importer des clips Twitch** (un lien
 par ligne, 20 au plus). Clippah le télécharge, écrit ses sous-titres et crée sa vidéo
 verticale. Il arrive directement dans **Export**, avec son titre Twitch, sans passer par
-**Tri**. Aucun compte Twitch n'est demandé. Tu peux aussi coller le chemin d'une vidéo de
+**Tri**. Aucun compte Twitch n'est demandé. Coche **Sans sous-titres** si le clip en a déjà
+dans l'image : tu peux les remettre dans **Export**. Tu peux aussi coller le chemin d'une vidéo de
 ton PC, de 3 minutes au plus.
 
 ### 2. Tri : garder ou jeter
@@ -121,7 +122,7 @@ tu n'as rien à changer. Sinon, chaque onglet règle une chose :
 | **Sous-titres** | Corriger le texte, en ajouter, changer leur hauteur et leur police |
 | **Cadrage** | Choisir ce qu'on voit à chaque moment : ta caméra, le jeu ou les deux |
 | **Titres** | Afficher un titre en haut de la vidéo, avec la police de ton choix |
-| **Voix** | Faire lire un texte par une voix de synthèse, au début ou à l'endroit de ton choix |
+| **Voix** | Faire lire un texte par une voix de synthèse, par-dessus le clip ou avant lui, sur une image figée |
 | **Coupes** | Revoir les passages retirés, les ajuster ou les remettre |
 | **Musique** | Ajouter un morceau et régler son volume |
 | **YouTube** | Préparer le titre et la description, puis envoyer la vidéo |

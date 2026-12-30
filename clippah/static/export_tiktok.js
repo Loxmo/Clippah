@@ -2,7 +2,7 @@
 "use strict";
 
 window.OngletTikTok = ({
-  clipActuel, estConnecte, demander, remplacerClip, enregistrer, suivre, textesYoutube, dureeRestante,
+  clipActuel, estConnecte, demander, remplacerClip, enregistrer, suivre, textesYoutube, dureeVideo,
 }) => {
   const UNE_MINUTE = 60;
   const element = (id) => document.getElementById(id);
@@ -165,7 +165,7 @@ window.OngletTikTok = ({
   }
 
   function majDuree() {
-    const secondes = dureeRestante();
+    const secondes = dureeVideo();
     const courte = secondes < UNE_MINUTE;
     duree.textContent = courte
       ? `Vidéo de ${Math.floor(secondes)} s : TikTok ne rémunère que les vidéos d'au moins une minute.`

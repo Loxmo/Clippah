@@ -30,12 +30,16 @@ LONGUEUR_MAX_TEXTE = 500
 
 @dataclass(frozen=True)
 class MontageClip:
-    """Montage et sous-titres ; ``corrige`` si une personne les a modifiés."""
+    """Montage et sous-titres ; ``corrige`` si une personne les a modifiés.
+
+    Sans ``afficher_sous_titres``, les sous-titres sont gardés mais pas incrustés.
+    """
 
     montage: Montage
     captions: tuple[Caption, ...] = ()
     corrige: bool = False
     date_ns: int = 0
+    afficher_sous_titres: bool = True
 
 
 def chemin(clip: Path) -> Path:
@@ -98,6 +102,9 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
         not isinstance(musique, str) or not musique or Path(musique).name != musique
     ):
         raise ValueError("musique invalide")
+    afficher = donnees.get("afficher_sous_titres", True)
+    if not isinstance(afficher, bool):
+        raise ValueError("affichage des sous-titres invalide")
     return MontageClip(
         Montage(
             plans,
@@ -126,6 +133,7 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
         ),
         _textes(donnees.get("sous_titres"), "sous-titre", duree),
         donnees.get("corrige") is True,
+        afficher_sous_titres=afficher,
     )
 
 
@@ -172,6 +180,7 @@ def vers_dict(montage_clip: MontageClip) -> dict[str, Any]:
         "police": montage.police,
         "police_titre": montage.police_titre,
         "voix": montage.voix.en_dict(),
+        "afficher_sous_titres": montage_clip.afficher_sous_titres,
         "sous_titres": _en_liste(montage_clip.captions),
     }
 

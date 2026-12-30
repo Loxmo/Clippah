@@ -646,7 +646,7 @@ def create_app(
     def api_nouvelle_vod_importer():
         """Télécharge des clips Twitch déjà faits et les prépare."""
         try:
-            etat = manager.importer(valider_import(request.get_json(silent=True)))
+            etat = manager.importer(*valider_import(request.get_json(silent=True)))
         except GenerationOccupee as exc:
             return jsonify({"erreur": str(exc)}), 409
         except ValueError as exc:

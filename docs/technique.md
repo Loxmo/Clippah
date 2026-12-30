@@ -282,9 +282,13 @@ volume et le moment. Ces réglages sont dans `clip_XX.montage.json`, sous `voix`
 - `voix.py` utilise les voix installées dans Windows, par PowerShell et
   `Windows.Media.SpeechSynthesis`. Rien n'est envoyé sur Internet.
 - Le texte passe par un fichier provisoire, jamais dans la commande.
+- Le long silence que Windows laisse à la fin est coupé : il reste 0,15 s après le dernier mot.
 - Pendant la lecture, le clip et sa musique descendent à 25 % de leur volume, puis
   remontent en 0,4 s. L'aperçu fait pareil.
 - Le moment est celui du clip d'origine, comme pour les titres : il suit les coupes.
+- `mode` vaut `dessus` (par défaut) ou `avant`. Avant le clip, la première image gardée reste
+  figée pendant la voix, puis l'image, le son et les textes du clip démarrent ensemble. La
+  vidéo dure plus longtemps d'autant, `debut` ne sert pas et seule la musique est baissée.
 
 ### Envoi sur YouTube
 
@@ -556,6 +560,11 @@ télécharge la meilleure qualité. Chaque import crée un dossier `clips\Clips_
 avec les mêmes fichiers que pour une VOD et une colonne `titre` en plus dans `clips.csv`.
 Les clips s'y suivent comme dans une VOD, pour que chacun ait son propre moment. Ils sont
 gardés d'office et un clip encore présent n'est pas importé deux fois.
+
+La case **Sans sous-titres** est notée dans `source.json` (`sans_sous_titres`). Les clips sont
+quand même transcrits, car les titres proposés et la liste des clips utilisent les paroles.
+Seul l'affichage est coupé, par `afficher_sous_titres` dans `clip_XX.montage.json` : la case
+**Afficher dans la vidéo** d'Export le change.
 
 **Limite** : l'adresse vient de l'API du site de Twitch, qui n'est pas documentée et peut
 changer sans prévenir. L'API officielle ne donne un clip qu'au streamer ou à ses éditeurs,

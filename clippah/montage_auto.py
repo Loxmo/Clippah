@@ -37,6 +37,7 @@ import sys
 
 import numpy as np
 
+from bibliotheque import CLE_SANS_SOUS_TITRES, _lire_source_donnees
 from commun import noms_des_clips
 from media import (
     FFmpegTools,
@@ -596,7 +597,7 @@ def encoder(
         clip,
         montage_fichier.chemin_vertical(clip),
         enregistre.montage,
-        enregistre.captions,
+        enregistre.captions if enregistre.afficher_sous_titres else (),
         outro=parametres.outro(),
         encodeur=encodeur,
         tools=tools,
@@ -614,9 +615,11 @@ def proposer(
     srt = clip.with_suffix(".srt")
     montage = choisir_montage(clip, reglages=parametres.reglages(), tools=tools)
     decalage = parametres.lire()["video"]["decalage_texte"]
+    source = _lire_source_donnees(clip.parent.parent) or {}
     return montage_fichier.MontageClip(
         replace(montage, decalage_texte=decalage),
         tuple(lire_srt(srt)) if srt.is_file() else (),
+        afficher_sous_titres=source.get(CLE_SANS_SOUS_TITRES) is not True,
     )
 
 

@@ -32,6 +32,7 @@
   const lienSuite = document.getElementById("lien-suite");
   const formulaireImport = document.getElementById("formulaire-import");
   const champLiens = document.getElementById("liens-twitch");
+  const caseSansSousTitres = document.getElementById("sans-sous-titres");
   const boutonImporter = document.getElementById("btn-importer");
   const messageImport = document.getElementById("message-import");
 
@@ -334,7 +335,10 @@
       const reponse = await fetch(application.dataset.importerUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ liens: champLiens.value }),
+        body: JSON.stringify({
+          liens: champLiens.value,
+          sans_sous_titres: caseSansSousTitres.checked,
+        }),
       });
       const donnees = await reponse.json().catch(() => ({}));
       if (!reponse.ok) {

@@ -971,7 +971,8 @@ kbd {
   margin-bottom: 0.75rem;
 }
 
-#formulaire-vod .option + .aide {
+#formulaire-vod .option + .aide,
+#formulaire-import .option + .aide {
   margin: -0.95rem 0 0 1.55rem;
   font-size: 0.8125rem;
 }

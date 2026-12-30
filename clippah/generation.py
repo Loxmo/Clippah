@@ -19,6 +19,7 @@ from typing import Any
 
 import avancement
 from bibliotheque import (
+    CLE_SANS_SOUS_TITRES,
     CLE_TIKTOK,
     CLE_TWITCH,
     CLE_YOUTUBE,
@@ -474,8 +475,13 @@ class GenerationManager:
             return
         self._maj(etat="termine", message=message, clips_prets=True)
 
-    def importer(self, elements: list[str]) -> dict[str, Any]:
-        """Récupère des clips déjà faits, puis les prépare comme ceux d'une VOD."""
+    def importer(
+        self, elements: list[str], sans_sous_titres: bool = False
+    ) -> dict[str, Any]:
+        """Récupère des clips déjà faits, puis les prépare comme ceux d'une VOD.
+
+        ``sans_sous_titres`` : ils sont écrits, mais pas incrustés dans les vidéos.
+        """
         maintenant = datetime.now()
         with self._verrou:
             if self._etat["etat"] == "en_cours":
@@ -509,16 +515,21 @@ class GenerationManager:
             }
             threading.Thread(
                 target=self._importer,
-                args=(nouveaux, dossier, nom, avertissement),
+                args=(nouveaux, dossier, nom, avertissement, sans_sous_titres),
                 daemon=True,
             ).start()
             return self._copie()
 
     def _importer(
-        self, elements: list[str], dossier: Path, nom: str, avertissement: str
+        self,
+        elements: list[str],
+        dossier: Path,
+        nom: str,
+        avertissement: str,
+        sans_sous_titres: bool,
     ) -> None:
         try:
-            echecs = self._recuperer(elements, dossier, nom)
+            echecs = self._recuperer(elements, dossier, nom, sans_sous_titres)
         except Exception as exc:
             # Aucun clip utilisable : le dossier, créé à l'instant, est vide.
             with contextlib.suppress(OSError):
@@ -532,7 +543,9 @@ class GenerationManager:
             self._maj(avertissement=f"{avertissement} {rates}".strip())
         self._finir(dossier, "\n".join(echecs))
 
-    def _recuperer(self, elements: list[str], dossier: Path, nom: str) -> list[str]:
+    def _recuperer(
+        self, elements: list[str], dossier: Path, nom: str, sans_sous_titres: bool
+    ) -> list[str]:
         """Range les clips dans ``dossier`` ; renvoie les échecs, s'il en reste un bon."""
         tools = find_ffmpeg_tools()
         encodeur = encodeur_verifie(tools).name
@@ -588,6 +601,7 @@ class GenerationManager:
             "taille": 0,
             "date_ns": dossier.stat().st_mtime_ns,
             CLE_TWITCH: codes,
+            CLE_SANS_SOUS_TITRES: sans_sous_titres,
         }
         source_info["identifiant"] = identifiant_source(source_info)
         _ecrire_json(dossier / SOURCE_FILENAME, source_info)
@@ -704,11 +718,14 @@ def _valider_generation(
     return vod.strip(), debut, fin, nombre, repartir, accroche, youtube, tiktok
 
 
-def valider_import(donnees: Any) -> list[str]:
-    """Liens Twitch ou chemins de vidéos, un par ligne, sans doublon."""
+def valider_import(donnees: Any) -> tuple[list[str], bool]:
+    """Liens Twitch ou chemins de vidéos, sans doublon, et la case « Sans sous-titres »."""
     texte = donnees.get("liens") if isinstance(donnees, dict) else None
     if not isinstance(texte, str) or not texte.strip():
         raise ValueError("colle au moins un lien de clip Twitch")
+    sans_sous_titres = donnees.get("sans_sous_titres", False)
+    if not isinstance(sans_sous_titres, bool):
+        raise ValueError("choix des sous-titres invalide")
     elements: dict[str, str] = {}
     for ligne in texte.splitlines():
         element = ligne.strip().strip('"').strip()
@@ -726,4 +743,4 @@ def valider_import(donnees: Any) -> list[str]:
         elements.setdefault(code or os.path.normcase(element), element)
     if len(elements) > LIENS_MAX:
         raise ValueError(f"{LIENS_MAX} clips au plus à la fois")
-    return list(elements.values())
+    return list(elements.values()), sans_sous_titres

@@ -67,6 +67,13 @@
           <label for="liens-twitch">Liens des clips, un par ligne</label>
           <textarea id="liens-twitch" rows="3" placeholder="www.twitch.tv/chaine/clip/…" autocomplete="off" spellcheck="false" aria-describedby="message-import aide-import"></textarea>
         </div>
+        <label class="option" for="sans-sous-titres">
+          <input id="sans-sous-titres" type="checkbox" aria-describedby="aide-sans-sous-titres">
+          Sans sous-titres
+        </label>
+        <p id="aide-sans-sous-titres" class="aide">
+          Utile si tes clips en ont déjà dans l'image. Tu peux les remettre dans Export.
+        </p>
         <div class="actions">
           <button id="btn-importer" class="bouton action" type="submit">Importer</button>
         </div>

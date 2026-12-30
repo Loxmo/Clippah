@@ -263,6 +263,11 @@ def _filtre_plan(nom: str, cadrage: str, reglages: Reglages) -> list[str]:
     ]
 
 
+def _duree_figee(montage: Montage, duree_voix: float | None) -> float:
+    """Durée de la première image figée, quand la voix est lue avant le clip."""
+    return duree_voix if duree_voix and montage.voix.mode == synthese.AVANT else 0.0
+
+
 def _filtre_outro(outro: Outro, instant: float, texte: str) -> list[str]:
     """Ajoute l'écran de fin après ``[clip]``, à partir de ``instant``."""
     fin = instant + outro.duree
@@ -340,10 +345,11 @@ def _ajouter_voix(
     avec_son: bool,
     duree_voix: float,
 ) -> list[str]:
-    """Pose la voix de synthèse et baisse le reste du son pendant qu'elle parle."""
+    """Pose la voix de synthèse ; le reste du son baisse, ou attend qu'elle ait fini."""
     entree = 1 + bool(outro and outro.logo) + bool(montage.musique)
-    fin = temps_monte(duree, montage.coupes) + (outro.duree if outro else 0)
-    debut = temps_monte(montage.voix.debut, montage.coupes)
+    figee = _duree_figee(montage, duree_voix)
+    fin = figee + temps_monte(duree, montage.coupes) + (outro.duree if outro else 0)
+    debut = 0.0 if figee else temps_monte(montage.voix.debut, montage.coupes)
     parole = (
         f"[{entree}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,"
         f"volume={montage.voix.volume:.3f},adelay={round(debut * 1000)}:all=1,"
@@ -351,14 +357,22 @@ def _ajouter_voix(
     )
     if not (avec_son or montage.musique):
         return [f"{parole}[son]"]
-    filtres = _son_du_clip(montage, outro, duree, avec_son)
-    filtres[-1] = filtres[-1].removesuffix("[son]") + "[avantvoix]"
     # Le volume remonte en 0,4 s après le dernier mot.
     remontee = f"{VOLUME_SOUS_VOIX}+{1 - VOLUME_SOUS_VOIX}*(t-{debut + duree_voix:.3f})/0.4"
+    baisse = (
+        f"volume='if(lt(t,{debut:.3f}),1,"
+        f"clip({remontee},{VOLUME_SOUS_VOIX},1))':eval=frame"
+    )
+    if figee:
+        # Le clip attend la fin de la voix : seule la musique est baissée.
+        filtres = _son_du_clip(montage, outro, duree, avec_son, figee, baisse)
+        filtres[-1] = filtres[-1].removesuffix("[son]") + "[sousvoix]"
+    else:
+        filtres = _son_du_clip(montage, outro, duree, avec_son)
+        filtres[-1] = filtres[-1].removesuffix("[son]") + "[avantvoix]"
+        filtres.append(f"[avantvoix]{baisse}[sousvoix]")
     return [
         *filtres,
-        f"[avantvoix]volume='if(lt(t,{debut:.3f}),1,"
-        f"clip({remontee},{VOLUME_SOUS_VOIX},1))':eval=frame[sousvoix]",
         f"{parole}[parole]",
         "[sousvoix][parole]amix=inputs=2:duration=first:normalize=0,"
         "alimiter=limit=0.97:level=0[son]",
@@ -366,11 +380,19 @@ def _ajouter_voix(
 
 
 def _son_du_clip(
-    montage: Montage, outro: Outro | None, duree: float, avec_son: bool
+    montage: Montage,
+    outro: Outro | None,
+    duree: float,
+    avec_son: bool,
+    figee: float = 0.0,
+    baisse: str = "",
 ) -> list[str]:
-    """Son du clip coupé, avec sa musique et le silence de l'écran de fin."""
+    """Son du clip coupé, avec sa musique et le silence de l'écran de fin.
+
+    ``figee`` : silence avant le clip, pendant lequel la musique suit ``baisse``.
+    """
     fin_clip = temps_monte(duree, montage.coupes)
-    fin = fin_clip + (outro.duree if outro else 0)
+    fin = figee + fin_clip + (outro.duree if outro else 0)
     format_son = "aformat=sample_rates=48000:channel_layouts=stereo"
     filtres: list[str] = []
     if avec_son:
@@ -391,6 +413,8 @@ def _son_du_clip(
             # Le son s'éteint à la fin du clip, puis l'écran de fin est muet.
             fondu = min(0.3, fin_clip)
             voix += f",afade=t=out:st={fin_clip - fondu:.3f}:d={fondu:.3f}"
+        if figee:
+            voix += f",adelay={round(figee * 1000)}:all=1"
         voix += f",apad,atrim=end={fin:.3f}"
         filtres.append(f"{voix}[{'voix' if montage.musique else 'son'}]")
     if montage.musique:
@@ -399,7 +423,8 @@ def _son_du_clip(
         filtres.append(
             f"[{entree}:a:0]{format_son},atrim=end={fin:.3f},"
             f"volume={montage.volume_musique:.3f},"
-            f"afade=t=out:st={fin - fondu:.3f}:d={fondu:.3f}"
+            + (f"{baisse}," if baisse else "")
+            + f"afade=t=out:st={fin - fondu:.3f}:d={fondu:.3f}"
             f"[{'fondsonore' if avec_son else 'son'}]"
         )
         if avec_son:
@@ -415,10 +440,12 @@ def construire_filtre(
     sous_titres: str | None = None,
     outro: Outro | None = None,
     duree: float = 0.0,
+    figee: float = 0.0,
 ) -> str:
     """Graphe FFmpeg des images, de ``[0:v]`` à ``[sortie]``.
 
     ``duree`` est celle du clip ; elle sert aux coupes et à l'écran de fin.
+    ``figee`` : durée ajoutée au début, sur la première image gardée.
     """
     plans = _plans_gardes(montage, duree)
     noms = [f"p{index}" for index in range(len(plans))]
@@ -436,10 +463,12 @@ def construire_filtre(
     entrees = "".join(f"[{nom}v]" for nom in noms)
     texte = f"ass={sous_titres}:fontsdir=." if sous_titres else "null"
     assemblage = f"{entrees}concat=n={len(plans)}:v=1:a=0"
+    if figee:
+        assemblage += f",tpad=start_mode=clone:start_duration={figee:.3f}"
     if outro:
         filtres.append(f"{assemblage}[clip]")
         filtres.extend(
-            _filtre_outro(outro, temps_monte(duree, montage.coupes), texte)
+            _filtre_outro(outro, figee + temps_monte(duree, montage.coupes), texte)
         )
     else:
         filtres.append(f"{assemblage},{texte},format=yuv420p[sortie]")
@@ -529,10 +558,12 @@ def construire_ass(
     duree: float = 0.0,
     *,
     montage: Montage | None = None,
+    figee: float = 0.0,
 ) -> str:
     """Textes ASS placés selon le cadrage affiché au même moment.
 
     ``montage`` ajoute les titres et règle la taille, la position et les coupes.
+    ``figee`` retarde tous les textes, comme le clip.
     """
     montage = montage or Montage((Plan(0, "jeu-large"),))
     taille = montage.reglages.taille_texte
@@ -579,11 +610,13 @@ Format: Layer, Start, End, Style, Text
             hauteur = hauteurs[plan.cadrage] + decalage
             position = rf"{{\pos({LARGEUR // 2},{hauteur})}}"
             lignes.append(
-                f"Dialogue: 0,{_temps_ass(debut)},{_temps_ass(fin)},{style},"
+                f"Dialogue: 0,{_temps_ass(figee + debut)},{_temps_ass(figee + fin)},{style},"
                 f"{position}{_texte_ass(caption.text)}"
             )
     if outro and outro.texte:
-        lignes.append(_evenement_outro(outro, temps_monte(duree, montage.coupes)))
+        lignes.append(
+            _evenement_outro(outro, figee + temps_monte(duree, montage.coupes))
+        )
     return entete + "\n".join(lignes) + "\n"
 
 
@@ -636,13 +669,26 @@ def creer_vertical(
 
     provisoire = sortie.with_name(f"{sortie.stem}.en-cours{sortie.suffix}")
     with tempfile.TemporaryDirectory(prefix="clips_vertical_") as dossier:
+        lecture, duree_voix = Path(dossier, "voix.wav"), None
+        if montage.voix.texte:
+            try:
+                synthese.dire(montage.voix, lecture)
+            except synthese.VoixErreur as exc:
+                raise MediaError(f"Voix de synthèse : {exc}") from exc
+            duree_voix = probe_media(lecture, tools).duration
+        figee = _duree_figee(montage, duree_voix)
         # FFmpeg tourne dans ce dossier : aucun chemin Windows à échapper.
         fichier_ass = None
         if avec_texte:
             fichier_ass = "texte.ass"
             Path(dossier, fichier_ass).write_text(
                 construire_ass(
-                    captions, montage.plans, outro, media.duration, montage=montage
+                    captions,
+                    montage.plans,
+                    outro,
+                    media.duration,
+                    montage=montage,
+                    figee=figee,
                 ),
                 encoding="utf-8",
             )
@@ -656,16 +702,11 @@ def creer_vertical(
             commande += ["-i", str(outro.logo.resolve())]
         if montage.musique:
             commande += ["-stream_loop", "-1", "-i", str(montage.musique.resolve())]
-        duree_voix = None
-        if montage.voix.texte:
-            lecture = Path(dossier, "voix.wav")
-            try:
-                synthese.dire(montage.voix, lecture)
-            except synthese.VoixErreur as exc:
-                raise MediaError(f"Voix de synthèse : {exc}") from exc
-            duree_voix = probe_media(lecture, tools).duration
+        if duree_voix is not None:
             commande += ["-i", str(lecture)]
-        filtre = construire_filtre(montage, fichier_ass, outro, media.duration)
+        filtre = construire_filtre(
+            montage, fichier_ass, outro, media.duration, figee
+        )
         son = construire_son(
             montage,
             outro,

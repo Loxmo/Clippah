@@ -14,6 +14,7 @@ import pytest
 
 import envoi_youtube
 import generation
+import montage_auto
 from bibliotheque import discover_clips
 from interface import create_app
 from media import find_ffmpeg_tools
@@ -164,8 +165,8 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, video: Path):
     return app.test_client()
 
 
-def _importer(client, liens: str) -> dict:
-    reponse = client.post("/api/nouvelle-vod/importer", json={"liens": liens})
+def _importer(client, liens: str, **options) -> dict:
+    reponse = client.post("/api/nouvelle-vod/importer", json={"liens": liens, **options})
     assert reponse.status_code == 200, reponse.get_json()
     limite = time.monotonic() + 30
     while time.monotonic() < limite:
@@ -231,7 +232,7 @@ def test_import_entierement_rate_ne_laisse_rien(client, tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "corps",
     [None, {}, {"liens": " \n"}, {"liens": 3}, {"liens": "https://exemple.com/clip"},
-     {"liens": "clip.mp4"}, {"liens": "\n".join(f"clips.twitch.tv/a{i}" for i in range(21))}],
+     {"liens": "clip.mp4"}, {"liens": "clips.twitch.tv/Un", "sans_sous_titres": "oui"}, {"liens": "\n".join(f"clips.twitch.tv/a{i}" for i in range(21))}],
 )  # fmt: skip
 def test_demandes_refusees(client, corps) -> None:
     assert client.post("/api/nouvelle-vod/importer", json=corps).status_code == 400
@@ -254,3 +255,58 @@ def test_titre_garde_apres_suppression_d_un_clip(client, tmp_path: Path) -> None
         assert csv.DictReader(lu).fieldnames[-1] == "titre"
     source = json.loads((fichier.parent / "source.json").read_text(encoding="utf-8"))
     assert source["clips_twitch"] == ["Un", "Deux"]
+
+
+@pytest.mark.parametrize("coche", [False, True])
+def test_case_sans_sous_titres(
+    client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, coche: bool
+) -> None:
+    """Le texte est gardé, mais ne revient pas dans la vidéo quand elle est refaite."""
+    incrustes = []
+
+    def transcrire(dossier, suivi) -> int:
+        srt = Path(dossier) / "clip_01" / "clip_01.srt"
+        srt.write_text("1\n00:00:00,100 --> 00:00:01,000\nBonjour\n", encoding="utf-8")
+        return 1
+
+    def creer(clip, sortie, montage, captions=(), **options) -> Path:
+        incrustes.append([caption.text for caption in captions])
+        sortie.write_bytes(b"video")
+        return sortie
+
+    monkeypatch.setattr(generation, "transcrire_clips", transcrire)
+    monkeypatch.setattr(
+        generation, "creer_verticales",
+        lambda dossier, suivi, reglages: montage_auto.creer_verticales(dossier, suivi, reglages),
+    )  # fmt: skip
+    monkeypatch.setattr(montage_auto, "creer_vertical", creer)
+    corps = {"sans_sous_titres": True} if coche else {}
+    etat = _importer(client, "https://clips.twitch.tv/Un", **corps)
+    assert etat["etat"] == "termine", etat["message"]
+
+    clip = client.get("/api/export").get_json()["clips"][0]
+    assert clip["phrase"] == "Bonjour"
+    montage = client.get(clip["montage_url"]).get_json()
+    assert montage["afficher_sous_titres"] is not coche
+    assert montage["sous_titres"][0]["texte"] == "Bonjour"
+    automatique = client.get(f"{clip['montage_url']}?automatique=1").get_json()
+    assert automatique["afficher_sous_titres"] is not coche
+
+    def refaire() -> None:
+        nombre = len(incrustes)
+        client.post(clip["creer_url"])
+        limite = time.monotonic() + 30
+        while len(incrustes) == nombre and time.monotonic() < limite:
+            time.sleep(0.05)
+
+    refaire()
+    client.put(clip["montage_url"], json={**montage, "decalage_texte": 10})
+    refaire()
+    attendu = [] if coche else ["Bonjour"]
+    assert incrustes == [attendu] * 3
+
+    client.put(clip["montage_url"], json={**montage, "afficher_sous_titres": True})
+    refaire()
+    assert incrustes[-1] == ["Bonjour"]
+    faux = client.put(clip["montage_url"], json={**montage, "afficher_sous_titres": "non"})
+    assert faux.status_code == 400
