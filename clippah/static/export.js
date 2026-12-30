@@ -1221,6 +1221,8 @@
         ? "Dans la file. Date à voir et à confirmer dans File d'attente."
         : date
         ? `Dans la file, sortie prévue ${date}. À confirmer dans File d'attente.`
+        : file.a_placer
+        ? "Dans la file. Choisis son jour sur le calendrier de File d'attente."
         : "Dans la file, mais pas prêt à partir : refais la vidéo ou écris un titre.",
       confirme: `Confirmé, va partir tout seul. Sortie ${date}.`,
       incertain: `Envoi à vérifier. Sortie prévue ${date}.`,

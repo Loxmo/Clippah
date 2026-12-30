@@ -1,7 +1,7 @@
-"""File d'attente des shorts : un par jour choisi, à heure fixe, sur YouTube.
+"""File d'attente des shorts : un calendrier, et YouTube les publie aux dates prévues.
 
-Un clip ajouté attend. « Tout programmer » confirme les clips prêts avec leurs
-dates : Clippah les envoie alors un par un, en privé, avec une date de sortie, et
+Un clip ajouté attend un jour, choisi sur le calendrier ; l'heure se choisit toute
+seule. « Tout programmer » confirme les clips placés et prêts, avec leurs dates : Clippah les envoie alors un par un, en privé, avec une date de sortie, et
 YouTube les publie tout seul. Rien ne part sans cette confirmation.
 
 La file est enregistrée dans ``parametres/file_attente.json``, que Git ignore : un
@@ -46,6 +46,11 @@ SUIVIS = (PROGRAMME, ANNULE, SUPPRIME)
 RYTHME_DEFAUT = {"jours": [0, 1, 2, 3, 4, 5, 6], "heure": "18:00"}
 # YouTube publie tout de suite si la date est passée à la fin de l'envoi.
 MARGE = timedelta(minutes=30)
+# Un même jour : l'heure préférée d'abord, puis le plus loin possible des autres
+# vidéos, entre midi et 21 h, sans jamais les coller.
+ECART = timedelta(minutes=30)
+PAS = 30
+DEBUT_JOURNEE, FIN_JOURNEE = 12 * 60, 21 * 60
 DELAI_VERIFICATION = timedelta(minutes=10)
 DELAI_PANNE = timedelta(minutes=10)
 REPOS = 30.0
@@ -53,6 +58,8 @@ REPOS = 30.0
 FRAICHEUR = timedelta(minutes=1)
 TERMINES_AFFICHES = 20
 
+TROP_TARD = "Le jour choisi est passé. Choisis-en un autre sur le calendrier."
+JOUR_PLEIN = "Il ne reste plus d'heure libre ce jour-là. Choisis un autre jour."
 CHANGE = "Tu as changé {} depuis ta confirmation. Relis, puis programme-le à nouveau."
 
 
@@ -113,6 +120,57 @@ def creneaux(
             if instant >= depuis:
                 yield instant
         jour += timedelta(days=1)
+
+
+def heures_du_jour(
+    jour: date,
+    heure: str,
+    nombre: int,
+    depuis: datetime,
+    pris: Iterable[datetime] = (),
+    fuseau: tzinfo | None = None,
+) -> list[datetime]:
+    """Heures choisies pour ``nombre`` shorts de ce jour, en UTC et dans l'ordre.
+
+    Il y en a moins que demandé si la journée est pleine ou presque finie.
+    """
+    pris = list(pris)
+    preferee = time.fromisoformat(heure)
+    base = preferee.hour * 60 + preferee.minute
+    debut, fin = min(DEBUT_JOURNEE, base), max(FIN_JOURNEE, base)
+    possibles = [
+        datetime.combine(jour, time(*divmod(minute, 60)), tzinfo=fuseau).astimezone(
+            timezone.utc
+        )
+        for minute in range(debut + (base - debut) % PAS, fin + 1, PAS)
+    ]
+    souhaitee = datetime.combine(jour, preferee, tzinfo=fuseau).astimezone(timezone.utc)
+    du_jour = [instant for instant in pris if instant.astimezone(fuseau).date() == jour]
+    choisies: list[datetime] = []
+    while len(choisies) < nombre:
+        libres = [
+            instant
+            for instant in possibles
+            if instant >= depuis
+            and all(abs(instant - autre) >= ECART for autre in pris + choisies)
+        ]
+        if not libres:
+            break
+        occupees = du_jour + choisies
+
+        def merite(instant: datetime) -> tuple[bool, timedelta, timedelta]:
+            espace = min((abs(instant - autre) for autre in occupees), default=ECART)
+            return instant == souhaitee, espace, -abs(instant - souhaitee)
+
+        choisies.append(max(libres, key=merite))
+    return sorted(choisies)
+
+
+def lire_jour(texte: Any) -> date | None:
+    try:
+        return date.fromisoformat(texte)
+    except (TypeError, ValueError):
+        return None
 
 
 def demain_youtube(maintenant: datetime) -> datetime:
@@ -218,6 +276,8 @@ class FileAttente:
             if "tiktok" in element and not file_tiktok.valide(element["tiktok"]):
                 # Mieux vaut un brouillon oublié qu'un envoi non voulu.
                 del element["tiktok"]
+            if "jour" in element and lire_jour(element["jour"]) is None:
+                del element["jour"]
         pause = donnees.get("pause")
         if isinstance(pause, dict) and isinstance(pause.get("message"), str):
             self._pause = pause
@@ -239,7 +299,7 @@ class FileAttente:
         # Une partie de la file manque : rien ne part sans une nouvelle confirmation.
         for element in self._elements:
             if element["etat"] == CONFIRME and not element.get("tentative"):
-                element["etat"] = ATTENTE
+                self._attendre(element)
         self.avertissement = (
             "Le fichier de la file d'attente était abîmé. J'ai gardé ce qui était "
             f"lisible, et l'original est dans {copie.name}. Vérifie la liste."
@@ -285,7 +345,8 @@ class FileAttente:
             if not self._elements:
                 return {}
             # Seuls les clips en attente ont besoin d'une date prévue.
-            plan = self._plan(self._clips()) if self._de(ATTENTE) else {}
+            clips = self._clips() if self._de(ATTENTE) else {}
+            plan = self._plan(clips)
             resume: dict[str, dict[str, Any]] = {}
             for element in self._elements:
                 deja = resume.get(element["cle"])
@@ -295,6 +356,10 @@ class FileAttente:
                 resume[element["cle"]] = {
                     "etat": element["etat"],
                     "date": plan.get(element["id"]) if attend else element["date"],
+                    # Prêt, mais sans jour sur le calendrier.
+                    "a_placer": attend
+                    and element["id"] not in plan
+                    and self._raison(element, clips) is None,
                     "date_sure": not attend or self._jours_connus(),
                     "actif": element["etat"] in ACTIFS,
                     "message": element.get("message"),
@@ -361,19 +426,89 @@ class FileAttente:
             self._elements.remove(element)
             self._enregistrer()
 
-    def ordonner(self, idents: Any) -> None:
-        """Nouvel ordre des clips pas encore confirmés."""
+    def placer(self, ident: Any, jour: Any, avant: Any = None) -> None:
+        """Met un clip sur un jour du calendrier, ou l'en retire si ``jour`` est vide.
+
+        ``avant`` : le clip du même jour devant lequel il se range ; sinon, il passe
+        en dernier.
+        """
         with self._verrou:
-            attente = {e["id"]: e for e in self._de(ATTENTE)}
-            if (
-                not isinstance(idents, list)
-                or not all(isinstance(ident, str) for ident in idents)
-                or sorted(idents) != sorted(attente)
-            ):
-                raise FileRefus("La file a changé. Recommence.")
-            autres = [e for e in self._elements if e["etat"] != ATTENTE]
-            self._elements = autres + [attente[ident] for ident in idents]
+            element = self._par_id(ident)
+            if element["etat"] != ATTENTE:
+                raise FileRefus("Ce clip est déjà programmé : son jour ne change plus ici.")
+            ancien = element.get("jour")
+            if jour is None:
+                element.pop("jour", None)
+            else:
+                choisi = lire_jour(jour)
+                if choisi is None:
+                    raise FileRefus("Jour invalide.")
+                if choisi < self._jour(self._maintenant()):
+                    raise FileRefus("Ce jour est déjà passé.")
+                if ancien != choisi.isoformat() and not self._place_libre(choisi):
+                    raise FileRefus(JOUR_PLEIN)
+                element["jour"] = choisi.isoformat()
+            suivant = next(
+                (
+                    e
+                    for e in self._de(ATTENTE)
+                    if e["id"] == avant and e is not element
+                    and e.get("jour") == element.get("jour")
+                ),
+                None,
+            )
+            self._elements.remove(element)
+            rang = len(self._elements) if suivant is None else self._elements.index(suivant)
+            self._elements.insert(rang, element)
+            element["message"] = None
             self._enregistrer()
+
+    def repartir(self) -> None:
+        """Place les clips prêts qui n'ont pas de jour : un par jour de sortie libre."""
+        with self._verrou:
+            clips = self._clips()
+            plan = self._plan(clips)
+            a_placer = [
+                e
+                for e in self._de(ATTENTE)
+                if e["id"] not in plan and self._raison(e, clips) is None
+            ]
+            reserves = {
+                e["jour"] for e in self._de(ATTENTE) if e.get("jour") and e not in a_placer
+            }
+            libres = (
+                self._jour(instant).isoformat()
+                for instant in creneaux(
+                    self._rythme, self._maintenant() + MARGE, self._occupees(), self._fuseau
+                )
+            )
+            for element in a_placer:
+                element["jour"] = next(jour for jour in libres if jour not in reserves)
+                element["message"] = None
+            self._enregistrer()
+
+    def _place_libre(self, jour: date) -> bool:
+        """Vrai s'il reste une heure pour un clip de plus ce jour-là."""
+        deja = sum(e.get("jour") == jour.isoformat() for e in self._de(ATTENTE))
+        return len(self._heures(jour, deja + 1, self._occupees())) > deja
+
+    def _heures(
+        self, jour: date, nombre: int, pris: Iterable[datetime], depuis: datetime | None = None
+    ) -> list[datetime]:
+        limite = self._maintenant() + MARGE
+        return heures_du_jour(
+            jour,
+            self._rythme["heure"],
+            nombre,
+            limite if depuis is None else max(limite, depuis),
+            pris,
+            self._fuseau,
+        )
+
+    def _attendre(self, element: dict[str, Any], **autres: Any) -> None:
+        """Le clip attend un nouveau clic, sur le jour où il était prévu."""
+        jour = self._jour(lire_date(element["date"])).isoformat()
+        element.update(etat=ATTENTE, jour=jour, **autres)
 
     def regler(self, donnees: Any) -> None:
         with self._verrou:
@@ -401,7 +536,7 @@ class FileAttente:
             clips = self._clips()
             plan = self._plan(clips)
             if not plan:
-                raise FileRefus("Aucun clip n'est prêt à programmer.")
+                raise FileRefus("Place d'abord un short prêt sur le calendrier.")
             if jeton != self._jeton(plan, clips):
                 raise FileRefus("La file a changé. Relis le récapitulatif.")
             for element in self._elements:
@@ -429,7 +564,7 @@ class FileAttente:
             for element in self._de(CONFIRME):
                 # Une tentative en cours ou coupée doit d'abord aller à son terme.
                 if element["id"] != self._envoi_id and not element.get("tentative"):
-                    element["etat"] = ATTENTE
+                    self._attendre(element)
             self._enregistrer()
 
     def reprendre(self) -> None:
@@ -629,7 +764,7 @@ class FileAttente:
                     # Une vidéo tout juste envoyée peut manquer : ``suivre`` tranchera.
                     if element["video"] in videos:
                         self._appliquer_suivi(element, videos[element["video"]])
-                self._rendre_les_jours_pris()
+                self._rendre_les_heures_prises()
                 if self._elements:
                     self._enregistrer()
 
@@ -642,21 +777,21 @@ class FileAttente:
             self._connexion.verifier()
             raise
 
-    def _rendre_les_jours_pris(self) -> None:
-        """Un clip confirmé dont le jour est pris attend un nouveau clic."""
-        occupants: dict[date, str] = {}
-        for sortie in self._ailleurs():
-            occupants.setdefault(self._jour(sortie["date"]), sortie["titre"])
-        for element in self._de(INCERTAIN, PROGRAMME, PUBLIE):
-            occupants.setdefault(self._jour(lire_date(element["date"])), element["titre"])
+    def _rendre_les_heures_prises(self) -> None:
+        """Un clip confirmé dont l'heure est prise attend un nouveau clic."""
+        occupants = [(sortie["date"], sortie["titre"]) for sortie in self._ailleurs()] + [
+            (lire_date(e["date"]), e["titre"]) for e in self._de(INCERTAIN, PROGRAMME, PUBLIE)
+        ]
         for element in self._de(CONFIRME):
-            jour = self._jour(lire_date(element["date"]))
+            prevue = lire_date(element["date"])
+            voisin = next((o for o in occupants if abs(o[0] - prevue) < ECART), None)
             # Un envoi commencé, ou coupé, va d'abord à son terme.
-            if jour in occupants and not element.get("tentative"):
-                element.update(
-                    etat=ATTENTE,
-                    message=f"Le {jour:%d/%m} est déjà pris par « {occupants[jour]} ». "
-                    "Relis la nouvelle date, puis programme-le à nouveau.",
+            if voisin is not None and not element.get("tentative"):
+                quand = voisin[0].astimezone(self._fuseau)
+                self._attendre(
+                    element,
+                    message=f"« {voisin[1]} » sort déjà le {quand:%d/%m à %H:%M}. "
+                    "Relis la nouvelle heure, puis programme-le à nouveau.",
                 )
 
     def _jours_pris(self) -> list[dict[str, Any]]:
@@ -677,27 +812,38 @@ class FileAttente:
         ]
         return sorted(pris, key=lambda sortie: sortie["date"])
 
-    def _meme_jour(self, element: dict[str, Any]) -> list[str]:
-        """Titres des autres vidéos qui sortent le même jour qu'une programmée."""
-        jour = self._jour(lire_date(element["date"]))
-        autres = [s["titre"] for s in self._ailleurs() if self._jour(s["date"]) == jour]
-        return autres + [
-            e["titre"]
-            for e in self._de(PROGRAMME, PUBLIE)
-            if e is not element and self._jour(lire_date(e["date"])) == jour
+    def _occupees(self) -> list[datetime]:
+        """Heures déjà prises, par la file ou par le reste de la chaîne."""
+        return self._pris(CONFIRME, INCERTAIN, PROGRAMME, PUBLIE) + [
+            sortie["date"] for sortie in self._ailleurs()
         ]
 
     def _plan(self, clips: dict[str, ClipEntry]) -> dict[str, str]:
-        """Date de sortie prévue de chaque clip prêt, par identifiant."""
-        prets = [e for e in self._de(ATTENTE) if self._raison(e, clips) is None]
-        libres = creneaux(
-            self._rythme,
-            self._maintenant() + MARGE,
-            self._pris(CONFIRME, INCERTAIN, PROGRAMME, PUBLIE)
-            + [sortie["date"] for sortie in self._ailleurs()],
-            self._fuseau,
-        )
-        return {e["id"]: iso(instant) for e, instant in zip(prets, libres)}
+        """Date de sortie prévue de chaque clip prêt et placé, par identifiant."""
+        par_jour: dict[date, list[str]] = {}
+        for element in self._de(ATTENTE):
+            jour = lire_jour(element.get("jour"))
+            if jour is not None and self._raison(element, clips) is None:
+                par_jour.setdefault(jour, []).append(element["id"])
+        occupees = self._occupees()
+        return {
+            ident: iso(instant)
+            for jour, idents in par_jour.items()
+            for ident, instant in zip(idents, self._heures(jour, len(idents), occupees))
+        }
+
+    def _place(
+        self, element: dict[str, Any], date_prevue: str | None, raison: str | None
+    ) -> tuple[str | None, str | None]:
+        """Jour où le calendrier montre un clip en attente, et ce qui l'en a chassé."""
+        jour = lire_jour(element.get("jour"))
+        if jour is None:
+            return None, None
+        if jour < self._jour(self._maintenant()):
+            return None, TROP_TARD
+        if date_prevue is None and raison is None:
+            return None, JOUR_PLEIN
+        return element["jour"], None
 
     def _jeton(self, plan: dict[str, str], clips: dict[str, ClipEntry]) -> str:
         """Change dès qu'une date, un texte ou une vidéo du récapitulatif change."""
@@ -728,6 +874,7 @@ class FileAttente:
                 clip = clips.get(element["cle"])
                 en_envoi = element["id"] == self._envoi_id
                 titre, raison = element["titre"], None
+                jour, chasse = None, None
                 description = element.get("description")
                 if element["etat"] == ATTENTE:
                     raison = self._raison(element, clips)
@@ -735,6 +882,7 @@ class FileAttente:
                         fiche = envoi_youtube.lire(clip.video)
                         titre = fiche["titre"] or titre
                         description = fiche["description"]
+                    jour, chasse = self._place(element, plan.get(element["id"]), raison)
                 video = element.get("video")
                 return {
                     "id": element["id"],
@@ -743,16 +891,14 @@ class FileAttente:
                     "date": plan.get(element["id"])
                     if element["etat"] == ATTENTE
                     else element["date"],
+                    "jour": jour,
                     "raison": raison,
-                    "message": element.get("message"),
+                    "message": chasse or element.get("message"),
                     "tiktok": element.get("tiktok"),
                     # TikTok ne reçoit aucun texte : la page propose de le copier.
                     "legende": "\n\n".join(filter(None, (titre, description))),
                     "tiktok_en_cours": self.tiktok is not None
                     and self.tiktok.envoi_id == element["id"],
-                    "meme_jour": self._meme_jour(element)
-                    if element["etat"] == PROGRAMME
-                    else [],
                     "studio_url": envoi_youtube.URL_STUDIO.format(video) if video else None,
                     **({} if clip is None else decrire(clip)),
                 }
@@ -877,7 +1023,7 @@ class FileAttente:
             )
             if element["etat"] == INCERTAIN or element.get("tentative"):
                 element["message"] += " Regarde aussi si la vidéo est déjà arrivée."
-            element.update(etat=ATTENTE, tentative=None)
+            self._attendre(element, tentative=None)
         self._enregistrer()
 
     def _suspendre(self, message: str, jusqu_a: datetime | None = None) -> None:
@@ -934,29 +1080,27 @@ class FileAttente:
         return None
 
     def _remettre_en_attente(self, element: dict[str, Any], message: str) -> None:
-        element.update(etat=ATTENTE, message=message, tentative=None)
+        self._attendre(element, message=message, tentative=None)
         self._enregistrer()
 
     def _decaler(self) -> None:
-        """Un créneau trop proche passe au suivant libre, et la suite avec."""
+        """Une sortie trop proche passe plus tard le même jour, ou au jour libre suivant."""
         limite = self._maintenant() + MARGE
-        pris = self._pris(INCERTAIN, PROGRAMME, PUBLIE)
-        pris += [sortie["date"] for sortie in self._ailleurs()]
-        for element in self._de(CONFIRME):
+        rates = [e for e in self._de(CONFIRME) if lire_date(e["date"]) < limite]
+        pris = self._occupees()
+        for element in rates:
             prevue = lire_date(element["date"])
-            jour = prevue.astimezone(self._fuseau).date()
-            if prevue < limite or jour in {
-                autre.astimezone(self._fuseau).date() for autre in pris
-            }:
-                # Jamais plus tôt que la date confirmée.
-                prevue = next(
-                    creneaux(self._rythme, max(limite, prevue), pris, self._fuseau)
-                )
-                element["date"] = iso(prevue)
-                element["message"] = (
-                    "Sortie décalée : le créneau prévu était trop proche ou déjà pris."
-                )
-            pris.append(prevue)
+            pris.remove(prevue)
+            # Jamais plus tôt que la date confirmée.
+            meme_jour = self._heures(self._jour(prevue), 1, pris, prevue)
+            nouvelle = (
+                meme_jour[0]
+                if meme_jour
+                else next(creneaux(self._rythme, max(limite, prevue), pris, self._fuseau))
+            )
+            element["date"] = iso(nouvelle)
+            element["message"] = "Sortie décalée : l'heure prévue était trop proche."
+            pris.append(nouvelle)
 
     def _envoyer(self, element: dict[str, Any]) -> float:
         try:
@@ -971,8 +1115,8 @@ class FileAttente:
                     )
             return 0
         with self._verrou:
-            # Même sans lecture : une vidéo de la file a pu changer de jour.
-            self._rendre_les_jours_pris()
+            # Même sans lecture : une vidéo de la file a pu changer d'heure.
+            self._rendre_les_heures_prises()
             self._enregistrer()
             if not self._jours_connus():
                 return REPOS

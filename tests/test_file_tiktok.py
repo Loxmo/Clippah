@@ -67,6 +67,7 @@ class BancTikTok(Banc):
     def programmer(self, nombre: int = 1) -> None:
         for clip in self.clips[:nombre]:
             self.file.ajouter(clip, tiktok=True)
+        self.file.repartir()
         self.file.programmer(self.etat()["jeton"])
         self.vider()
 
@@ -231,6 +232,7 @@ def test_deja_sur_tiktok_refuse(banc) -> None:
 
 def test_la_confirmation_couvre_tiktok(banc) -> None:
     banc.file.ajouter(banc.clips[0])
+    banc.file.repartir()
     etat = banc.etat()
     banc.file.regler_tiktok(etat["attente"][0]["id"], True)
     with pytest.raises(FileRefus, match="changé"):
@@ -255,6 +257,7 @@ def test_texte_a_copier_identique_a_youtube(banc) -> None:
         "Titre 1\n\nTexte",
         "Titre 2\n\nTexte",
     ]
+    banc.file.repartir()
     banc.file.programmer(banc.etat()["jeton"])
     banc.vider()
     # Un changement après la confirmation ne touche plus ce que YouTube a reçu.

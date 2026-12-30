@@ -1504,7 +1504,7 @@ kbd {
   margin-inline: auto;
 }
 
-:is(.file-attente, .best-of) > .message:empty {
+.best-of > .message:empty {
   display: none;
 }
 
@@ -1716,11 +1716,6 @@ kbd {
   border-top: 1px solid var(--bord);
 }
 
-.file-attente .file-ligne.glissee {
-  outline: 1px dashed var(--vert-texte);
-  outline-offset: -1px;
-}
-
 .file-attente .file-nom {
   font-size: 0.9375rem;
   line-height: 1.4;
@@ -1831,6 +1826,241 @@ kbd {
 .file-actions .bouton-retirer:disabled {
   opacity: 0.35;
   cursor: default;
+}
+
+/* Calendrier de la file : quatre semaines, une case par jour. */
+
+.file-attente {
+  --largeur-page: 74rem;
+}
+
+.rythme-libelle {
+  align-self: center;
+  margin-right: 0.4rem;
+  color: var(--second);
+}
+
+.reserve {
+  padding: 1rem 1.25rem;
+  border: 1px dashed var(--bord-champ);
+  border-radius: 16px;
+}
+
+.file-attente > .reserve:not(.panneau) {
+  margin-top: 1rem;
+}
+
+.reserve-actions,
+.calendrier-boutons {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Une seule rangée : le calendrier ne bouge pas à chaque short posé. */
+.reserve-cartes {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+}
+
+.reserve-cartes:not(:empty) {
+  margin: 0.5rem -0.25rem 0;
+  padding: 0.25rem;
+}
+
+.carte-short {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex: none;
+  width: 15rem;
+  padding: 0.5rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 12px;
+  background: var(--carte);
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+  cursor: grab;
+}
+
+.carte-short-infos {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.carte-short-titre {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.calendrier-semaine,
+.calendrier {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.calendrier-semaine {
+  margin-top: 0.75rem;
+  color: var(--second);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.calendrier {
+  gap: 1px;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--bord);
+  border-radius: 16px;
+  background: var(--bord);
+  list-style: none;
+}
+
+.jour {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-height: 7rem;
+  padding: 0.4rem;
+  background: var(--carte);
+}
+
+.jour.passe {
+  background: var(--creux);
+}
+
+.jour.passe .jour-numero {
+  opacity: 0.6;
+}
+
+.jour-numero {
+  align-self: flex-start;
+  min-width: 1.6rem;
+  min-height: 1.6rem;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--texte);
+  font: inherit;
+  font-size: 0.8125rem;
+}
+
+.jour-nom {
+  display: none;
+}
+
+.jour.aujourdhui .jour-numero {
+  background: var(--accent);
+  color: var(--sur-couleur);
+  font-weight: 600;
+}
+
+.calendrier.a-placer .jour[data-jour] {
+  cursor: pointer;
+}
+
+.calendrier.a-placer .jour[data-jour]:hover,
+.jour.survolee,
+.reserve.survolee {
+  background: var(--accent-doux);
+}
+
+.jour.survolee,
+.reserve.survolee {
+  outline: 2px solid var(--vert-texte);
+  outline-offset: -2px;
+}
+
+.sortie {
+  display: block;
+  width: 100%;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--texte);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  text-align: left;
+  text-decoration: none;
+}
+
+.sortie > span:not(.visuellement-cache) {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.sortie.deplacable {
+  border-color: var(--vert-texte);
+  background: var(--carte);
+  cursor: grab;
+}
+
+.sortie.a-corriger {
+  border-color: var(--rouge-texte);
+}
+
+.sortie.a-corriger strong {
+  color: var(--rouge-texte);
+}
+
+.sortie.partie {
+  background: var(--accent-doux);
+}
+
+.sortie.ailleurs {
+  background: var(--creux);
+  color: var(--second);
+}
+
+.sortie.avant {
+  box-shadow: 0 -3px 0 var(--vert-texte);
+}
+
+:is(.carte-short, .sortie)[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--sur-couleur);
+}
+
+:is(.carte-short, .sortie).glissee {
+  border-style: dashed;
+  opacity: 0.5;
+}
+
+/* Étroit : les jours se suivent de haut en bas, avec leur nom. */
+@media (max-width: 1000px) {
+  .calendrier-semaine {
+    display: none;
+  }
+
+  .calendrier {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .jour {
+    min-height: 0;
+  }
+
+  .jour.passe.vide {
+    display: none;
+  }
+
+  .jour-nom {
+    display: inline;
+    margin-right: 0.3rem;
+  }
 }
 
 /* Page Best of : l'aperçu reste visible pendant que la liste défile. */

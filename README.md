@@ -141,12 +141,14 @@ sur **Refaire la vidéo**. Le menu **⋯** permet de revenir au montage automati
 **Proposer titres et description** demande des idées à l'IA de ton PC (Ollama). Elle se
 trompe parfois : relis toujours avant d'envoyer.
 
-### 5. File d'attente : un short par jour
+### 5. File d'attente : un calendrier
 
-1. Choisis les jours et l'heure de sortie : tous les jours à 18:00 au départ.
-   **Un seul short par jour, même avec les vidéos programmées ailleurs** est coché : un
-   jour où une vidéo de ta chaîne est déjà sortie ou programmée est sauté.
-2. Glisse les clips, ou utilise les flèches, pour choisir l'ordre.
+1. Glisse chaque short sur le jour voulu du calendrier, ou clique dessus puis sur le jour.
+   Tu peux en mettre plusieurs le même jour. **Placer tout seul** en met un par jour.
+2. L'heure se choisit toute seule : ton heure préférée d'abord (18:00 au départ), puis les
+   autres s'espacent, surtout entre 12:00 et 21:00. Dans un même jour, celui du haut sort
+   en premier. Les vidéos de ta chaîne programmées ailleurs sont aussi sur le calendrier,
+   et leurs heures sont évitées.
 3. Clique sur **Tout programmer**, relis les titres et les dates, puis confirme.
 
 Clippah envoie alors les vidéos une par une, en privé, et **YouTube les rend publiques
@@ -154,7 +156,7 @@ tout seul aux dates prévues**. Laisse Clippah ouvert jusqu'à la fin des envois
 ton PC peut être éteint. Si tu fermes trop tôt, les envois reprennent au prochain
 lancement.
 
-Rien ne part sans ta confirmation, et un clip ajouté ensuite attend un nouveau clic. Pour
+Rien ne part sans ta confirmation, et un clip sans jour ou ajouté ensuite attend un nouveau clic. Pour
 annuler une sortie ou changer sa date, passe par YouTube Studio : Clippah suit le
 changement.
 
@@ -227,7 +229,8 @@ sert alors aux prochains titres proposés.
 
 - Tout se fait au clavier : `Tab` pour avancer, `Entrée` pour valider. Sur chaque page,
   le premier `Tab` propose **Aller au contenu** pour passer le menu.
-- Rien n'oblige à glisser : la file d'attente et le best of ont des flèches, et l'intro,
+- Rien n'oblige à glisser : dans la file d'attente, choisis un short puis un jour avec
+  `Entrée` ; le best of a des flèches, et l'intro,
   l'outro et la miniature ont des cases pour écrire la position et les moments.
 - Les pages restent utilisables avec un zoom de 200 % et en contraste élevé de Windows.
 

@@ -5,7 +5,9 @@
   const page = element("file");
   const url = page.dataset.url;
   const message = element("file-message");
-  const listeAttente = element("liste-attente");
+  const calendrier = element("calendrier");
+  const reserve = element("reserve");
+  const boutonRetirerJour = element("btn-retirer-jour");
   const boutonProgrammer = element("btn-programmer");
   const dialogue = element("dialogue-programmer");
   const boutonConfirmer = element("btn-confirmer");
@@ -13,6 +15,7 @@
   const champHeure = element("rythme-heure");
   const champChaine = element("rythme-chaine");
 
+  const SEMAINES = 4;
   const DELAI_ENVOI = 1500;
   const DELAI_REPOS = 20000;
   const DELAI_SUIVI = 5 * 60 * 1000;
@@ -30,7 +33,9 @@
   let etat = null;
   let affiche = "";
   let minuteur = null;
-  let glisse = null;
+  let glisse = null; // identifiant du short qu'on glisse
+  let choisi = null; // identifiant du short choisi au clic ou au clavier
+  let decalage = 0; // semaines depuis la semaine en cours
   let occupe = false;
   let lecture = null;
 
@@ -117,12 +122,11 @@
     return video;
   }
 
-  function boutonIcone(symbole, libelle, action, inactif = false) {
-    const bouton = creer("button", `bouton-retirer${symbole === "✕" ? "" : " fleche"}`, symbole);
+  function boutonRetirer(libelle, action) {
+    const bouton = creer("button", "bouton-retirer", "✕");
     bouton.type = "button";
     bouton.title = libelle;
     bouton.setAttribute("aria-label", libelle);
-    bouton.disabled = inactif;
     bouton.addEventListener("click", action);
     return bouton;
   }
@@ -140,8 +144,10 @@
 
   function texteDate(clip) {
     if (clip.etat === "attente") {
-      const reserve = etat.jours_connus ? "" : " (jour à vérifier)";
-      return clip.date ? `Prévu ${Dates.phrase(clip.date)}${reserve}` : clip.raison;
+      const doute = etat.jours_connus ? "" : " (heure à vérifier)";
+      return clip.date
+        ? `Prévu ${Dates.phrase(clip.date)}${doute}`
+        : clip.raison || "Pas encore de jour : glisse-le sur le calendrier.";
     }
     if (clip.etat === "publie") {
       return `Sorti ${Dates.phrase(clip.date)}`;
@@ -251,7 +257,7 @@
     return bloc;
   }
 
-  function ligne(clip, index) {
+  function ligne(clip) {
     const cree = creer("li", "file-ligne");
     cree.dataset.id = clip.id;
     // La section dit déjà « À programmer » : seul un problème mérite un badge.
@@ -267,14 +273,6 @@
     }
     if (clip.message) {
       infos.append(creer("p", "file-note", clip.message));
-    }
-    if (clip.meme_jour?.length) {
-      infos.append(
-        creer(
-          "p", "file-note",
-          `Le même jour, il y a aussi « ${clip.meme_jour.join(" », « ")} ». Tu peux changer la date dans YouTube Studio.`
-        )
-      );
     }
     const tiktok = choixTiktok(clip);
     if (tiktok) {
@@ -303,17 +301,9 @@
       if (clip.export_url) {
         actions.append(lien("Corriger", clip.export_url));
       }
-      actions.append(
-        boutonIcone("↑", `Monter « ${clip.titre} »`, () => deplacer(index, index - 1), index === 0),
-        boutonIcone(
-          "↓", `Descendre « ${clip.titre} »`, () => deplacer(index, index + 1),
-          index === etat.attente.length - 1
-        )
-      );
-      cree.draggable = true;
     }
     if (!["envoi", "programme"].includes(clip.etat)) {
-      actions.append(boutonIcone("✕", `Retirer « ${clip.titre} » de la file`, () => retirer(clip)));
+      actions.append(boutonRetirer(`Retirer « ${clip.titre} » de la file`, () => retirer(clip)));
     }
     cree.append(Dates.tuile(clip.date), apercu(clip), infos);
     if (badge) {
@@ -331,13 +321,189 @@
     element(`compte-${nom}`).textContent = String(clips.length);
   }
 
-  function jourPris(sortie) {
-    const cree = document.createElement("li");
+  /* Calendrier : un jour par case, avec tout ce qui sort ce jour-là. */
+
+  const formatJour = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  const formatCase = new Intl.DateTimeFormat("fr-FR", { day: "numeric" });
+  const formatCaseMois = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+  const formatHeure = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const clipEnAttente = (ident) => etat.attente.find((clip) => clip.id === ident);
+
+  // Jour du PC, écrit comme dans la file : 2026-12-31.
+  function cleJour(date) {
+    const deux = (nombre) => String(nombre).padStart(2, "0");
+    return `${date.getFullYear()}-${deux(date.getMonth() + 1)}-${deux(date.getDate())}`;
+  }
+
+  function premierJour() {
+    const jour = new Date();
+    return new Date(
+      jour.getFullYear(), jour.getMonth(),
+      jour.getDate() - ((jour.getDay() + 6) % 7) + decalage * 7
+    );
+  }
+
+  // Carte d'un short encore déplaçable : on la glisse, ou on la choisit d'un clic.
+  function carte(clip, classe) {
+    // Pas un vrai bouton : Firefox ne sait pas les glisser.
+    const cree = creer("div", classe);
+    cree.setAttribute("role", "button");
+    cree.tabIndex = 0;
+    cree.draggable = true;
+    cree.dataset.clip = clip.id;
+    cree.title = clip.titre;
+    cree.setAttribute("aria-pressed", String(clip.id === choisi));
+    const basculer = () => choisir(clip.id === choisi ? null : clip.id);
+    cree.addEventListener("click", basculer);
+    cree.addEventListener("keydown", (evenement) => {
+      if (evenement.key === "Enter" || evenement.key === " ") {
+        evenement.preventDefault();
+        basculer();
+      }
+    });
+    return cree;
+  }
+
+  function carteReserve(clip) {
+    const cree = carte(clip, "carte-short");
+    const infos = creer("span", "carte-short-infos");
+    infos.append(creer("span", "carte-short-titre", clip.titre));
+    if (clip.message) {
+      infos.append(creer("span", "file-note", clip.message));
+    }
+    cree.append(apercu(clip), infos);
+    return cree;
+  }
+
+  function carteJour(sortie) {
+    const heure = sortie.date ? formatHeure.format(new Date(sortie.date)) : "à corriger";
+    if (sortie.etat === "attente") {
+      const cree = carte(sortie, `sortie deplacable${sortie.raison ? " a-corriger" : ""}`);
+      cree.append(creer("strong", "", heure), creer("span", "", sortie.titre));
+      return cree;
+    }
+    const genre = sortie.etat ? ETATS[sortie.etat][1] : "autre vidéo de ta chaîne";
+    const cree = creer(sortie.studio_url ? "a" : "div", `sortie ${sortie.etat ? "partie" : "ailleurs"}`);
+    cree.title = `${sortie.titre} (${genre})`;
+    if (sortie.studio_url) {
+      cree.href = sortie.studio_url;
+      cree.target = "_blank";
+      cree.rel = "noopener noreferrer";
+      cree.draggable = false;
+    }
     cree.append(
-      creer("span", "", dateLisible(sortie.date)),
-      creer("strong", "", sortie.titre)
+      creer("strong", "", `${sortie.etat === "programme" || sortie.etat === "publie" ? "✓ " : ""}${heure}`),
+      creer("span", "", sortie.titre),
+      creer("span", "visuellement-cache", `, ${genre}${sortie.studio_url ? " (nouvel onglet)" : ""}`)
     );
     return cree;
+  }
+
+  function sortiesParJour() {
+    const jours = new Map();
+    const ranger = (cle, sortie) => jours.set(cle, [...(jours.get(cle) || []), sortie]);
+    [
+      ...etat.partis,
+      ...etat.termines.filter((clip) => clip.etat === "publie"),
+      ...etat.jours_pris.filter((sortie) => !sortie.file),
+    ].forEach((sortie) => ranger(cleJour(new Date(sortie.date)), sortie));
+    etat.attente.filter((clip) => clip.jour).forEach((clip) => ranger(clip.jour, clip));
+    jours.forEach((sorties) => sorties.sort((a, b) => new Date(a.date || 8.64e15) - new Date(b.date || 8.64e15)));
+    return jours;
+  }
+
+  function caseJour(date, sorties) {
+    const cle = cleJour(date);
+    const aujourdhui = cleJour(new Date());
+    const cree = creer("li", "jour");
+    cree.classList.toggle("passe", cle < aujourdhui);
+    cree.classList.toggle("aujourdhui", cle === aujourdhui);
+    cree.classList.toggle("vide", sorties.length === 0);
+    const clip = choisi && clipEnAttente(choisi);
+    const entete = creer("button", "jour-numero");
+    entete.type = "button";
+    entete.disabled = !clip || cle < aujourdhui;
+    const nom = formatJour.format(date);
+    entete.append(
+      creer("span", "jour-nom", nom.split(" ")[0]),
+      creer("span", "", (date.getDate() === 1 ? formatCaseMois : formatCase).format(date))
+    );
+    entete.setAttribute("aria-label", clip && !entete.disabled ? `Mettre « ${clip.titre} » le ${nom}` : nom);
+    if (cle === aujourdhui) {
+      entete.setAttribute("aria-current", "date");
+    }
+    if (cle >= aujourdhui) {
+      cree.dataset.jour = cle;
+    }
+    cree.append(entete, ...sorties.map(carteJour));
+    return cree;
+  }
+
+  function dessinerCalendrier() {
+    const actif = document.activeElement;
+    const garde = calendrier.contains(actif) || reserve.contains(actif)
+      ? actif.dataset.clip
+        ? `[data-clip="${actif.dataset.clip}"]`
+        : actif.closest("[data-jour]") && `[data-jour="${actif.closest("[data-jour]").dataset.jour}"] .jour-numero`
+      : null;
+    if (choisi && !clipEnAttente(choisi)) {
+      choisi = null;
+    }
+    const debut = premierJour();
+    const dates = Array.from(
+      { length: SEMAINES * 7 },
+      (_, rang) => new Date(debut.getFullYear(), debut.getMonth(), debut.getDate() + rang)
+    );
+    const jours = sortiesParJour();
+    calendrier.replaceChildren(...dates.map((date) => caseJour(date, jours.get(cleJour(date)) || [])));
+    calendrier.classList.toggle("a-placer", Boolean(choisi));
+    element("calendrier-periode").textContent =
+      `${formatCaseMois.format(dates[0])} – ${formatCaseMois.format(dates.at(-1))} ${dates.at(-1).getFullYear()}`;
+    element("btn-avant").disabled = decalage === 0;
+    element("btn-aujourdhui").hidden = decalage === 0;
+
+    const sansJour = etat.attente.filter((clip) => !clip.jour && !clip.raison);
+    element("reserve-cartes").replaceChildren(...sansJour.map(carteReserve));
+    element("compte-reserve").textContent = String(sansJour.length);
+    element("btn-repartir").hidden = sansJour.length === 0;
+    reserve.hidden = etat.attente.length === 0;
+    boutonRetirerJour.hidden = !clipEnAttente(choisi)?.jour;
+    element("reserve-aide").textContent = choisi
+      ? `« ${clipEnAttente(choisi).titre} » est choisi : clique sur un jour. Échap pour annuler.`
+      : sansJour.length
+      ? "Glisse un short sur un jour, ou clique dessus puis sur le jour. L'heure se choisit toute seule."
+      : "Tous les shorts prêts ont un jour. Pour en retirer un, glisse-le ici.";
+    if (garde) {
+      page.querySelector(garde)?.focus();
+    }
+  }
+
+  function choisir(ident) {
+    choisi = ident;
+    dessinerCalendrier();
+  }
+
+  async function placer(ident, jour, avant = null) {
+    const { titre } = clipEnAttente(ident) || {};
+    choisi = null;
+    affiche = "";
+    if (!(await agir("placer", { id: ident, jour, avant }))) {
+      return;
+    }
+    const clip = clipEnAttente(ident);
+    afficherMessage(
+      clip?.date
+        ? `« ${titre} » : ${dateLisible(clip.date)}.`
+        : jour
+        ? `« ${titre} » est posé, mais il reste à corriger.`
+        : `« ${titre} » n'a plus de jour.`
+    );
+    page.querySelector(`[data-clip="${ident}"]`)?.focus({ preventScroll: true });
+  }
+
+  function changerPeriode(semaines) {
+    decalage = Math.max(0, semaines);
+    dessinerCalendrier();
   }
 
   function afficherLecture() {
@@ -346,8 +512,8 @@
     element("btn-relire").hidden = lecture;
     element("file-lecture-texte").textContent =
       lecture || !etat.erreur_lecture
-        ? "Je regarde les jours déjà pris sur ta chaîne…"
-        : `Je ne sais pas quels jours sont déjà pris sur ta chaîne : ${etat.erreur_lecture} Rien ne partira avant une lecture réussie.`;
+        ? "Je regarde les vidéos déjà prévues sur ta chaîne…"
+        : `Je ne sais pas quelles vidéos sont déjà prévues sur ta chaîne : ${etat.erreur_lecture} Rien ne partira avant une lecture réussie.`;
   }
 
   // La liste est redessinée à chaque nouvelle : le clavier garde sa place.
@@ -375,7 +541,8 @@
     };
   }
 
-  const prets = () => etat.attente.filter((clip) => clip.date);
+  const prets = () =>
+    etat.attente.filter((clip) => clip.date).sort((a, b) => new Date(a.date) - new Date(b.date));
 
   function afficher(donnees) {
     // Pas de nouveau dessin pendant un glisser, ni si rien n'a changé.
@@ -400,22 +567,10 @@
       champHeure.value = etat.rythme.heure;
     }
     champChaine.checked = etat.tout_compter;
-    const ailleurs = etat.jours_pris.filter((sortie) => !sortie.file);
-    element("section-pris").hidden = ailleurs.length === 0;
-    element("liste-pris").replaceChildren(
-      ...ailleurs.map((sortie) => {
-        const cree = creer("li", "file-ligne");
-        const infos = creer("div", "file-infos");
-        infos.append(
-          creer("p", "file-nom", sortie.titre),
-          creer("p", "file-date", `Sortie ${Dates.phrase(sortie.date)}`)
-        );
-        cree.append(Dates.tuile(sortie.date), infos, lien("YouTube Studio", sortie.studio_url, sortie.titre));
-        return cree;
-      })
-    );
+    dessinerCalendrier();
     afficherLecture();
-    remplir("attente", etat.attente);
+    // Dans l'ordre du calendrier, puis ceux qui n'ont pas de date.
+    remplir("attente", [...prets(), ...etat.attente.filter((clip) => !clip.date)]);
     remplir("partis", etat.partis);
     remplir("termines", etat.termines);
     rendreClavier();
@@ -426,6 +581,8 @@
     element("tiktok-a-faire").textContent = `TikTok : ${compter(aFaire, "vidéo")} à exporter. Clique sur « Exporter sur TikTok », puis sur « C'est fait ».`;
     element("file-resume").textContent = etat.derniere
       ? `${compter(total, "short")}, le dernier ${dateLisible(etat.derniere)}`
+      : total
+      ? `${compter(total, "short")} dans la file, sans jour pour l'instant.`
       : "Prépare tes prochains shorts, YouTube les publie tout seul.";
     boutonProgrammer.disabled = !etat.connecte || prets().length === 0;
     element("btn-arreter").hidden = !etat.partis.some((clip) => clip.etat === "confirme");
@@ -439,74 +596,100 @@
     element("file-avertissement").textContent = etat.avertissement || "";
   }
 
-  /* Ordre : boutons et glisser-déposer */
+  /* Glisser-déposer, et le même geste en deux clics */
 
-  async function ranger(ids) {
-    await agir("ordre", { ids });
+  function finirGlisser() {
+    glisse = null;
+    page.querySelectorAll(".glissee, .survolee, .avant").forEach((cree) => {
+      cree.classList.remove("glissee", "survolee", "avant");
+    });
   }
 
-  async function deplacer(depuis, vers) {
-    const ids = etat.attente.map((clip) => clip.id);
-    const [ident] = ids.splice(depuis, 1);
-    ids.splice(vers, 0, ident);
-    if (await agir("ordre", { ids })) {
-      const { titre } = etat.attente.find((clip) => clip.id === ident) || {};
-      afficherMessage(`« ${titre} » passe en position ${vers + 1} sur ${ids.length}.`);
+  // Case du calendrier ou réserve sous le pointeur, et le short devant lequel se ranger.
+  function cibleDe(evenement) {
+    const zone = evenement.target.closest?.("[data-jour], #reserve");
+    if (!zone) {
+      return null;
     }
-    // Le bouton utilisé garde le focus, pour déplacer plusieurs fois de suite.
-    const boutons = listeAttente.children[vers]?.querySelectorAll(".fleche");
-    const choisi = boutons?.[vers < depuis ? 0 : 1];
-    (choisi?.disabled ? boutons[vers < depuis ? 1 : 0] : choisi)?.focus();
+    const voisin = zone === reserve ? null : evenement.target.closest(".deplacable");
+    if (!voisin || voisin.dataset.clip === glisse) {
+      return { zone, avant: null };
+    }
+    const { top, height } = voisin.getBoundingClientRect();
+    if (evenement.clientY < top + height / 2) {
+      return { zone, avant: voisin };
+    }
+    const suivants = [...zone.querySelectorAll(".deplacable")].filter((cree) => cree.dataset.clip !== glisse);
+    return { zone, avant: suivants[suivants.indexOf(voisin) + 1] || null };
   }
 
-  listeAttente.addEventListener("dragstart", (evenement) => {
-    const choisie = evenement.target.closest?.(".file-ligne");
-    if (!choisie || evenement.target !== choisie) {
-      // Un lien ou un bouton ne se glisse pas.
-      evenement.preventDefault();
+  page.addEventListener("dragstart", (evenement) => {
+    const carteGlissee = evenement.target.closest?.("[data-clip]");
+    if (!carteGlissee) {
       return;
     }
-    glisse = choisie;
+    glisse = carteGlissee.dataset.clip;
     evenement.dataTransfer.effectAllowed = "move";
-    evenement.dataTransfer.setData("text/plain", choisie.dataset.id);
+    evenement.dataTransfer.setData("text/plain", carteGlissee.title);
     // Après la capture de l'image glissée par le navigateur.
-    window.setTimeout(() => glisse?.classList.add("glissee"), 0);
+    window.setTimeout(() => {
+      if (glisse) {
+        carteGlissee.classList.add("glissee");
+      }
+    }, 0);
   });
-  function placer(evenement) {
-    if (!glisse) {
+  ["dragenter", "dragover"].forEach((nom) => {
+    page.addEventListener(nom, (evenement) => {
+      if (!glisse) {
+        return;
+      }
+      const cible = cibleDe(evenement);
+      page.querySelectorAll(".survolee, .avant").forEach((cree) => cree.classList.remove("survolee", "avant"));
+      if (cible) {
+        evenement.preventDefault();
+        evenement.dataTransfer.dropEffect = "move";
+        cible.zone.classList.add("survolee");
+        cible.avant?.classList.add("avant");
+      }
+    });
+  });
+  page.addEventListener("drop", (evenement) => {
+    const cible = glisse && cibleDe(evenement);
+    if (!cible) {
       return;
     }
     evenement.preventDefault();
-    const cible = evenement.target.closest?.(".file-ligne");
-    if (cible && cible !== glisse) {
-      const { top, height } = cible.getBoundingClientRect();
-      const apres = evenement.clientY > top + height / 2;
-      const repere = apres ? cible.nextSibling : cible;
-      if (repere !== glisse && repere !== glisse.nextSibling) {
-        listeAttente.insertBefore(glisse, repere);
-      }
+    const ident = glisse;
+    const jour = cible.zone.dataset.jour || null;
+    const avant = cible.avant?.dataset.clip || null;
+    finirGlisser();
+    if (jour || clipEnAttente(ident)?.jour) {
+      placer(ident, jour, avant);
     }
-  }
-  // Un geste rapide peut finir sans « dragover » sur la dernière ligne.
-  ["dragenter", "dragover", "drop"].forEach((nom) => {
-    listeAttente.addEventListener(nom, placer);
   });
-  listeAttente.addEventListener("dragend", async (evenement) => {
-    const ligneGlissee = glisse;
-    glisse = null;
-    ligneGlissee?.classList.remove("glissee");
-    const ids = [...listeAttente.children].map((enfant) => enfant.dataset.id);
-    affiche = "";
-    if (
-      evenement.dataTransfer.dropEffect === "none" ||
-      ids.join() === etat.attente.map((clip) => clip.id).join()
-    ) {
-      // Échap ou lâché ailleurs : l'ordre d'avant revient.
-      afficher(etat);
-      return;
+  page.addEventListener("dragend", finirGlisser);
+
+  calendrier.addEventListener("click", (evenement) => {
+    const zone = evenement.target.closest("[data-jour]");
+    if (choisi && zone && !evenement.target.closest(".sortie")) {
+      placer(choisi, zone.dataset.jour);
     }
-    await ranger(ids);
   });
+  document.addEventListener("keydown", (evenement) => {
+    if (evenement.key === "Escape" && choisi && !dialogue.open) {
+      choisir(null);
+    }
+  });
+  boutonRetirerJour.addEventListener("click", () => placer(choisi, null));
+  element("btn-repartir").addEventListener("click", async () => {
+    choisi = null;
+    if (await agir("repartir")) {
+      afficherMessage("C'est réparti, un short par jour. Tu peux encore les déplacer.");
+    }
+  });
+  element("btn-avant").addEventListener("click", () => changerPeriode(decalage - SEMAINES));
+  element("btn-apres").addEventListener("click", () => changerPeriode(decalage + SEMAINES));
+  element("btn-aujourdhui").addEventListener("click", () => changerPeriode(0));
 
   function retirer(clip) {
     const texte = {
@@ -546,7 +729,7 @@
   boutonProgrammer.addEventListener("click", async () => {
     // Relu juste avant : les dates affichées sont celles qui seront confirmées.
     boutonProgrammer.disabled = true;
-    afficherMessage("Je regarde les jours déjà pris sur ta chaîne…");
+    afficherMessage("Je regarde les vidéos déjà prévues sur ta chaîne…");
     const lue = await relire();
     boutonProgrammer.disabled = !etat.connecte || prets().length === 0;
     if (!lue) {
@@ -571,19 +754,11 @@
         return cree;
       })
     );
-    const derniere = clips[clips.length - 1].date;
-    const sautes = etat.jours_pris.filter(
-      (sortie) =>
-        new Date(sortie.date) < new Date(derniere) &&
-        etat.rythme.jours.includes((new Date(sortie.date).getDay() + 6) % 7)
-    );
-    element("recapitulatif-pris").hidden = sautes.length === 0;
-    element("recapitulatif-jours").replaceChildren(...sautes.map(jourPris));
     element("recapitulatif-exclus").hidden = exclus === 0;
     element("recapitulatif-exclus").textContent =
       exclus > 1
-        ? `${exclus} clips à corriger restent dans la file sans partir.`
-        : "1 clip à corriger reste dans la file sans partir.";
+        ? `${exclus} clips sans jour ou à corriger restent dans la file sans partir.`
+        : "1 clip sans jour ou à corriger reste dans la file sans partir.";
     element("recapitulatif-tiktok").hidden = !clips.some((clip) => clip.tiktok?.etat === "prevu");
     element("recapitulatif-chaine").textContent = etat.chaine ? ` sur « ${etat.chaine} »` : "";
     boutonConfirmer.textContent =

@@ -31,7 +31,7 @@
           <li><a href="{{ url_for('page_tri') }}">Tri</a>&nbsp;: regarde les clips, garde les bons et jette les autres.</li>
           <li><a href="{{ url_for('page_export') }}">Export</a>&nbsp;: corrige les sous-titres et le cadrage, puis clique sur «&nbsp;Créer la vidéo&nbsp;».</li>
           <li>Dans l'onglet YouTube d'Export, écris un titre, puis clique sur «&nbsp;Envoyer dans la file d'attente&nbsp;».</li>
-          <li><a href="{{ url_for('page_file_attente') }}">File d'attente</a>&nbsp;: choisis les jours et l'heure, puis clique sur «&nbsp;Tout programmer&nbsp;».</li>
+          <li><a href="{{ url_for('page_file_attente') }}">File d'attente</a>&nbsp;: glisse chaque short sur un jour du calendrier, puis clique sur «&nbsp;Tout programmer&nbsp;».</li>
         </ol>
       </details>
       <details id="refaire">
@@ -54,10 +54,10 @@
         <p class="aide">Ne partage jamais ce fichier&nbsp;: il est lié à ton compte.</p>
       </details>
       <details id="file-youtube">
-        <summary>Publier un Short par jour tout seul</summary>
+        <summary>Publier mes Shorts tout seul, aux jours choisis</summary>
         <ol>
           <li>Ajoute tes clips à la file depuis l'onglet YouTube d'Export.</li>
-          <li>Dans <a href="{{ url_for('page_file_attente') }}">File d'attente</a>, choisis les jours, l'heure et l'ordre.</li>
+          <li>Dans <a href="{{ url_for('page_file_attente') }}">File d'attente</a>, glisse chaque short sur un jour, ou clique dessus puis sur le jour. L'heure se choisit toute seule, même s'il y en a plusieurs.</li>
           <li>Clique sur «&nbsp;Tout programmer&nbsp;», relis les dates, puis confirme.</li>
           <li>Laisse {{ nom_application }} ouvert jusqu'à la fin des envois. Ensuite, YouTube publie tout seul, même PC éteint.</li>
         </ol>

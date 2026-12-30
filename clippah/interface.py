@@ -995,7 +995,10 @@ def create_app(
         donnees = request.get_json(silent=True)
         donnees = donnees if isinstance(donnees, dict) else {}
         actions = {
-            "ordre": lambda: file_youtube.ordonner(donnees.get("ids")),
+            "placer": lambda: file_youtube.placer(
+                donnees.get("id"), donnees.get("jour"), donnees.get("avant")
+            ),
+            "repartir": file_youtube.repartir,
             "rythme": lambda: file_youtube.regler(donnees),
             "retirer": lambda: file_youtube.retirer(donnees.get("id")),
             "programmer": lambda: file_youtube.programmer(donnees.get("jeton")),

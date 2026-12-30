@@ -35,16 +35,18 @@
     </p>
 
     <section class="panneau rythme" aria-labelledby="titre-rythme">
-      <h2 id="titre-rythme">Un short par jour choisi</h2>
-      <div id="rythme-jours" class="rythme-jours" role="group" aria-label="Jours de sortie">
+      <h2 id="titre-rythme">Heure de sortie</h2>
+      <label class="rythme-heure" for="rythme-heure">vers <input id="rythme-heure" type="time" required></label>
+      <p class="aide">Plusieurs shorts le même jour&nbsp;: les autres heures s'espacent toutes seules, surtout entre 12:00 et 21:00.</p>
+      <div id="rythme-jours" class="rythme-jours" role="group" aria-label="Jours utilisés par « Placer tout seul »">
+        <p class="rythme-libelle">Jours pour «&nbsp;Placer tout seul&nbsp;»</p>
         {% for jour in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}
         <label><input type="checkbox" value="{{ loop.index0 }}"><span>{{ jour }}</span></label>
         {% endfor %}
       </div>
-      <label class="rythme-heure" for="rythme-heure">à <input id="rythme-heure" type="time" required></label>
       <label class="rythme-chaine">
         <input id="rythme-chaine" type="checkbox">
-        <span>Un seul short par jour, même avec les vidéos programmées ailleurs</span>
+        <span>Tenir compte des vidéos de ma chaîne programmées ailleurs</span>
       </label>
     </section>
 
@@ -60,9 +62,36 @@
       YouTube d'un clip et clique sur «&nbsp;Envoyer dans la file d'attente&nbsp;».
     </p>
 
+    <section id="reserve" class="reserve" aria-labelledby="titre-reserve" hidden>
+      <div class="file-section-entete">
+        <h2 id="titre-reserve" class="file-titre">Shorts à placer <span id="compte-reserve" class="file-compte"></span></h2>
+        <div class="reserve-actions">
+          <button id="btn-retirer-jour" class="bouton secondaire" type="button" hidden>Retirer du calendrier</button>
+          <button id="btn-repartir" class="bouton secondaire" type="button" hidden>Placer tout seul</button>
+        </div>
+      </div>
+      <p id="reserve-aide" class="aide"></p>
+      <div id="reserve-cartes" class="reserve-cartes"></div>
+    </section>
+
+    <section aria-labelledby="calendrier-periode">
+      <div class="file-section-entete">
+        <h2 id="calendrier-periode" class="file-titre" aria-live="polite"></h2>
+        <div class="calendrier-boutons">
+          <button id="btn-aujourdhui" class="bouton secondaire" type="button" hidden>Aujourd'hui</button>
+          <button id="btn-avant" class="bouton secondaire" type="button" aria-label="Semaines précédentes">‹</button>
+          <button id="btn-apres" class="bouton secondaire" type="button" aria-label="Semaines suivantes">›</button>
+        </div>
+      </div>
+      <div class="calendrier-semaine" aria-hidden="true">
+        {% for jour in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] %}<span>{{ jour }}</span>{% endfor %}
+      </div>
+      <ol id="calendrier" class="calendrier"></ol>
+    </section>
+
     <section id="section-attente" aria-labelledby="titre-attente" hidden>
       <h2 id="titre-attente" class="file-titre">À programmer <span id="compte-attente" class="file-compte"></span></h2>
-      <p class="aide">Glisse les clips, ou utilise les flèches, pour changer l'ordre. Rien ne part tant que tu n'as pas confirmé.</p>
+      <p class="aide">Rien ne part tant que tu n'as pas cliqué sur «&nbsp;Tout programmer&nbsp;». Un clip sans jour reste ici.</p>
       <ol id="liste-attente" class="liste-file"></ol>
     </section>
 
@@ -76,12 +105,6 @@
       <ol id="liste-partis" class="liste-file"></ol>
     </section>
 
-    <section id="section-pris" aria-labelledby="titre-pris" hidden>
-      <h2 id="titre-pris" class="file-titre">Jours pris par d'autres vidéos</h2>
-      <p class="aide">Toutes les vidéos de ta chaîne comptent, pas seulement les Shorts.</p>
-      <ul id="liste-pris" class="liste-file"></ul>
-    </section>
-
     <section id="section-termines" aria-labelledby="titre-termines" hidden>
       <h2 id="titre-termines" class="file-titre">Terminés <span id="compte-termines" class="file-compte"></span></h2>
       <ol id="liste-termines" class="liste-file"></ol>
@@ -92,10 +115,6 @@
     <div class="dialogue-contenu">
       <h2 id="titre-dialogue"></h2>
       <ol id="recapitulatif" class="recapitulatif"></ol>
-      <div id="recapitulatif-pris" hidden>
-        <p class="aide">Jours sautés, car déjà pris :</p>
-        <ul id="recapitulatif-jours" class="liste-pris"></ul>
-      </div>
       <p id="recapitulatif-exclus" class="aide" hidden></p>
       <p class="dialogue-avertissement">
         Ces vidéos deviendront publiques toutes seules à ces dates<span id="recapitulatif-chaine"></span>.

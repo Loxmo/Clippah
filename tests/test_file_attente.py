@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
 import json
 import os
 from pathlib import Path
@@ -16,7 +16,7 @@ import pytest
 from bibliotheque import ClipEntry
 import envoi_youtube
 import file_attente
-from file_attente import creneaux, FileAttente, FileRefus, iso, lire_date
+from file_attente import creneaux, FileAttente, FileRefus, heures_du_jour, iso, lire_date
 import interface
 import youtube
 
@@ -167,7 +167,20 @@ class Banc:
     def confirmer(self, *numeros: int) -> None:
         for numero in numeros:
             self.file.ajouter(self.clips[numero - 1])
+        self.file.repartir()
         self.file.programmer(self.etat()["jeton"])
+
+    def poser(self, *jours: str) -> list[str]:
+        """Ajoute un clip par jour donné et l'y place ; renvoie les identifiants."""
+        idents = []
+        for clip, jour in zip(self.clips, jours):
+            self.file.ajouter(clip)
+            idents.append(self.file._elements[-1]["id"])
+            self.file.placer(idents[-1], jour)
+        return idents
+
+    def dates(self) -> dict[str, str | None]:
+        return {e["titre"]: e["date"] for e in self.etat()["attente"]}
 
     def vider(self, tours: int = 20) -> None:
         for _ in range(tours):
@@ -232,6 +245,154 @@ def test_rythme_invalide_refuse(banc: Banc, rythme) -> None:
     assert banc.etat()["rythme"] == TOUS
 
 
+# Heures d'un même jour
+
+
+def _heures(nombre: int, *pris: str, heure: str = "18:00", depuis: str = "00:00") -> list[str]:
+    def a(texte: str) -> datetime:
+        return datetime.fromisoformat(f"2027-01-04T{texte}:00+01:00")
+
+    choisies = heures_du_jour(
+        date(2027, 1, 4), heure, nombre, a(depuis), [a(p) for p in pris], PARIS
+    )
+    return [f"{instant.astimezone(PARIS):%H:%M}" for instant in choisies]
+
+
+def test_heures_espacees_selon_le_nombre() -> None:
+    assert _heures(1) == ["18:00"]
+    assert _heures(2) == ["12:00", "18:00"]
+    assert _heures(3) == ["12:00", "15:00", "18:00"]
+    assert _heures(4) == ["12:00", "15:00", "18:00", "21:00"]
+    assert _heures(2, heure="09:15") == ["09:15", "20:45"]
+
+
+def test_heures_loin_des_videos_deja_prevues() -> None:
+    assert _heures(1, "18:00") == ["12:00"]
+    # 18:00 serait trop près de 17:45.
+    assert _heures(1, "17:45") == ["12:00"]
+    assert _heures(1, "09:00") == ["18:00"]
+
+
+def test_heures_qui_restent_aujourd_hui() -> None:
+    assert _heures(2, depuis="17:10") == ["18:00", "21:00"]
+    assert _heures(1, depuis="18:10") == ["18:30"]
+    assert _heures(1, depuis="21:10") == []
+    # Journée pleine : jamais deux vidéos collées.
+    assert len(_heures(50)) == 19 == len(set(_heures(50)))
+
+
+# Calendrier
+
+
+def test_plusieurs_shorts_le_meme_jour(banc: Banc) -> None:
+    un, deux, trois = banc.poser("2027-01-04", "2027-01-04", "2027-01-04")
+    assert banc.dates() == {
+        "Titre 1": "2027-01-04T11:00:00Z",
+        "Titre 2": "2027-01-04T14:00:00Z",
+        "Titre 3": "2027-01-04T17:00:00Z",
+    }
+    # Rangé devant un autre, il prend son heure.
+    banc.file.placer(trois, "2027-01-04", un)
+    assert banc.dates()["Titre 3"] == "2027-01-04T11:00:00Z"
+    # Un jour quitté : les heures des autres se refont.
+    banc.file.placer(deux, "2027-01-06")
+    assert banc.dates() == {
+        "Titre 3": "2027-01-04T11:00:00Z",
+        "Titre 1": "2027-01-04T17:00:00Z",
+        "Titre 2": "2027-01-06T17:00:00Z",
+    }
+    banc.file.programmer(banc.etat()["jeton"])
+    banc.vider()
+    assert banc.sorties() == [
+        "2027-01-04T11:00:00Z", "2027-01-04T17:00:00Z", "2027-01-06T17:00:00Z",
+    ]  # fmt: skip
+
+
+def test_ajout_a_un_jour_deja_programme(banc: Banc) -> None:
+    banc.poser("2027-01-04")
+    banc.file.programmer(banc.etat()["jeton"])
+    banc.vider()
+    banc.file.ajouter(banc.clips[1])
+    ident = banc.etat()["attente"][0]["id"]
+    banc.file.placer(ident, "2027-01-04")
+    # Ce qui est déjà sur YouTube ne bouge pas.
+    assert banc.dates() == {"Titre 2": "2027-01-04T11:00:00Z"}
+    banc.file.programmer(banc.etat()["jeton"])
+    banc.vider()
+    assert banc.sorties() == ["2027-01-04T17:00:00Z", "2027-01-04T11:00:00Z"]
+
+
+def test_clip_sans_jour_ne_part_pas(banc: Banc) -> None:
+    for clip in banc.clips[:2]:
+        banc.file.ajouter(clip)
+    assert set(banc.dates().values()) == {None}
+    assert banc.file.par_clip()[banc.clips[0].cle]["a_placer"] is True
+    with pytest.raises(FileRefus, match="calendrier"):
+        banc.file.programmer(banc.etat()["jeton"])
+    ident = banc.etat()["attente"][0]["id"]
+    banc.file.placer(ident, "2026-12-31")
+    banc.file.programmer(banc.etat()["jeton"])
+    banc.vider()
+    assert banc.sorties() == ["2026-12-31T17:00:00Z"]
+    assert banc.resume("attente") == [("Titre 2", "attente")]
+
+
+def test_placer_tout_seul_garde_les_jours_choisis(banc: Banc) -> None:
+    banc.poser("2026-12-30")
+    banc.file.ajouter(banc.clips[1])
+    banc.file.ajouter(banc.clips[2])
+    banc.file.repartir()
+    assert banc.dates() == {
+        "Titre 1": "2026-12-30T17:00:00Z",
+        "Titre 2": "2026-12-29T17:00:00Z",
+        "Titre 3": "2026-12-31T17:00:00Z",
+    }
+
+
+def test_jours_refuses_et_retrait(banc: Banc) -> None:
+    (ident,) = banc.poser("2026-12-30")
+    for jour in ("2026-12-28", "demain", 3, ""):
+        with pytest.raises(FileRefus):
+            banc.file.placer(ident, jour)
+    with pytest.raises(FileRefus):
+        banc.file.placer("inconnu", "2026-12-30")
+    assert banc.etat()["attente"][0]["jour"] == "2026-12-30"
+    banc.file.placer(ident, None)
+    assert banc.etat()["attente"][0]["jour"] is None
+    banc.file.repartir()
+    banc.file.programmer(banc.etat()["jeton"])
+    with pytest.raises(FileRefus, match="déjà programmé"):
+        banc.file.placer(ident, "2026-12-31")
+
+
+def test_jour_plein_refuse(banc: Banc) -> None:
+    banc.connexion.sur_youtube = {
+        f"v{n}": video_youtube(f"V{n}", iso(datetime(2027, 1, 4, 11, tzinfo=UTC) + timedelta(minutes=30 * n)))
+        for n in range(19)
+    }  # fmt: skip
+    banc.file.relire()
+    banc.file.ajouter(banc.clips[0])
+    with pytest.raises(FileRefus, match="heure libre"):
+        banc.file.placer(banc.etat()["attente"][0]["id"], "2027-01-04")
+
+
+def test_jour_choisi_passe_revient_a_placer(banc: Banc) -> None:
+    banc.poser("2026-12-30")
+    banc.maintenant += timedelta(days=3)
+    (element,) = banc.ouvrir().etat(lambda clip: {})["attente"]
+    assert (element["jour"], element["date"]) == (None, None)
+    assert "passé" in element["message"]
+    banc.file.repartir()
+    assert banc.dates() == {"Titre 1": "2027-01-01T17:00:00Z"}
+
+
+def test_arret_garde_le_jour(banc: Banc) -> None:
+    banc.poser("2027-01-04", "2027-01-04")
+    banc.file.programmer(banc.etat()["jeton"])
+    banc.file.arreter()
+    assert [e["jour"] for e in banc.etat()["attente"]] == ["2027-01-04"] * 2
+
+
 # Ajout, ordre, confirmation
 
 
@@ -246,17 +407,21 @@ def test_parcours_complet(banc: Banc) -> None:
     for clip in banc.clips:
         banc.file.ajouter(clip)
     un, deux, trois = (e["id"] for e in banc.etat()["attente"])
-    banc.file.ordonner([trois, un, deux])
+    banc.file.placer(trois, "2026-12-29")
+    banc.file.placer(un, "2026-12-30")
+    banc.file.placer(deux, "2026-12-31")
     etat = banc.etat()
-    assert [e["date"] for e in etat["attente"]] == [
-        "2026-12-29T17:00:00Z", "2026-12-30T17:00:00Z", "2026-12-31T17:00:00Z",
-    ]  # fmt: skip
+    assert banc.dates() == {
+        "Titre 3": "2026-12-29T17:00:00Z",
+        "Titre 1": "2026-12-30T17:00:00Z",
+        "Titre 2": "2026-12-31T17:00:00Z",
+    }
     assert etat["derniere"] == "2026-12-31T17:00:00Z"
     banc.file.programmer(etat["jeton"])
     banc.vider()
 
     assert [d["snippet"]["title"] for d in banc.recus] == ["Titre 3", "Titre 1", "Titre 2"]
-    assert banc.sorties() == [e["date"] for e in etat["attente"]]
+    assert banc.sorties() == sorted(e["date"] for e in etat["attente"])
     assert {d["status"]["privacyStatus"] for d in banc.recus} == {"private"}
     assert banc.resume("partis") == [
         ("Titre 3", "programme"), ("Titre 1", "programme"), ("Titre 2", "programme"),
@@ -269,6 +434,7 @@ def test_la_suite_se_place_apres_les_videos_programmees(banc: Banc) -> None:
     banc.confirmer(1, 2)
     banc.vider()
     banc.file.ajouter(banc.clips[2])
+    banc.file.repartir()
     assert banc.etat()["attente"][0]["date"] == "2026-12-31T17:00:00Z"
     # Ajouté après le clic : il attend le suivant.
     assert banc.file.avancer() is None and len(banc.recus) == 2
@@ -296,6 +462,7 @@ def test_clip_deja_envoye_demande_confirmation(banc: Banc) -> None:
     with pytest.raises(FileRefus, match="déjà été envoyé"):
         banc.file.ajouter(clip)
     banc.file.ajouter(clip, renvoyer=True)
+    banc.file.repartir()
     banc.file.programmer(banc.etat()["jeton"])
     banc.vider()
     assert len(banc.recus) == 1
@@ -303,12 +470,13 @@ def test_clip_deja_envoye_demande_confirmation(banc: Banc) -> None:
 
 def test_recapitulatif_perime_refuse(banc: Banc) -> None:
     banc.file.ajouter(banc.clips[0])
+    banc.file.repartir()
     jeton = banc.etat()["jeton"]
     banc.envois.enregistrer_textes(banc.clips[0].video, "Autre titre", "")
     with pytest.raises(FileRefus, match="Relis"):
         banc.file.programmer(jeton)
     jeton = banc.etat()["jeton"]
-    banc.maintenant += timedelta(hours=6)
+    banc.maintenant += timedelta(hours=5)
     with pytest.raises(FileRefus, match="Relis"):
         banc.file.programmer(jeton)
     banc.connexion.connecte = False
@@ -317,32 +485,28 @@ def test_recapitulatif_perime_refuse(banc: Banc) -> None:
     assert banc.file.avancer() is None
 
 
-def test_ordre_incomplet_refuse(banc: Banc) -> None:
-    banc.file.ajouter(banc.clips[0])
-    for idents in (None, [], ["x"], [1], [banc.etat()["attente"][0]["id"]] * 2):
-        with pytest.raises(FileRefus):
-            banc.file.ordonner(idents)
-
-
-def test_clip_pas_pret_garde_sa_place_sans_date(banc: Banc) -> None:
+def test_clip_pas_pret_garde_son_jour_sans_date(banc: Banc) -> None:
     for clip in banc.clips:
         banc.file.ajouter(clip)
+    banc.file.repartir()
     banc.etats[banc.clips[0].cle] = "a-refaire"
     attente = banc.etat()["attente"]
     assert [e["date"] for e in attente] == [
-        None, "2026-12-29T17:00:00Z", "2026-12-30T17:00:00Z",
+        None, "2026-12-30T17:00:00Z", "2026-12-31T17:00:00Z",
     ]  # fmt: skip
+    assert attente[0]["jour"] == "2026-12-29"
     assert "refais" in attente[0]["raison"]
 
 
 # Envoi
 
 
-def test_creneau_trop_proche_decale_la_suite(banc: Banc) -> None:
+def test_heure_trop_proche_passe_plus_tard_le_meme_jour(banc: Banc) -> None:
     banc.confirmer(1, 2)
     banc.maintenant = datetime(2026, 12, 29, 16, 31, tzinfo=UTC)
     banc.vider()
-    assert banc.sorties() == ["2026-12-30T17:00:00Z", "2026-12-31T17:00:00Z"]
+    # Le deuxième garde son jour et son heure.
+    assert banc.sorties() == ["2026-12-29T17:30:00Z", "2026-12-30T17:00:00Z"]
     assert "décalée" in banc.etat()["partis"][0]["message"]
     assert all(lire_date(sortie) > banc.maintenant for sortie in banc.sorties())
 
@@ -406,7 +570,8 @@ def test_limite_du_jour_reprend_le_lendemain(banc: Banc, motif: str) -> None:
     assert banc.recus == []
     banc.maintenant = datetime(2026, 12, 30, 8, 11, tzinfo=UTC)
     banc.vider()
-    assert banc.sorties() == ["2026-12-30T17:00:00Z", "2026-12-31T17:00:00Z"]
+    # Le premier a raté son jour : il passe après le deuxième, qui garde le sien.
+    assert banc.sorties() == ["2026-12-31T17:00:00Z", "2026-12-30T17:00:00Z"]
 
 
 def test_connexion_expiree_puis_reconnexion(banc: Banc) -> None:
@@ -625,7 +790,7 @@ def test_video_deja_sortie_aujourd_hui_prend_le_jour(banc: Banc) -> None:
     assert (pris["titre"], pris["file"]) == ("Sortie ailleurs", False)
 
 
-def test_jours_programmes_ailleurs_sautes(banc: Banc) -> None:
+def test_placer_tout_seul_saute_les_jours_programmes_ailleurs(banc: Banc) -> None:
     banc.connexion.sur_youtube = {
         "a": video_youtube("Mercredi", "2026-12-30T08:00:00Z"),
         # 23 h 30 UTC le 30 : déjà le 31 à Paris.
@@ -637,6 +802,7 @@ def test_jours_programmes_ailleurs_sautes(banc: Banc) -> None:
     for clip in banc.clips:
         banc.file.ajouter(clip)
     banc.file.relire()
+    banc.file.repartir()
     etat = banc.etat()
     assert [e["date"] for e in etat["attente"]] == [
         "2026-12-29T17:00:00Z", "2027-01-01T17:00:00Z", "2027-01-02T17:00:00Z",
@@ -650,7 +816,6 @@ def test_videos_de_la_file_comptees_une_seule_fois(banc: Banc) -> None:
     banc.file.relire()
     etat = banc.etat()
     assert [(s["titre"], s["file"]) for s in etat["jours_pris"]] == [("Titre 1", True)]
-    assert etat["partis"][0]["meme_jour"] == []
 
 
 def test_option_decochee_ne_lit_pas_la_chaine(banc: Banc) -> None:
@@ -667,6 +832,7 @@ def test_option_decochee_ne_lit_pas_la_chaine(banc: Banc) -> None:
 
 def test_lecture_impossible_avant_la_confirmation(banc: Banc) -> None:
     banc.file.ajouter(banc.clips[0])
+    banc.file.repartir()
     assert banc.etat()["jours_connus"] is False
     assert banc.file.par_clip()[banc.clips[0].cle]["date_sure"] is False
     banc.connexion.erreur = youtube.PanneYouTube("YouTube est injoignable.")
@@ -678,15 +844,17 @@ def test_lecture_impossible_avant_la_confirmation(banc: Banc) -> None:
     assert banc.resume("attente") == [("Titre 1", "attente")]
 
 
-def test_jour_pris_entre_le_recapitulatif_et_le_clic(banc: Banc) -> None:
+def test_heure_prise_entre_le_recapitulatif_et_le_clic(banc: Banc) -> None:
     banc.file.ajouter(banc.clips[0])
     banc.file.relire()
+    banc.file.repartir()
     jeton = banc.etat()["jeton"]
-    banc.connexion.sur_youtube = {"a": video_youtube("Entre-temps", "2026-12-29T19:00:00Z")}
+    banc.connexion.sur_youtube = {"a": video_youtube("Entre-temps", "2026-12-29T17:10:00Z")}
     banc.maintenant += timedelta(minutes=2)
     with pytest.raises(FileRefus, match="Relis"):
         banc.file.programmer(jeton)
-    assert banc.etat()["attente"][0]["date"] == "2026-12-30T17:00:00Z"
+    # Même jour, à une autre heure.
+    assert banc.etat()["attente"][0]["date"] == "2026-12-29T13:00:00Z"
 
 
 def test_lecture_impossible_apres_la_confirmation(banc: Banc) -> None:
@@ -701,16 +869,24 @@ def test_lecture_impossible_apres_la_confirmation(banc: Banc) -> None:
     assert banc.sorties() == ["2026-12-29T17:00:00Z"]
 
 
-def test_jour_pris_apres_la_confirmation_demande_un_clic(banc: Banc) -> None:
+def test_heure_prise_apres_la_confirmation_demande_un_clic(banc: Banc) -> None:
     banc.confirmer(1, 2)
-    banc.connexion.sur_youtube = {"a": video_youtube("Ajoutée", "2026-12-29T19:00:00Z")}
+    banc.connexion.sur_youtube = {"a": video_youtube("Ajoutée", "2026-12-29T17:10:00Z")}
     banc.maintenant += timedelta(minutes=2)
     banc.vider()
     # Le deuxième garde son jour ; le premier n'est pas déplacé en silence.
     assert banc.sorties() == ["2026-12-30T17:00:00Z"]
     (rendu,) = banc.etat()["attente"]
-    assert "29/12 est déjà pris par « Ajoutée »" in rendu["message"]
-    assert rendu["date"] == "2026-12-31T17:00:00Z"
+    assert "« Ajoutée » sort déjà le 29/12 à 18:10" in rendu["message"]
+    assert rendu["date"] == "2026-12-29T13:00:00Z"
+
+
+def test_autre_video_le_meme_jour_ne_bloque_pas(banc: Banc) -> None:
+    banc.confirmer(1)
+    banc.connexion.sur_youtube = {"a": video_youtube("Le matin", "2026-12-29T14:00:00Z")}
+    banc.maintenant += timedelta(minutes=2)
+    banc.vider()
+    assert banc.sorties() == ["2026-12-29T17:00:00Z"]
 
 
 def test_deux_videos_programmees_le_meme_jour(banc: Banc) -> None:
@@ -719,7 +895,8 @@ def test_deux_videos_programmees_le_meme_jour(banc: Banc) -> None:
     banc.connexion.sur_youtube["a"] = video_youtube("Doublon", "2026-12-29T09:00:00Z")
     banc.file.relire()
     (parti,) = banc.etat()["partis"]
-    assert parti["meme_jour"] == ["Doublon"] and parti["etat"] == "programme"
+    assert parti["etat"] == "programme"
+    assert [s["titre"] for s in banc.etat()["jours_pris"]] == ["Doublon", "Titre 1"]
     assert parti["date"] == "2026-12-29T17:00:00Z" and parti["studio_url"]
 
 
@@ -848,8 +1025,10 @@ def test_de_l_export_a_youtube(client, banc: Banc) -> None:
     etat = client.get("/api/file").get_json()
     assert [e["titre"] for e in etat["attente"]] == ["Court 1", "Court 2"]
     assert client.get(etat["attente"][0]["apercu_url"]).data == b"vertical"
-    ids = [e["id"] for e in etat["attente"]][::-1]
-    etat = client.post("/api/file/ordre", json={"ids": ids}).get_json()
+    un, deux = (e["id"] for e in etat["attente"])
+    jour = f"{datetime.now() + timedelta(days=3):%Y-%m-%d}"
+    client.post("/api/file/placer", json={"id": un, "jour": jour})
+    etat = client.post("/api/file/placer", json={"id": deux, "jour": jour, "avant": un}).get_json()
     assert client.post("/api/file/programmer", json={"jeton": "faux"}).status_code == 409
     assert banc.recus == []
 
@@ -896,7 +1075,7 @@ def test_confirmation_pendant_que_le_fil_s_arrete(client, banc: Banc) -> None:
     """Des confirmations rapprochées partent toutes."""
     for numero in (1, 2, 3):
         _ajouter(client, numero)
-        jeton = client.get("/api/file").get_json()["jeton"]
+        jeton = client.post("/api/file/repartir").get_json()["jeton"]
         assert client.post("/api/file/programmer", json={"jeton": jeton}).status_code == 200
     limite = time.monotonic() + 10
     while len(banc.recus) < 3:
