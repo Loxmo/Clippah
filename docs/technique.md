@@ -13,6 +13,8 @@ clippah/            tout le code
   interface.py      pages et adresses de l'interface
   generation.py     analyse d'une nouvelle VOD
   bibliotheque.py   liste des clips et choix garder / jeter
+  twitch.py         clips déjà faits sur Twitch : liens et téléchargement
+  voix.py           voix de synthèse de Windows
   commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
   file_attente.py   file d'attente et dates de sortie des shorts
@@ -271,6 +273,18 @@ compte encore comme une caméra.
 - **Écran de fin** : voir ci-dessous.
 
 Les musiques ajoutées dans **Export** sont rangées dans `parametres/musiques/`.
+
+### Voix de synthèse
+
+L'onglet **Voix** d'Export règle le texte (300 caractères au plus), la voix, la vitesse, le
+volume et le moment. Ces réglages sont dans `clip_XX.montage.json`, sous `voix`.
+
+- `voix.py` utilise les voix installées dans Windows, par PowerShell et
+  `Windows.Media.SpeechSynthesis`. Rien n'est envoyé sur Internet.
+- Le texte passe par un fichier provisoire, jamais dans la commande.
+- Pendant la lecture, le clip et sa musique descendent à 25 % de leur volume, puis
+  remontent en 0,4 s. L'aperçu fait pareil.
+- Le moment est celui du clip d'origine, comme pour les titres : il suit les coupes.
 
 ### Envoi sur YouTube
 
@@ -534,6 +548,19 @@ un `Origin` ou un `Referer` d'un autre site, ou `Sec-Fetch-Site: cross-site`.
 Aucun en-tête CORS n'est ajouté. Le dossier de sortie est toujours créé par le
 serveur sous `clips/`, jamais fourni par le client, et la VOD n'est ouverte
 qu'en lecture par `clips.py`.
+
+### Importer des clips Twitch
+
+`twitch.py` lit le code du clip dans son lien, demande l'adresse de la vidéo à Twitch et
+télécharge la meilleure qualité. Chaque import crée un dossier `clips\Clips_Twitch_<date>`,
+avec les mêmes fichiers que pour une VOD et une colonne `titre` en plus dans `clips.csv`.
+Les clips s'y suivent comme dans une VOD, pour que chacun ait son propre moment. Ils sont
+gardés d'office et un clip encore présent n'est pas importé deux fois.
+
+**Limite** : l'adresse vient de l'API du site de Twitch, qui n'est pas documentée et peut
+changer sans prévenir. L'API officielle ne donne un clip qu'au streamer ou à ses éditeurs,
+avec une application à déclarer. En cas de panne, le chemin d'un fichier téléchargé à la
+main fonctionne toujours.
 
 ## Monétisation sur YouTube Shorts
 

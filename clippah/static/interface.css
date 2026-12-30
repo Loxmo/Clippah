@@ -907,7 +907,8 @@ kbd {
   margin-inline: auto;
 }
 
-#formulaire-vod {
+#formulaire-vod,
+#formulaire-import {
   display: grid;
   gap: 1.25rem;
   margin-bottom: 1.5rem;
@@ -962,6 +963,14 @@ kbd {
 }
 
 /* L'explication colle à la case qu'elle explique. */
+.panneau-import {
+  margin-bottom: 1.5rem;
+}
+
+#formulaire-import {
+  margin-bottom: 0.75rem;
+}
+
 #formulaire-vod .option + .aide {
   margin: -0.95rem 0 0 1.55rem;
   font-size: 0.8125rem;
@@ -1357,6 +1366,18 @@ kbd {
 #formulaire-outro {
   display: grid;
   gap: 1.25rem;
+}
+
+.panneau-import textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: var(--panneau);
+  color: var(--texte);
+  font: inherit;
+  resize: vertical;
 }
 
 .champ select {

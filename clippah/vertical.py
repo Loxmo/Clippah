@@ -37,6 +37,8 @@ from media import (
 import polices
 from polices import POLICE_DEFAUT, POLICES
 from sous_titres import Caption
+import voix as synthese
+from voix import Voix
 
 LARGEUR, HAUTEUR = 1080, 1920
 SOURCE_LARGEUR, SOURCE_HAUTEUR = 1920, 1080
@@ -68,6 +70,9 @@ HAUTEUR_TITRE = {
     "camera-seule": 190,
     "camera-pleine": 190,
 }
+
+# Volume du clip et de la musique pendant que la voix de synthèse parle.
+VOLUME_SOUS_VOIX = 0.25
 
 DUREE_MIN = 0.05  # plus court, un passage ou un texte est ignoré
 
@@ -138,6 +143,7 @@ class Montage:
     # Polices choisies pour ce clip ; ``None`` : celles des réglages.
     police: str | None = None
     police_titre: str | None = None
+    voix: Voix = field(default_factory=Voix)
 
     def __post_init__(self) -> None:
         if not self.plans or self.plans[0].debut != 0:
@@ -308,14 +314,61 @@ def _plans_gardes(
 
 
 def construire_son(
-    montage: Montage, outro: Outro | None, duree: float, *, avec_son: bool
+    montage: Montage,
+    outro: Outro | None,
+    duree: float,
+    *,
+    avec_son: bool,
+    duree_voix: float | None = None,
 ) -> list[str]:
     """Filtres du son jusqu'à ``[son]`` ; liste vide s'il ne change pas.
 
-    La musique, s'il y en a une, est la dernière entrée de la commande.
+    La musique puis la voix de synthèse, si elles existent, sont les dernières
+    entrées de la commande. ``duree_voix`` : durée de cette voix, ou ``None``.
     """
+    if duree_voix is not None:
+        return _ajouter_voix(montage, outro, duree, avec_son, duree_voix)
     if not (montage.musique or (avec_son and (montage.coupes or outro))):
         return []
+    return _son_du_clip(montage, outro, duree, avec_son)
+
+
+def _ajouter_voix(
+    montage: Montage,
+    outro: Outro | None,
+    duree: float,
+    avec_son: bool,
+    duree_voix: float,
+) -> list[str]:
+    """Pose la voix de synthèse et baisse le reste du son pendant qu'elle parle."""
+    entree = 1 + bool(outro and outro.logo) + bool(montage.musique)
+    fin = temps_monte(duree, montage.coupes) + (outro.duree if outro else 0)
+    debut = temps_monte(montage.voix.debut, montage.coupes)
+    parole = (
+        f"[{entree}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,"
+        f"volume={montage.voix.volume:.3f},adelay={round(debut * 1000)}:all=1,"
+        f"apad,atrim=end={fin:.3f}"
+    )
+    if not (avec_son or montage.musique):
+        return [f"{parole}[son]"]
+    filtres = _son_du_clip(montage, outro, duree, avec_son)
+    filtres[-1] = filtres[-1].removesuffix("[son]") + "[avantvoix]"
+    # Le volume remonte en 0,4 s après le dernier mot.
+    remontee = f"{VOLUME_SOUS_VOIX}+{1 - VOLUME_SOUS_VOIX}*(t-{debut + duree_voix:.3f})/0.4"
+    return [
+        *filtres,
+        f"[avantvoix]volume='if(lt(t,{debut:.3f}),1,"
+        f"clip({remontee},{VOLUME_SOUS_VOIX},1))':eval=frame[sousvoix]",
+        f"{parole}[parole]",
+        "[sousvoix][parole]amix=inputs=2:duration=first:normalize=0,"
+        "alimiter=limit=0.97:level=0[son]",
+    ]
+
+
+def _son_du_clip(
+    montage: Montage, outro: Outro | None, duree: float, avec_son: bool
+) -> list[str]:
+    """Son du clip coupé, avec sa musique et le silence de l'écran de fin."""
     fin_clip = temps_monte(duree, montage.coupes)
     fin = fin_clip + (outro.duree if outro else 0)
     format_son = "aformat=sample_rates=48000:channel_layouts=stereo"
@@ -603,9 +656,22 @@ def creer_vertical(
             commande += ["-i", str(outro.logo.resolve())]
         if montage.musique:
             commande += ["-stream_loop", "-1", "-i", str(montage.musique.resolve())]
+        duree_voix = None
+        if montage.voix.texte:
+            lecture = Path(dossier, "voix.wav")
+            try:
+                synthese.dire(montage.voix, lecture)
+            except synthese.VoixErreur as exc:
+                raise MediaError(f"Voix de synthèse : {exc}") from exc
+            duree_voix = probe_media(lecture, tools).duration
+            commande += ["-i", str(lecture)]
         filtre = construire_filtre(montage, fichier_ass, outro, media.duration)
         son = construire_son(
-            montage, outro, media.duration, avec_son=bool(media.audio_streams)
+            montage,
+            outro,
+            media.duration,
+            avec_son=bool(media.audio_streams),
+            duree_voix=duree_voix,
         )
         commande += ["-filter_complex", ";".join([filtre, *son])]
         commande += ["-map", "[sortie]", "-map", "[son]" if son else "0:a:0?"]

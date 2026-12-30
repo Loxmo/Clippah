@@ -19,6 +19,7 @@ import hashlib
 import io
 from pathlib import Path
 import re
+import tempfile
 import threading
 from typing import Any
 from urllib.parse import urlsplit
@@ -39,6 +40,7 @@ import best_of
 from bibliotheque import (
     CHOIX_AUTORISES,
     CLE_TIKTOK,
+    CLE_TWITCH,
     CLE_YOUTUBE,
     _lire_source_donnees,
     _parse_nombre,
@@ -57,6 +59,7 @@ import export
 import file_attente
 from generation import (
     _valider_generation,
+    valider_import,
     GenerationManager,
     GenerationOccupee,
     ouvrir_dialogue_vod,
@@ -77,6 +80,7 @@ from stockage import (
 import statistiques
 import tiktok
 import titres_ia
+import voix
 import youtube
 
 # Nom affiché dans les titres, le menu et le README (seul endroit à modifier
@@ -144,7 +148,11 @@ def create_app(
     store = ChoiceStore(choix_csv)
     # A cote de choix.csv : une instance de test garde ses propres reglages.
     parametres = Parametres(Path(choix_csv).resolve().parent / "parametres")
-    manager = GenerationManager(racine_clips, parametres=parametres)
+    manager = GenerationManager(
+        racine_clips,
+        parametres=parametres,
+        garder=lambda vod, debut, fin: store.set(vod, debut, fin, "garder"),
+    )
     file_export = export.FileExport(parametres)
     connexion_youtube = youtube.Connexion(dossier_youtube)
     envois = envoi_youtube.Envois(connexion_youtube)
@@ -295,7 +303,13 @@ def create_app(
 
     @app.get("/export")
     def page_export() -> str:
-        return render_template("export.html", polices=POLICES)
+        return render_template(
+            "export.html",
+            polices=POLICES,
+            texte_voix_max=voix.TEXTE_MAX,
+            vitesse_min=voix.VITESSE_MIN,
+            vitesse_max=voix.VITESSE_MAX,
+        )
 
     @app.get("/file-attente")
     def page_file_attente() -> str:
@@ -492,6 +506,30 @@ def create_app(
             abort(404)
         return send_file((parametres.musiques / nom).resolve(), conditional=True)
 
+    @app.get("/api/voix")
+    def api_voix():
+        try:
+            return jsonify({"voix": voix.lister()})
+        except voix.VoixErreur as exc:
+            return jsonify({"voix": [], "erreur": str(exc)})
+
+    @app.post("/api/voix/essai")
+    def api_voix_essai():
+        """Lecture d'un texte, pour l'écouter avant de créer la vidéo."""
+        try:
+            demandee = voix.depuis_dict(
+                request.get_json(silent=True), montage_fichier.DUREE_INCONNUE
+            )
+            if not demandee.texte:
+                raise ValueError("écris d'abord un texte")
+            with tempfile.TemporaryDirectory(prefix="clips_essai_") as dossier:
+                son = voix.dire(demandee, Path(dossier) / "essai.wav").read_bytes()
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except (voix.VoixErreur, OSError) as exc:
+            return jsonify({"erreur": str(exc)}), 503
+        return send_file(io.BytesIO(son), mimetype="audio/wav")
+
     def _corps_json_stockage() -> dict[str, Any]:
         donnees = request.get_json(silent=True)
         if not isinstance(donnees, dict):
@@ -602,6 +640,19 @@ def create_app(
             return jsonify({"erreur": str(exc)}), 409
         except ValueError as exc:
             return jsonify({"erreur": str(exc)}), 400
+        return jsonify(etat)
+
+    @app.post("/api/nouvelle-vod/importer")
+    def api_nouvelle_vod_importer():
+        """Télécharge des clips Twitch déjà faits et les prépare."""
+        try:
+            etat = manager.importer(valider_import(request.get_json(silent=True)))
+        except GenerationOccupee as exc:
+            return jsonify({"erreur": str(exc)}), 409
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except OSError as exc:
+            return jsonify({"erreur": f"Import impossible : {exc}"}), 500
         return jsonify(etat)
 
     @app.get("/api/nouvelle-vod/etat")
@@ -1130,6 +1181,8 @@ def create_app(
         vods: dict[str, dict[str, Any]] = {}
         for clip in clips:
             source = _lire_source_donnees(racine_clips / clip.serie)
+            if source and CLE_TWITCH in source:
+                continue  # Des clips importés n'ont pas de VOD à remonter.
             vods.setdefault(
                 best_of.identifiant(clip.vod),
                 {

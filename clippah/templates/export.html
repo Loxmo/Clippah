@@ -24,6 +24,8 @@
     data-musique-url="{{ url_for('api_musique') }}"
     data-musiques-url="{{ url_for('api_musiques') }}"
     data-media-musique-url="{{ url_for('media_musique', nom='') }}"
+    data-voix-url="{{ url_for('api_voix') }}"
+    data-essai-voix-url="{{ url_for('api_voix_essai') }}"
     data-manquantes-url="{{ url_for('api_export_manquantes') }}"
   >
     <h1 class="visuellement-cache">Export</h1>
@@ -72,6 +74,7 @@
           <button id="onglet-textes" role="tab" type="button" aria-controls="panneau-textes" aria-selected="true">Sous-titres <span id="nombre-textes" class="onglet-nombre"></span></button>
           <button id="onglet-cadrage" role="tab" type="button" aria-controls="panneau-cadrage" aria-selected="false" tabindex="-1">Cadrage</button>
           <button id="onglet-titres" role="tab" type="button" aria-controls="panneau-titres" aria-selected="false" tabindex="-1">Titres <span id="nombre-titres" class="onglet-nombre"></span></button>
+          <button id="onglet-voix" role="tab" type="button" aria-controls="panneau-voix" aria-selected="false" tabindex="-1">Voix</button>
           <button id="onglet-coupes" role="tab" type="button" aria-controls="panneau-coupes" aria-selected="false" tabindex="-1">Coupes <span id="nombre-coupes" class="onglet-nombre"></span></button>
           <button id="onglet-musique" role="tab" type="button" aria-controls="panneau-musique" aria-selected="false" tabindex="-1">Musique</button>
           <button id="onglet-youtube" role="tab" type="button" aria-controls="panneau-youtube" aria-selected="false" tabindex="-1">YouTube</button>
@@ -120,6 +123,39 @@
               <select id="police-titre"><option value=""></option>{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
             </label>
           </div>
+        </section>
+
+        <section id="panneau-voix" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-voix" hidden>
+          <div class="champ">
+            <label for="texte-voix">Texte lu par la voix</label>
+            <textarea id="texte-voix" rows="2" maxlength="{{ texte_voix_max }}" placeholder="Laisse vide pour ne pas mettre de voix" aria-describedby="aide-voix"></textarea>
+          </div>
+          <div class="curseurs">
+            <label class="curseur" for="nom-voix">
+              Voix
+              <select id="nom-voix"></select>
+            </label>
+            <label class="curseur" for="vitesse-voix">
+              <span>Vitesse : <output id="sortie-vitesse-voix"></output></span>
+              <input id="vitesse-voix" type="range" min="{{ vitesse_min }}" max="{{ vitesse_max }}" step="0.05">
+            </label>
+            <label class="curseur" for="volume-voix">
+              <span>Volume : <output id="sortie-volume-voix"></output></span>
+              <input id="volume-voix" type="range" min="0" max="1" step="0.05">
+            </label>
+          </div>
+          <p id="aide-voix" class="aide">
+            La voix commence à <output id="debut-voix"></output>. Le son du clip baisse pendant
+            qu'elle parle, puis remonte.
+          </p>
+          <p id="voix-etat" class="message" role="status" aria-live="polite"></p>
+          <div class="onglet-bas">
+            <button id="btn-voix-ecouter" class="bouton secondaire" type="button">Écouter</button>
+            <button id="btn-voix-titre" class="bouton secondaire" type="button">Reprendre le titre</button>
+            <button id="btn-voix-ici" class="bouton secondaire" type="button">Commencer la voix ici</button>
+            <button id="btn-voix-debut" class="bouton secondaire" type="button">Remettre au début</button>
+          </div>
+          <audio id="lecteur-voix"></audio>
         </section>
 
         <section id="panneau-coupes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-coupes" hidden>
@@ -273,6 +309,8 @@
             <div id="piste-textes" class="piste" role="group" aria-label="Sous-titres"></div>
             <span class="piste-nom">Titres</span>
             <div id="piste-titres" class="piste" role="group" aria-label="Titres"></div>
+            <span id="nom-piste-voix" class="piste-nom" hidden>Voix</span>
+            <div id="piste-voix" class="piste" role="group" aria-label="Voix de synthèse" hidden></div>
             <span id="nom-piste-alerte" class="piste-nom" hidden>⚠ Musique</span>
             <div id="piste-alerte" class="piste" role="group" aria-label="Musique possible" hidden></div>
             <div class="pistes-dessus" aria-hidden="true"><span class="tete-lecture"></span></div>

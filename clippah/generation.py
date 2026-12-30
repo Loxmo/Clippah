@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+import contextlib
+import csv
 from datetime import datetime
 import json
 import os
@@ -10,21 +13,39 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from typing import Any
 
 import avancement
 from bibliotheque import (
     CLE_TIKTOK,
+    CLE_TWITCH,
     CLE_YOUTUBE,
     ECHEC_FILENAME,
+    MOIS,
     SOURCE_FILENAME,
     _est_sous,
+    _lire_source_donnees,
+    identifiant_source,
     info_source_vod,
 )
 from commun import format_mmss, noms_des_clips
+import envoi_youtube
+from media import (
+    cut_clip,
+    encodeur_verifie,
+    find_ffmpeg_tools,
+    probe_media,
+)
 from parametres import DEFAUTS, DEUX_MONETISATIONS, Parametres
 import transcription
+import twitch
+
+LIENS_MAX = 20
+# Un clip Twitch dure une minute au plus ; un fichier du PC peut être un peu plus long.
+DUREE_MAX_IMPORT = 180.0
+VIDEOS = (".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4v")
 
 _MMSS_RE = re.compile(r"^\s*(\d+):([0-5]\d)\s*$")
 _DIALOGUE_VOD_SCRIPT = r"""
@@ -173,8 +194,11 @@ class GenerationManager:
         python: str | None = None,
         popen: Any = None,
         parametres: Parametres | None = None,
+        garder: Callable[[str, float, float], Any] | None = None,
     ) -> None:
         self.racine = Path(clips_dir)
+        # Range un clip importé avec les clips gardés, sans passer par Tri.
+        self._garder = garder
         self.parametres = parametres or Parametres()
         self.script = (
             Path(script) if script is not None else Path(__file__).with_name("clips.py")
@@ -191,6 +215,8 @@ class GenerationManager:
             "vod_nom": None,
             "clips_prets": False,
             "sans_sous_titres": False,
+            "importation": False,
+            "avertissement": "",
         }
 
     def _copie(self) -> dict[str, Any]:
@@ -337,6 +363,8 @@ class GenerationManager:
                 "vod_nom": Path(info["chemin"]).name,
                 "clips_prets": False,
                 "sans_sous_titres": False,
+                "importation": False,
+                "avertissement": "",
             }
             try:
                 fabrique = self._popen or subprocess.Popen
@@ -383,57 +411,7 @@ class GenerationManager:
                 _marquer_echec(dossier, message, code)
                 self._maj(etat="erreur", message=message, clips_prets=False)
                 return
-            self._maj(
-                etat="en_cours",
-                message="Clips prets. Transcription des clips en cours...",
-                clips_prets=True,
-            )
-            self._commencer("transcription")
-            echec_texte: str | None = None
-            try:
-                nombre = transcrire_clips(
-                    dossier,
-                    lambda index, total: self._avancer("transcription", index, total),
-                )
-            except Exception as exc:
-                # Les clips restent en place : les vidéos se font sans sous-titres.
-                echec_texte = str(exc)
-                resume = f"Analyse terminee mais transcription impossible : {exc}"
-                with self._verrou:
-                    if self._suivi:
-                        self._suivi.rater("transcription")
-            else:
-                resume = f"Transcription terminee ({nombre} clip(s))."
-            message = f"{sortie}\n{resume}" if sortie else resume
-
-            def progression(index: int, total: int) -> None:
-                self._avancer("verticales", index, total)
-                self._maj(
-                    message=f"{resume}\nVidéo verticale {index} sur {total}..."
-                )
-
-            self._commencer("verticales")
-            try:
-                verticales = creer_verticales(
-                    dossier, progression, self.parametres
-                )
-            except Exception as exc:
-                # Les clips et leurs sous-titres restent utilisables.
-                message = f"{message}\nVidéos verticales : {exc}"
-                self._maj(etat="erreur", message=message, clips_prets=True)
-                return
-            message = f"{message}\nVidéos verticales prêtes ({verticales})."
-            if echec_texte is not None:
-                # Dernière ligne du journal : la page la montre comme explication.
-                message = f"{message}\n{_conseil_sous_titres(echec_texte)}"
-                self._maj(
-                    etat="erreur",
-                    message=message,
-                    clips_prets=True,
-                    sans_sous_titres=True,
-                )
-                return
-            self._maj(etat="termine", message=message, clips_prets=True)
+            self._finir(dossier, sortie)
             return
         if sortie:
             message = f"clips.py a echoue (code {code}) : {sortie}"
@@ -442,13 +420,221 @@ class GenerationManager:
         _marquer_echec(dossier, message, code)
         self._maj(etat="erreur", message=message, clips_prets=False)
 
+    def _finir(self, dossier: Path, sortie: str) -> None:
+        """Transcrit les clips rangés, puis crée leurs vidéos verticales."""
+        self._maj(
+            etat="en_cours",
+            message="Clips prets. Transcription des clips en cours...",
+            clips_prets=True,
+        )
+        self._commencer("transcription")
+        echec_texte: str | None = None
+        try:
+            nombre = transcrire_clips(
+                dossier,
+                lambda index, total: self._avancer("transcription", index, total),
+            )
+        except Exception as exc:
+            # Les clips restent en place : les vidéos se font sans sous-titres.
+            echec_texte = str(exc)
+            resume = f"Analyse terminee mais transcription impossible : {exc}"
+            with self._verrou:
+                if self._suivi:
+                    self._suivi.rater("transcription")
+        else:
+            resume = f"Transcription terminee ({nombre} clip(s))."
+        message = f"{sortie}\n{resume}" if sortie else resume
 
-def _conseil_sous_titres(erreur: str) -> str:
+        def progression(index: int, total: int) -> None:
+            self._avancer("verticales", index, total)
+            self._maj(
+                message=f"{resume}\nVidéo verticale {index} sur {total}..."
+            )
+
+        self._commencer("verticales")
+        try:
+            verticales = creer_verticales(
+                dossier, progression, self.parametres
+            )
+        except Exception as exc:
+            # Les clips et leurs sous-titres restent utilisables.
+            message = f"{message}\nVidéos verticales : {exc}"
+            self._maj(etat="erreur", message=message, clips_prets=True)
+            return
+        message = f"{message}\nVidéos verticales prêtes ({verticales})."
+        if echec_texte is not None:
+            # Dernière ligne du journal : la page la montre comme explication.
+            message = f"{message}\n{_conseil_sous_titres(echec_texte, self.etat()['importation'])}"
+            self._maj(
+                etat="erreur",
+                message=message,
+                clips_prets=True,
+                sans_sous_titres=True,
+            )
+            return
+        self._maj(etat="termine", message=message, clips_prets=True)
+
+    def importer(self, elements: list[str]) -> dict[str, Any]:
+        """Récupère des clips déjà faits, puis les prépare comme ceux d'une VOD."""
+        maintenant = datetime.now()
+        with self._verrou:
+            if self._etat["etat"] == "en_cours":
+                raise GenerationOccupee("une analyse est deja en cours")
+            deja = _codes_importes(self.racine)
+            nouveaux = [e for e in elements if twitch.code_du_lien(e) not in deja]
+            if not nouveaux:
+                raise ValueError(
+                    "déjà importé : cherche-le dans Export ou dans Tri"
+                )
+            avertissement = (
+                "" if len(nouveaux) == len(elements)
+                else f"{len(elements) - len(nouveaux)} clip(s) déjà importé(s), laissé(s) de côté."
+            )
+            dossier = creer_dossier_unique(
+                self.racine, "Clips_Twitch", maintenant=maintenant
+            )
+            jour = "1er" if maintenant.day == 1 else str(maintenant.day)
+            nom = f"Clips Twitch du {jour} {MOIS[maintenant.month - 1]}"
+            self._suivi = avancement.Suivi(len(nouveaux), importation=True)
+            self._etat = {
+                "etat": "en_cours",
+                "message": "",
+                "dossier": str(dossier),
+                "vod": None,
+                "vod_nom": nom,
+                "clips_prets": False,
+                "sans_sous_titres": False,
+                "importation": True,
+                "avertissement": avertissement,
+            }
+            threading.Thread(
+                target=self._importer,
+                args=(nouveaux, dossier, nom, avertissement),
+                daemon=True,
+            ).start()
+            return self._copie()
+
+    def _importer(
+        self, elements: list[str], dossier: Path, nom: str, avertissement: str
+    ) -> None:
+        try:
+            echecs = self._recuperer(elements, dossier, nom)
+        except Exception as exc:
+            # Aucun clip utilisable : le dossier, créé à l'instant, est vide.
+            with contextlib.suppress(OSError):
+                dossier.rmdir()
+            self._maj(
+                etat="erreur", message=str(exc), clips_prets=False, dossier=None
+            )
+            return
+        if echecs:
+            rates = f"{len(echecs)} clip(s) non importé(s) : " + " ; ".join(echecs) + "."
+            self._maj(avertissement=f"{avertissement} {rates}".strip())
+        self._finir(dossier, "\n".join(echecs))
+
+    def _recuperer(self, elements: list[str], dossier: Path, nom: str) -> list[str]:
+        """Range les clips dans ``dossier`` ; renvoie les échecs, s'il en reste un bon."""
+        tools = find_ffmpeg_tools()
+        encodeur = encodeur_verifie(tools).name
+        lignes: list[list[str]] = []
+        codes: list[str] = []
+        echecs: list[str] = []
+        bornes: list[tuple[float, float]] = []
+        # Les clips se suivent comme dans une VOD : chacun a ainsi son propre moment.
+        debut = 0.0
+        with tempfile.TemporaryDirectory(prefix="clips_import_") as temporaire:
+            for index, element in enumerate(elements, start=1):
+                self._avancer("import", index, len(elements))
+                clip_id = f"clip_{len(lignes) + 1:02d}"
+                try:
+                    code = twitch.code_du_lien(element)
+                    if code is None:
+                        source, titre, jeu = Path(element), Path(element).stem, ""
+                    else:
+                        infos = twitch.chercher(code)
+                        source = Path(temporaire) / "clip.mp4"
+                        twitch.telecharger(infos.adresse, source)
+                        titre, jeu = infos.titre, infos.jeu
+                    duree = probe_media(source, tools).duration
+                    if duree > DUREE_MAX_IMPORT:
+                        raise ValueError(
+                            f"plus de {DUREE_MAX_IMPORT / 60:g} minutes, "
+                            "passe par « Générer des clips »"
+                        )
+                    video = dossier / clip_id / f"{clip_id}.mp4"
+                    # Même encodage que les clips d'une VOD : image et son partent de 0.
+                    cut_clip(source, video, 0.0, duree, encoder=encodeur, tools=tools)
+                except (RuntimeError, OSError, ValueError) as exc:
+                    with contextlib.suppress(OSError):
+                        (dossier / clip_id / f"{clip_id}.mp4").unlink(missing_ok=True)
+                        (dossier / clip_id).rmdir()
+                    echecs.append(f"{element} ({exc})")
+                    continue
+                _preremplir(video, titre, jeu)
+                fin = round(debut + duree, 3)
+                lignes.append(
+                    [video.name, f"{debut:.3f}", f"{fin:.3f}", f"{debut:.3f}", "", titre]
+                )
+                bornes.append((debut, fin))
+                if code is not None:
+                    codes.append(code)
+                debut = fin
+        if not lignes:
+            raise RuntimeError("Aucun clip importé : " + " ; ".join(echecs))
+        source_info: dict[str, Any] = {
+            "nom": nom,
+            # Pas de VOD d'origine : le dossier sert d'identité.
+            "chemin": str(dossier.absolute()),
+            "taille": 0,
+            "date_ns": dossier.stat().st_mtime_ns,
+            CLE_TWITCH: codes,
+        }
+        source_info["identifiant"] = identifiant_source(source_info)
+        _ecrire_json(dossier / SOURCE_FILENAME, source_info)
+        with (dossier / "clips.csv").open("w", encoding="utf-8", newline="") as fichier:
+            ecrivain = csv.writer(fichier, lineterminator="\n")
+            ecrivain.writerow(["nom", "debut", "fin", "pic", "score", "titre"])
+            ecrivain.writerows(lignes)
+        if self._garder is not None:
+            try:
+                for bas, haut in bornes:
+                    self._garder(source_info["identifiant"], bas, haut)
+            except OSError as exc:
+                # Les clips sont là : ils attendent simplement dans Tri.
+                echecs.append(f"choix non enregistré, garde les clips dans Tri ({exc})")
+        return echecs
+
+
+def _codes_importes(racine: Path) -> set[str]:
+    """Clips Twitch déjà importés dont la vidéo est toujours là."""
+    codes: set[str] = set()
+    for fichier in racine.glob(f"*/{SOURCE_FILENAME}"):
+        source = _lire_source_donnees(fichier.parent) or {}
+        if any(fichier.parent.glob("clip_*/clip_*.mp4")):
+            codes.update(c for c in source.get(CLE_TWITCH) or [] if isinstance(c, str))
+    return codes
+
+
+def _preremplir(video: Path, titre: str, jeu: str) -> None:
+    """Propose le titre Twitch pour YouTube ; il reste modifiable dans Export."""
+    titre = titre.replace("<", "").replace(">", "")[: envoi_youtube.TITRE_MAX].strip()
+    try:
+        envoi_youtube.preremplir(video, titre, jeu)
+    except (OSError, ValueError):
+        pass  # Un titre s'écrit aussi à la main.
+
+
+def _conseil_sous_titres(erreur: str, importation: bool = False) -> str:
     """Ce qui manque et quoi faire quand la transcription a échoué."""
+    suite = (
+        "supprime ces clips dans Stockage et importe-les à nouveau"
+        if importation
+        else "génère à nouveau la VOD"
+    )
     return (
         "Les vidéos sont prêtes, mais il manque des sous-titres : "
         f"{erreur.rstrip('.')}. Pour en avoir, lance Installer.bat (ou suis "
-        "docs/installation.md), puis génère à nouveau la VOD."
+        f"docs/installation.md), puis {suite}."
     )
 
 
@@ -516,3 +702,28 @@ def _valider_generation(
     if youtube and tiktok:
         raise ValueError(DEUX_MONETISATIONS)
     return vod.strip(), debut, fin, nombre, repartir, accroche, youtube, tiktok
+
+
+def valider_import(donnees: Any) -> list[str]:
+    """Liens Twitch ou chemins de vidéos, un par ligne, sans doublon."""
+    texte = donnees.get("liens") if isinstance(donnees, dict) else None
+    if not isinstance(texte, str) or not texte.strip():
+        raise ValueError("colle au moins un lien de clip Twitch")
+    elements: dict[str, str] = {}
+    for ligne in texte.splitlines():
+        element = ligne.strip().strip('"').strip()
+        if not element:
+            continue
+        code = twitch.code_du_lien(element)
+        if code is None:
+            chemin = Path(element)
+            if (
+                not chemin.is_absolute()
+                or chemin.suffix.lower() not in VIDEOS
+                or not chemin.is_file()
+            ):
+                raise ValueError(f"ce n'est pas un lien de clip Twitch : {element[:120]}")
+        elements.setdefault(code or os.path.normcase(element), element)
+    if len(elements) > LIENS_MAX:
+        raise ValueError(f"{LIENS_MAX} clips au plus à la fois")
+    return list(elements.values())

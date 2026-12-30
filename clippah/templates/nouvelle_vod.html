@@ -19,12 +19,13 @@
     tabindex="-1"
     data-parcourir-url="{{ url_for('api_nouvelle_vod_parcourir') }}"
     data-generer-url="{{ url_for('api_nouvelle_vod_generer') }}"
+    data-importer-url="{{ url_for('api_nouvelle_vod_importer') }}"
     data-etat-url="{{ url_for('api_nouvelle_vod_etat') }}"
   >
     <div class="page-entete">
       <div>
         <h1 class="page-titre">Nouvelle VOD</h1>
-        <p class="page-sous-titre">Découpe une VOD en clips prêts à trier.</p>
+        <p class="page-sous-titre">Découpe une VOD, ou prépare des clips déjà faits sur Twitch.</p>
       </div>
     </div>
 
@@ -50,13 +51,32 @@
       <p id="suivi-temps" class="suivi-temps"></p>
       <ol id="suivi-etapes" class="suivi-etapes" aria-label="Étapes de l'analyse"></ol>
       <p id="lien-tri" class="lien-tri" hidden>
-        <a class="lien-entete" href="{{ url_for('page_tri') }}">Aller au tri des clips</a>
+        <a id="lien-suite" class="lien-entete" href="{{ url_for('page_tri') }}" data-tri="{{ url_for('page_tri') }}" data-export="{{ url_for('page_export') }}">Aller au tri des clips</a>
       </p>
       <details id="suivi-journal" class="suivi-journal" hidden>
         <summary>Détails techniques</summary>
         <p id="etat-dossier" class="etat-dossier"></p>
         <pre id="etat-message" class="etat-message"></pre>
       </details>
+    </section>
+
+    <section class="panneau panneau-formulaire panneau-import" aria-labelledby="import-titre">
+      <h2 id="import-titre">Importer des clips Twitch</h2>
+      <form id="formulaire-import" novalidate>
+        <div class="champ">
+          <label for="liens-twitch">Liens des clips, un par ligne</label>
+          <textarea id="liens-twitch" rows="3" placeholder="www.twitch.tv/chaine/clip/…" autocomplete="off" spellcheck="false" aria-describedby="message-import aide-import"></textarea>
+        </div>
+        <div class="actions">
+          <button id="btn-importer" class="bouton action" type="submit">Importer</button>
+        </div>
+        <p id="message-import" class="message-formulaire" role="status"></p>
+      </form>
+      <p id="aide-import" class="aide">
+        {{ nom_application }} télécharge chaque clip, écrit ses sous-titres et crée sa vidéo verticale, puis le
+        range dans <a href="{{ url_for('page_export') }}">Export</a>. Tu peux aussi coller le chemin
+        d'une vidéo de ton PC, de 3 minutes au plus.
+      </p>
     </section>
 
     <section class="panneau panneau-formulaire" aria-label="Générer des clips">

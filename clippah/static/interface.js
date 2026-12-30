@@ -180,7 +180,7 @@
       numero.className = "clip-numero";
       numero.textContent = clip.clip.replace(/^clip_/, "");
       nom.append(numero, clip.phrase || "Sans paroles");
-      bouton.title = `${nomLisible(clip)}, à ${clip.moment} : ${clip.phrase || "sans paroles"}`;
+      bouton.title = `${nomLisible(clip)}, ${window.ListeVod.lieu(clip)} : ${clip.phrase || "sans paroles"}`;
 
       const badge = document.createElement("span");
       badge.className = "badge a-trier";
@@ -367,7 +367,7 @@
     etat.index = index;
     const clip = etat.clips[index];
     titreClip.textContent = nomLisible(clip);
-    sousTitreClip.textContent = `${clip.vod_nom}, à ${clip.moment}, durée ${formaterDuree(
+    sousTitreClip.textContent = `${clip.vod_nom}, ${window.ListeVod.lieu(clip)}, durée ${formaterDuree(
       clip.fin - clip.debut
     )}`;
     tuileClip.dataset.teinte = teinte(clip);

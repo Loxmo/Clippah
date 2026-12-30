@@ -171,6 +171,7 @@ def _geometrie(reglages: vertical.Reglages) -> dict[str, Any]:
         "caracteres_par_ligne": vertical.caracteres_par_ligne(taille),
         "hauteur_titre": vertical.HAUTEUR_TITRE,
         "taille_titre": vertical.TAILLE_TITRE,
+        "volume_sous_voix": vertical.VOLUME_SOUS_VOIX,
         "caracteres_par_ligne_titre": vertical.CARACTERES_PAR_LIGNE,
         "police": reglages.police,
         "police_titre": reglages.police_titre,

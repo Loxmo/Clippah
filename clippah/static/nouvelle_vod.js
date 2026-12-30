@@ -29,11 +29,21 @@
   const etatDossier = document.getElementById("etat-dossier");
   const etatMessage = document.getElementById("etat-message");
   const lienTri = document.getElementById("lien-tri");
+  const lienSuite = document.getElementById("lien-suite");
+  const formulaireImport = document.getElementById("formulaire-import");
+  const champLiens = document.getElementById("liens-twitch");
+  const boutonImporter = document.getElementById("btn-importer");
+  const messageImport = document.getElementById("message-import");
 
   const TITRES = {
     en_cours: "Analyse en cours",
     termine: "Analyse terminée",
     erreur: "Analyse arrêtée par une erreur",
+  };
+  const TITRES_IMPORT = {
+    en_cours: "Import en cours",
+    termine: "Clips prêts dans Export",
+    erreur: "Import arrêté par une erreur",
   };
   const LIBELLES_ETAPE = {
     fait: "fait",
@@ -52,6 +62,7 @@
     const occupe = etatCourant === "en_cours";
     boutonGenerer.disabled = occupe || dialogueEnCours;
     boutonParcourir.disabled = occupe || dialogueEnCours;
+    boutonImporter.disabled = occupe;
   }
 
   function formaterDuree(secondes) {
@@ -112,16 +123,18 @@
   function afficherSuivi(etat, donnees) {
     const avancement = donnees.avancement;
     const sansSousTitres = etat === "erreur" && donnees.sans_sous_titres === true;
+    const titres = donnees.importation ? TITRES_IMPORT : TITRES;
     suivi.hidden = etat === "inactif";
     ecrire(
       suiviTitre,
-      sansSousTitres ? "Vidéos prêtes, sans tous les sous-titres" : TITRES[etat] || "Analyse"
+      sansSousTitres ? "Vidéos prêtes, sans tous les sous-titres" : titres[etat] || "Analyse"
     );
     suivi.classList.toggle("en-erreur", etat === "erreur");
     ecrire(suiviVod, donnees.vod_nom || "");
     // La raison d'une erreur est la dernière ligne du journal.
     const lignes = String(donnees.message || "").trim().split("\n");
-    ecrire(suiviRaison, etat === "erreur" ? lignes[lignes.length - 1].trim() : "");
+    const raison = etat === "erreur" ? lignes[lignes.length - 1].trim() : "";
+    ecrire(suiviRaison, [donnees.avertissement, raison].filter(Boolean).join(" "));
     if (!avancement) {
       return;
     }
@@ -138,7 +151,12 @@
     if (etat === "termine") {
       ecrire(suiviEtape, "Tout est prêt.");
     } else if (sansSousTitres) {
-      ecrire(suiviEtape, "Tu peux déjà trier et exporter tes vidéos.");
+      ecrire(
+        suiviEtape,
+        donnees.importation
+          ? "Tu peux déjà exporter tes vidéos."
+          : "Tu peux déjà trier et exporter tes vidéos."
+      );
     } else if (active) {
       const detail = active.detail ? `, ${active.detail}` : "";
       ecrire(
@@ -169,6 +187,9 @@
       etat === "termine" ||
       (etat === "erreur" && donnees.clips_prets === true)
     );
+    // Des clips importés sont déjà choisis : ils sautent le tri.
+    lienSuite.href = donnees.importation ? lienSuite.dataset.export : lienSuite.dataset.tri;
+    ecrire(lienSuite, donnees.importation ? "Aller à l'export" : "Aller au tri des clips");
     majBoutons();
   }
 
@@ -300,6 +321,39 @@
     }
   }
 
+  async function importer(evenement) {
+    evenement.preventDefault();
+    if (etatCourant === "en_cours") {
+      return;
+    }
+    messageImport.textContent = "";
+    messageImport.classList.remove("erreur");
+    champLiens.removeAttribute("aria-invalid");
+    boutonImporter.disabled = true;
+    try {
+      const reponse = await fetch(application.dataset.importerUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ liens: champLiens.value }),
+      });
+      const donnees = await reponse.json().catch(() => ({}));
+      if (!reponse.ok) {
+        throw new Error(donnees.erreur || `HTTP ${reponse.status}`);
+      }
+      champLiens.value = "";
+      afficherEtat(donnees);
+      suivi.scrollIntoView({ block: "start" });
+      window.setTimeout(sonder, DELAI_SONDAGE);
+    } catch (erreur) {
+      messageImport.textContent = `Import refusé : ${erreur.message}.`;
+      messageImport.classList.add("erreur");
+      champLiens.setAttribute("aria-invalid", "true");
+    } finally {
+      majBoutons();
+    }
+  }
+
+  formulaireImport.addEventListener("submit", importer);
   boutonParcourir.addEventListener("click", parcourir);
   formulaire.addEventListener("submit", generer);
   // YouTube veut moins d'une minute, TikTok plus d'une minute : jamais les deux.

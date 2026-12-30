@@ -79,6 +79,12 @@ Avant de lancer, tu peux aussi :
 - **choisir aussi selon le texte**, pour garder les moments accrocheurs. C'est un peu
   plus long et il faut Ollama.
 
+**Tu as déjà un clip sur Twitch ?** Colle son lien dans **Importer des clips Twitch** (un lien
+par ligne, 20 au plus). Clippah le télécharge, écrit ses sous-titres et crée sa vidéo
+verticale. Il arrive directement dans **Export**, avec son titre Twitch, sans passer par
+**Tri**. Aucun compte Twitch n'est demandé. Tu peux aussi coller le chemin d'une vidéo de
+ton PC, de 3 minutes au plus.
+
 ### 2. Tri : garder ou jeter
 
 Regarde chaque clip et choisis **Garder** ou **Jeter**. La lecture démarre 5 secondes
@@ -115,6 +121,7 @@ tu n'as rien à changer. Sinon, chaque onglet règle une chose :
 | **Sous-titres** | Corriger le texte, en ajouter, changer leur hauteur et leur police |
 | **Cadrage** | Choisir ce qu'on voit à chaque moment : ta caméra, le jeu ou les deux |
 | **Titres** | Afficher un titre en haut de la vidéo, avec la police de ton choix |
+| **Voix** | Faire lire un texte par une voix de synthèse, au début ou à l'endroit de ton choix |
 | **Coupes** | Revoir les passages retirés, les ajuster ou les remettre |
 | **Musique** | Ajouter un morceau et régler son volume |
 | **YouTube** | Préparer le titre et la description, puis envoyer la vidéo |
@@ -269,6 +276,16 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
 - **L'IA ne propose pas de titres** : ouvre Ollama, puis réessaie.
 - **YouTube refuse la connexion** : refais les étapes de
   [la partie YouTube](docs/installation.md#youtube-facultatif).
+
+- **Un clip Twitch ne s'importe pas** : télécharge-le depuis Twitch, puis colle le chemin
+  du fichier à la place du lien.
+- **L'onglet Voix est vide** : ajoute une voix française dans les paramètres de Windows,
+  **Heure et langue**, puis **Voix**.
+
+## Prévu pour la V5
+
+Un petit outil de montage intégré à Clippah, simple, pour faire ses clips soi-même. Ce n'est
+pas encore fait.
 
 ## Pour aller plus loin
 

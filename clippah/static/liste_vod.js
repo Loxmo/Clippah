@@ -60,5 +60,10 @@ window.ListeVod = (() => {
     });
   }
 
-  return { ajouter, montrer, compter };
+  // Un clip importé de Twitch a un titre au lieu d'un moment dans une VOD.
+  function lieu(clip) {
+    return clip.titre ? `« ${clip.titre} »` : `à ${clip.moment}`;
+  }
+
+  return { ajouter, montrer, compter, lieu };
 })();

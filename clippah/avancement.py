@@ -26,12 +26,17 @@ NOMS = {
     "moments": "Recherche des moments forts",
     "texte": "Choix selon le texte",
     "decoupe": "Découpe des clips",
+    "import": "Récupération des clips",
     "transcription": "Transcription et calage des sous-titres",
     "verticales": "Vidéos verticales",
 }
 # Durées habituelles en secondes : par minute de VOD, puis par clip de 30 s.
 PAR_MINUTE = {"son": 0.25, "moments": 0.06}
-PAR_CLIP = {"texte": 6.0, "decoupe": 7.0, "transcription": 1.1, "verticales": 8.0}
+PAR_CLIP = {
+    "texte": 6.0, "decoupe": 7.0, "import": 10.0, "transcription": 1.1, "verticales": 8.0,
+}  # fmt: skip
+# Clips déjà faits : rien à chercher ni à découper.
+ETAPES_IMPORT = ("import", "transcription", "verticales")
 MINUTES_INCONNUES = 90.0  # avant que clips.py ait lu la durée de la VOD
 
 # Un temps restant n'est donné qu'après ce délai, et si des nouvelles arrivent.
@@ -81,10 +86,16 @@ class Suivi:
         texte: bool = False,
         minutes: float | None = None,
         duree_clip: float = 30.0,
+        importation: bool = False,
         horloge: Callable[[], float] = time.monotonic,
     ) -> None:
         self._horloge = horloge
-        self._cles = [cle for cle in NOMS if texte or cle != "texte"]
+        self._cles = [
+            cle
+            for cle in NOMS
+            if (cle in ETAPES_IMPORT if importation else cle != "import")
+            and (texte or cle != "texte")
+        ]
         self._nombres = {cle: nombre for cle in PAR_CLIP}
         self._nombres["texte"] = 2 * nombre
         self._minutes = MINUTES_INCONNUES if minutes is None else minutes

@@ -19,6 +19,7 @@ from parametres import Parametres
 import polices
 from sous_titres import Caption
 from vertical import Montage, Plan, passages_gardes
+import voix
 
 DECALAGE_MIN, DECALAGE_MAX = -1200, 350
 DUREE_MIN_PLAN = 0.2
@@ -121,6 +122,7 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
             _nombre(donnees.get("volume_musique", 0.15), "volume", 0, 1),
             _police(donnees.get("police")),
             _police(donnees.get("police_titre")),
+            voix.depuis_dict(donnees.get("voix"), duree),
         ),
         _textes(donnees.get("sous_titres"), "sous-titre", duree),
         donnees.get("corrige") is True,
@@ -169,6 +171,7 @@ def vers_dict(montage_clip: MontageClip) -> dict[str, Any]:
         "volume_musique": montage.volume_musique,
         "police": montage.police,
         "police_titre": montage.police_titre,
+        "voix": montage.voix.en_dict(),
         "sous_titres": _en_liste(montage_clip.captions),
     }
 

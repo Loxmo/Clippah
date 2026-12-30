@@ -109,6 +109,12 @@ def _ecrire(clip: Path, fiche: dict[str, Any]) -> None:
     os.replace(provisoire, fichier)
 
 
+def preremplir(clip: Path, titre: str, jeu: str) -> None:
+    """Textes de départ d'un clip importé ; ``ValueError`` si YouTube les refuse."""
+    titre, _ = verifier_textes(titre, "")
+    _ecrire(clip, {**lire(clip), "titre": titre, "jeu": jeu, "contexte": titre})
+
+
 def _longueur(texte: str) -> int:
     """Longueur comptée comme dans le navigateur : un émoji compte double."""
     return len(texte.encode("utf-16-le", errors="surrogatepass")) // 2

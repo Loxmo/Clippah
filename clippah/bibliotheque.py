@@ -35,6 +35,8 @@ SOURCE_FILENAME = "source.json"
 CLE_YOUTUBE = "monetisable_youtube"
 # De même pour TikTok, qui demande des vidéos de plus d'une minute.
 CLE_TIKTOK = "monetisable_tiktok"
+# Dans source.json : codes des clips Twitch importés, au lieu d'une VOD découpée.
+CLE_TWITCH = "clips_twitch"
 ECHEC_FILENAME = "echec.json"
 _TIMECODE_RE = re.compile(
     r"(\d+):(\d{2}):(\d{2})[,.](\d+)\s*-->\s*"
@@ -132,6 +134,8 @@ def _nom_serie(serie: str, source: dict[str, Any] | None) -> str:
     """Nom du fichier de la VOD, ou sa date quand ce nom n'est qu'un numéro."""
     if source is None:
         return serie
+    if isinstance(source.get("nom"), str) and source["nom"]:
+        return source["nom"]
     nom = Path(str(source["chemin"]).replace("\\", "/")).stem
     # Export Twitch : un long numéro suivi d'un identifiant illisible.
     if not re.match(r"\d{8,}(\D|$)", nom):
@@ -179,6 +183,7 @@ class ClipEntry:
     score: float | None
     video: Path
     srt: Path
+    titre: str = ""  # titre du clip sur Twitch
 
     @property
     def cle(self) -> str:
@@ -304,6 +309,7 @@ def discover_clips(clips_dir: str | Path) -> list[ClipEntry]:
                     score=score,
                     video=video,
                     srt=dossier / f"{clip_id}.srt",
+                    titre=(ligne.get("titre") or "").strip(),
                 )
             )
     return clips
@@ -335,6 +341,7 @@ def description_clip(clip: ClipEntry, noms: dict[str, str]) -> dict[str, str]:
     return {
         "vod_nom": noms.get(clip.serie, clip.serie),
         "moment": format_hms(clip.debut),
+        "titre": clip.titre,
         "phrase": phrase,
     }
 
