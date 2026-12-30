@@ -314,16 +314,21 @@ Le titre, la description et le numéro de la vidéo sont gardés dans
 confirmés un par un, avec `privacyStatus: private` et `publishAt`. YouTube fait la
 publication : le PC peut être éteint.
 
-- **Dates** : un short par jour choisi, à l'heure du PC, avec le bon décalage d'été ou
-  d'hiver pour chaque date. Un jour déjà pris par une vidéo de la file est sauté.
-- **Jours pris ailleurs** : avec l'option cochée (au départ), toute vidéo de la chaîne
-  sortie aujourd'hui ou programmée prend son jour, pas seulement les Shorts. Le clip va
-  au prochain jour coché libre (`creneaux`). Toute la chaîne est relue à l'ouverture de
-  la page, au clic sur **Tout programmer** et avant l'envoi si la lecture a plus d'une
-  minute, pour environ 2 unités de quota par 50 vidéos. Sans lecture réussie, rien n'est
-  confirmé ni envoyé. Un clip confirmé dont le jour est pris attend un nouveau clic.
-- **Créneau trop proche** : YouTube publie tout de suite si la date est passée. À moins
-  de 30 minutes, le clip prend donc le créneau libre suivant et la suite se décale.
+- **Jour** : choisi sur le calendrier et gardé dans `jour`. Un clip sans jour ne part pas.
+  **Placer tout seul** (`repartir`) donne un jour coché et libre à chaque clip prêt.
+- **Heure** : `heures_du_jour` prend l'heure préférée, puis l'heure la plus éloignée des
+  autres vidéos du jour, de 30 en 30 minutes entre 12:00 et 21:00 (la plage s'élargit si
+  l'heure préférée est en dehors). Il y a toujours au moins 30 minutes entre deux vidéos.
+  L'heure est celle du PC, avec le bon décalage d'été ou d'hiver pour chaque date.
+- **Vidéos d'ailleurs** : avec l'option cochée (au départ), les heures de toutes les
+  vidéos de la chaîne sont évitées, pas seulement celles des Shorts. Toute la chaîne est
+  relue à l'ouverture de la page, au clic sur **Tout programmer** et avant l'envoi si la
+  lecture a plus d'une minute, pour environ 2 unités de quota par 50 vidéos. Sans lecture
+  réussie, rien n'est confirmé ni envoyé. Un clip confirmé à moins de 30 minutes d'une
+  autre vidéo attend un nouveau clic.
+- **Heure trop proche** : YouTube publie tout de suite si la date est passée. À moins de
+  30 minutes, le clip passe plus tard le même jour, sinon au prochain jour coché libre.
+  Les autres clips gardent leur jour.
 - **Confirmation** : elle vaut pour le titre, la description, la vidéo et la chaîne
   affichés. Si l'un d'eux change avant l'envoi, le clip attend un nouveau clic.
 - **Envoi coupé à la toute fin** : Clippah cherche la vidéo parmi les 50 dernières de la
