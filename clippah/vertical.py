@@ -1147,8 +1147,10 @@ def creer_vertical(
         commande += ["-map", "[sortie]", "-map", "[son]" if son else "0:a:0?"]
         commande += ["-c:v", encodeur]
         if encodeur == "h264_amf":
-            commande += ["-b:v", "10M", "-maxrate", "14M", "-bufsize", "20M"]
-            commande += ["-quality", "quality"]
+            # « balanced » à 11 Mbit/s : aussi net que « quality » à 10 (VMAF), et un
+            # tiers plus rapide.
+            commande += ["-b:v", "11M", "-maxrate", "15M", "-bufsize", "22M"]
+            commande += ["-quality", "balanced"]
         else:
             commande += ["-preset", "medium", "-crf", "20"]
         if son:

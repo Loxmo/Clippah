@@ -643,25 +643,26 @@ def creer_verticales(
     tools = find_ffmpeg_tools()
     encodeur = encodeur_verifie(tools).name
     echecs: list[str] = []
-    # Le clip suivant est analysé (processeur) pendant que celui-ci est encodé
-    # (carte graphique). Une seule analyse et un seul encodage à la fois.
-    with ThreadPoolExecutor(1) as analyses:
+    # Les analyses (processeur) avancent une par une pendant les encodages. La carte
+    # graphique en mène deux de front ; libx264 occupe déjà tout le processeur.
+    simultanes = 2 if encodeur == "h264_amf" else 1
+    with ThreadPoolExecutor(1) as analyses, ThreadPoolExecutor(simultanes) as encodages:
 
-        def analyser(clip: Path) -> Future[None]:
-            return analyses.submit(preparer, clip, parametres, tools=tools)
+        def creer(clip: Path, analyse: Future[None]) -> None:
+            analyse.result()
+            encoder(clip, parametres, encodeur=encodeur, tools=tools)
 
-        suivante = analyser(clips[0])
-        for index, clip in enumerate(clips, start=1):
+        videos = [
+            encodages.submit(
+                creer, clip, analyses.submit(preparer, clip, parametres, tools=tools)
+            )
+            for clip in clips
+        ]
+        for index, (clip, video) in enumerate(zip(clips, videos), start=1):
             if progression:
                 progression(index, len(clips))
-            analyse = suivante
             try:
-                try:
-                    analyse.result()
-                finally:
-                    if index < len(clips):
-                        suivante = analyser(clips[index])
-                encoder(clip, parametres, encodeur=encodeur, tools=tools)
+                video.result()
             except (MediaError, OSError, ValueError) as exc:
                 echecs.append(f"{clip.stem} : {exc}")
     if echecs:

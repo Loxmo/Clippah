@@ -39,7 +39,9 @@ CADENCES = tuple(
     Fraction(texte)
     for texte in ("24000/1001", "24", "25", "30000/1001", "30", "50", "60000/1001", "60")
 )
-DEBIT = 12  # Mbit/s, conseillé par YouTube pour du 1080p à 60 images par seconde
+# Mbit/s. YouTube conseille 12 pour du 1080p à 60 images par seconde ; un de plus compense
+# le réglage « balanced », presque deux fois plus rapide que « quality » (VMAF égal).
+DEBIT = 13
 # Règles de YouTube pour les chapitres.
 CHAPITRES_MIN, CHAPITRE_DUREE_MIN = 3, 10.0
 # Chapitres proposés : peu nombreux, et coupés seulement où la VOD fait un grand saut.
@@ -425,7 +427,7 @@ def _encoder_morceau(
     commande += ["-c:v", encodeur]
     if encodeur == "h264_amf":
         commande += ["-b:v", f"{DEBIT}M", "-maxrate", f"{DEBIT + 4}M"]
-        commande += ["-bufsize", f"{DEBIT * 2}M", "-quality", "quality"]
+        commande += ["-bufsize", f"{DEBIT * 2}M", "-quality", "balanced"]
     else:
         commande += ["-preset", "veryfast", "-crf", "20"]
         commande += ["-maxrate", f"{DEBIT + 4}M", "-bufsize", f"{DEBIT * 2}M"]
