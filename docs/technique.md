@@ -331,7 +331,9 @@ Avec `mode` à `intro`, une petite intro précède le clip. `duree_intro` est sa
   la voix. Après elle, la phrase entière reste affichée si elle est lisible.
 - `ambiance` vaut `drole` (l'image rebondit et tremble, avec un « boing » calculé par FFmpeg) ou
   `sobre`.
-- L'aperçu de la page montre seulement l'image figée et la voix.
+- L'aperçu dessine l'intro sans créer la vidéo, avec les mêmes calculs que `vertical.py`. Le
+  texte est mis en lignes par `/api/voix/intro`. Sur la frise, l'intro est le premier bloc et
+  son bord droit change `duree_intro`.
 
 **Voix naturelles** : `voix_naturelles.py` télécharge Pocket TTS 4.0.1 et son modèle français dans
 `models/voix/` (248 Mo, ignoré par Git), après un clic.

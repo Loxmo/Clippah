@@ -653,6 +653,15 @@ def create_app(
             return jsonify({"erreur": str(exc)}), 503
         return send_file(io.BytesIO(son), mimetype="audio/wav")
 
+    @app.post("/api/voix/intro")
+    def api_voix_intro():
+        """Lignes du texte d'une intro, pour la montrer sans créer la vidéo."""
+        donnees = request.get_json(silent=True)
+        texte = donnees.get("texte") if isinstance(donnees, dict) else None
+        if not isinstance(texte, str) or len(texte) > voix.TEXTE_MAX:
+            return jsonify({"erreur": "texte invalide"}), 400
+        return jsonify(vertical.phrases_intro(texte))
+
     def _corps_json_stockage() -> dict[str, Any]:
         donnees = request.get_json(silent=True)
         if not isinstance(donnees, dict):

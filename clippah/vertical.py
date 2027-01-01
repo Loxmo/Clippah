@@ -458,29 +458,51 @@ def _phrase_entiere(mots: list[str]) -> tuple[list[str], int] | None:
     return meilleure if meilleure[1] >= TAILLE_RELECTURE_MIN else None
 
 
+@dataclass(frozen=True)
+class PhrasesIntro:
+    """Texte de l'intro mis en lignes ; les moments dépendent ensuite de la voix.
+
+    Chaque groupe a ses lignes, sa taille et son poids dans la lecture.
+    """
+
+    groupes: list[tuple[list[str], int, int]]
+    entiere: tuple[list[str], int] | None
+
+
+def phrases_intro(texte: str) -> PhrasesIntro:
+    """Groupes de mots montrés pendant la lecture, puis phrase entière si elle est lisible."""
+    mots = _groupes_intro(texte)
+    groupes = []
+    for groupe in mots:
+        lignes = _deux_lignes(groupe)
+        longueur = max(INTRO_CARACTERES, *map(len, lignes))
+        # Une ponctuation compte comme une petite pause.
+        poids = sum(
+            3 if c in ".,!?:;…" else c.isalnum() for c in "".join(groupe)
+        ) + len(groupe)
+        groupes.append((lignes, TAILLE_INTRO * INTRO_CARACTERES // longueur, poids))
+    seul = len(groupes) < 2
+    return PhrasesIntro(
+        groupes, None if seul else _phrase_entiere([mot for g in mots for mot in g])
+    )
+
+
 def _evenements_intro(montage: Montage, duree_voix: float, figee: float) -> list[str]:
     """Texte lu, écrit en grand et réparti sur la voix selon sa longueur."""
-    groupes = _groupes_intro(montage.voix.texte)
-    # Une ponctuation compte comme une petite pause.
-    poids = [
-        sum(3 if c in ".,!?:;…" else c.isalnum() for c in "".join(groupe)) + len(groupe)
-        for groupe in groupes
-    ]
+    phrases = phrases_intro(montage.voix.texte)
+    total = sum(poids for _, _, poids in phrases.groupes)
     debut = _avance_voix(montage, duree_voix)
     debut_voix = debut + synthese.BLANC_DEBUT
     parole = max(DUREE_MIN, duree_voix - synthese.BLANC_DEBUT - synthese.BLANC_FIN)
     textes: list[tuple[float, float, list[str], int]] = []
     lus = 0
-    for groupe, part in zip(groupes, poids):
-        lus += part
-        fin = debut_voix + parole * lus / sum(poids)
-        lignes = _deux_lignes(groupe)
-        longueur = max(INTRO_CARACTERES, *map(len, lignes))
-        textes.append((debut, fin, lignes, TAILLE_INTRO * INTRO_CARACTERES // longueur))
+    for lignes, taille, poids in phrases.groupes:
+        lus += poids
+        fin = debut_voix + parole * lus / total
+        textes.append((debut, fin, lignes, taille))
         debut = fin
-    entiere = _phrase_entiere([mot for groupe in groupes for mot in groupe])
-    if len(groupes) > 1 and entiere and figee - debut >= INTRO_RELECTURE:
-        textes.append((debut, figee, *entiere))
+    if phrases.entiere and figee - debut >= INTRO_RELECTURE:
+        textes.append((debut, figee, *phrases.entiere))
     elif textes:
         textes[-1] = (textes[-1][0], figee, *textes[-1][2:])
     evenements: list[str] = []

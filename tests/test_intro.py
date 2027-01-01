@@ -486,3 +486,22 @@ def _ecrire_son(sortie: Path) -> None:
     with wave.open(str(sortie), "wb") as son:
         son.setparams((1, 2, 16000, 0, "NONE", ""))
         son.writeframes(b"\x00\x10\x00\xf0" * 8000)
+
+
+def test_apercu_de_lintro_comme_la_video(tmp_path: Path) -> None:
+    client = create_app(tmp_path / "clips", tmp_path / "choix.csv", tmp_path / "youtube").test_client()
+    reponse = client.post("/api/voix/intro", json={"texte": PHRASE})
+    assert reponse.status_code == 200
+    phrases = reponse.get_json()
+    # La page reçoit les mêmes lignes que celles écrites dans la vidéo.
+    _, textes = _rythme(PHRASE, 1.7, 4)
+    lignes = [groupe[0] for groupe in phrases["groupes"]] + [phrases["entiere"][0]]
+    assert ["\\N".join(groupe) for groupe in lignes] == [texte for _, _, texte in textes]
+    assert all(taille > 0 and poids > 0 for _, taille, poids in phrases["groupes"])
+
+    seul = client.post("/api/voix/intro", json={"texte": "Panique !"}).get_json()
+    assert len(seul["groupes"]) == 1 and seul["entiere"] is None
+    vide = client.post("/api/voix/intro", json={"texte": ""}).get_json()
+    assert vide == {"groupes": [], "entiere": None}
+    for faux in (None, [], {"texte": 3}, {"texte": "a" * (voix.TEXTE_MAX + 1)}):
+        assert client.post("/api/voix/intro", json=faux).status_code == 400

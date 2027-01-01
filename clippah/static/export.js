@@ -130,8 +130,11 @@
   const arrondir = (valeur) => Math.round(valeur * 1000) / 1000;
   const passages = () => etat.montage.passages;
   // Un peu de vide après la fin, pour pouvoir y lâcher un clip.
-  const dureeAxe = () => dureeRestante() + Math.max(2, dureeRestante() * 0.12);
-  const pourcent = (instant) => `${(instant / dureeAxe()) * 100}%`;
+  const dureeAxe = () =>
+    axeFige || dureeFigee() + dureeRestante() + Math.max(2, dureeRestante() * 0.12);
+  const partAxe = (duree) => `${(duree / dureeAxe()) * 100}%`;
+  // Place sur la frise d'un instant du montage : l'intro passe avant les clips.
+  const pourcent = (instant) => partAxe(dureeFigee() + instant + decalageBord(instant));
   const placeDe = ({ debut, fin, duree }) =>
     window.Ordre.placer(passages(), debut, fin ?? debut + duree);
   const clipActuel = () => etat.clips[etat.index];
@@ -312,7 +315,7 @@
           const zone = document.createElement("button");
           zone.type = "button";
           zone.style.left = pourcent(a);
-          zone.style.width = pourcent(b - a);
+          zone.style.width = partAxe(b - a);
           zone.title = `Musique possible, de ${formaterTemps(a)} à ${formaterTemps(b)}`;
           zone.setAttribute("aria-label", zone.title);
           zone.addEventListener("click", () => allerMonte(a));
@@ -435,14 +438,14 @@
     if (!etat.passe.length) {
       return;
     }
-    const instant = instantMonte();
+    const instant = instantVideo();
     etat.dernier = etat.passe.pop();
     etat.montage = JSON.parse(etat.dernier);
     etat.choisi = null;
     champEnCours = null;
     boutonAnnuler.disabled = etat.passe.length === 0;
     afficherTout();
-    allerMonte(instant);
+    allerVideo(instant);
     modifier();
   }
   boutonAnnuler.addEventListener("click", annuler);
@@ -633,20 +636,28 @@
     const instant = source.currentTime;
     const monte = instantMonte();
     if (document.activeElement !== position || !source.paused) {
-      position.value = String(monte);
+      position.value = String(instantVideo());
     }
     suivreVoix();
-    temps.textContent = formaterTemps(monte);
-    pistes.style.setProperty("--tete", pourcent(borner(monte, 0, dureeRestante())));
+    const dansIntro = tempsIntro !== null;
+    temps.textContent = formaterTemps(instantVideo());
+    pistes.style.setProperty(
+      "--tete", dansIntro ? partAxe(tempsIntro) : pourcent(borner(monte, 0, dureeRestante()))
+    );
     const actif = planA(instant);
     marquerTexte(
-      etat.montage.sous_titres.find((texte) => instant >= texte.debut && instant < texte.fin),
+      etat.montage.sous_titres.find(
+        (texte) => !dansIntro && instant >= texte.debut && instant < texte.fin
+      ),
       listeTextes,
       pisteTextes
     );
     const titresVus = etat.montage.titres.filter((texte) => {
       const place = placeDe(texte);
-      return place !== null && monte >= place && monte < place + texte.fin - texte.debut;
+      return (
+        !dansIntro && place !== null &&
+        monte >= place && monte < place + texte.fin - texte.debut
+      );
     });
     marquerTexte(titresVus[0], listeTitres, pisteTitres);
     if (source.readyState < 2) {
@@ -655,7 +666,7 @@
     const mesures = etat.geometrie;
     const { largeur, hauteur } = mesures;
     const cadrage = etat.montage.plans[actif].cadrage;
-    const [zoom, decalageX, decalageY] = zoomA(monte);
+    const [zoom, decalageX, decalageY] = dansIntro ? [1, 0, 0] : zoomA(monte);
     const echelle = (toile.width / largeur) * zoom;
     dessin.setTransform(
       echelle, 0, 0, echelle,
@@ -664,8 +675,11 @@
     );
     dessinerImage(dessin, source, cadrage);
     dessin.setTransform(toile.width / largeur, 0, 0, toile.height / hauteur, 0, 0);
-    if (attenteVoix) {
-      return; // Les textes commencent avec le clip, après l'image figée.
+    if (dansIntro) {
+      if (introVoulue()) {
+        dessinerIntro(dessin, source, tempsIntro);
+      }
+      return; // Les autres textes commencent avec le clip.
     }
     const lignes = lignesA(instant);
     const milieu = mesures.hauteur_texte[cadrage] + etat.montage.decalage_texte;
@@ -682,6 +696,104 @@
       dessin.fillText(ligne, largeur / 2, y);
     });
     titresVus.forEach((titre) => dessinerTitre(titre.texte, mesures.hauteur_titre[cadrage]));
+  }
+
+  // Groupes de mots de l'intro, avec leurs moments : mêmes calculs que vertical.py.
+  function textesIntro() {
+    const { groupes, entiere } = phrasesIntro;
+    const { blancs, relecture } = etat.geometrie.intro;
+    const total = groupes.reduce((somme, [, , poids]) => somme + poids, 0);
+    const parole = Math.max(0.05, dureeVoix() - blancs[0] - blancs[1]);
+    const figee = dureeFigee();
+    let debut = avanceVoix();
+    const debutVoix = debut + blancs[0];
+    let lus = 0;
+    const textes = groupes.map(([lignes, taille, poids]) => {
+      lus += poids;
+      const texte = { debut, fin: debutVoix + (parole * lus) / total, lignes, taille };
+      debut = texte.fin;
+      return texte;
+    });
+    if (entiere && figee - debut >= relecture) {
+      textes.push({ debut, fin: figee, lignes: entiere[0], taille: entiere[1] });
+    } else if (textes.length) {
+      textes.at(-1).fin = figee;
+    }
+    return textes;
+  }
+
+  // Milieu du premier groupe de mots : un bon moment pour montrer l'intro.
+  function momentIntro() {
+    const [premier] = introVoulue() ? textesIntro() : [];
+    return premier ? (premier.debut + premier.fin) / 2 : 0;
+  }
+
+  function dessinerIntro(cible, video, t) {
+    const { largeur, hauteur, intro } = etat.geometrie;
+    const figee = dureeFigee();
+    const { ambiance, image: avecImage } = etat.montage.voix;
+    const drole = ambiance === "drole";
+    const image = avecImage ? apercuImageIntro : video;
+    const l = image.naturalWidth || image.videoWidth || image.width;
+    const h = image.naturalHeight || image.videoHeight || image.height;
+    cible.save();
+    cible.globalAlpha = borner((figee - t) / intro.fondu, 0, 1);
+    if (l && h) {
+      // Fond : l'image floutée, un peu assombrie, avec un zoom lent.
+      const remplir = Math.max(fondIntro.width / l, fondIntro.height / h);
+      const place = [
+        (fondIntro.width - l * remplir) / 2, (fondIntro.height - h * remplir) / 2,
+        l * remplir, h * remplir,
+      ];
+      dessinFondIntro.filter = "brightness(0.7)";
+      dessinFondIntro.drawImage(image, ...place); // les bords du flou sont transparents
+      dessinFondIntro.filter = "blur(7px) brightness(0.7)";
+      dessinFondIntro.drawImage(image, ...place);
+      const zoom = 1 + (0.1 * t) / figee;
+      cible.drawImage(
+        fondIntro, (largeur * (1 - zoom)) / 2, (hauteur * (1 - zoom)) / 2,
+        largeur * zoom, hauteur * zoom
+      );
+      const tenir = Math.min(intro.image[0] / l, intro.image[1] / h);
+      const [x, y] = [(-l * tenir) / 2, (-h * tenir) / 2];
+      cible.save();
+      cible.translate(largeur / 2, intro.image_y);
+      if (drole) {
+        cible.translate(
+          14 * Math.sin(41 * t) * Math.exp(-3.5 * t),
+          1300 * Math.exp(-11 * t) * Math.cos(13 * t)
+        );
+        cible.rotate(
+          0.07 * Math.sin(17 * t) * Math.exp(-2.2 * t) + 0.012 * Math.sin(1.8 * t)
+        );
+      }
+      cible.strokeStyle = "#fff";
+      cible.lineWidth = intro.bord;
+      cible.strokeRect(
+        x - intro.bord / 2, y - intro.bord / 2, l * tenir + intro.bord, h * tenir + intro.bord
+      );
+      cible.drawImage(image, x, y, l * tenir, h * tenir);
+      cible.restore();
+    }
+    const texte = textesIntro().find(({ debut, fin }) => t >= debut && t < fin);
+    if (texte) {
+      const ecoule = (t - texte.debut) * 1000;
+      const agrandi = ecoule < 70 ? 0.7 + (0.38 * ecoule) / 70 : 1.08 - (0.08 * (ecoule - 70)) / 60;
+      cible.translate(largeur / 2, intro.texte_y);
+      const echelle = drole && ecoule < 130 ? agrandi : 1;
+      cible.scale(echelle, echelle);
+      cible.font = policeDessin("police", texte.taille);
+      cible.textAlign = "center";
+      cible.textBaseline = "middle";
+      cible.lineJoin = "round";
+      cible.lineWidth = 20;
+      cible.strokeStyle = "#000";
+      cible.fillStyle = "#fff";
+      const hautLigne = (index) => (index - (texte.lignes.length - 1) / 2) * texte.taille;
+      texte.lignes.forEach((ligne, index) => cible.strokeText(ligne, 0, hautLigne(index)));
+      texte.lignes.forEach((ligne, index) => cible.fillText(ligne, 0, hautLigne(index)));
+    }
+    cible.restore();
   }
 
   // Le texte affiché est mis en avant dans son onglet et sur la frise.
@@ -739,9 +851,23 @@
       : 0;
   }
 
+  // Instant de la vidéo créée, intro comprise.
+  const instantVideo = () => tempsIntro ?? dureeFigee() + instantMonte();
+
+  function allerVideo(instant) {
+    const figee = dureeFigee();
+    allerMonte(instant - figee);
+    if (instant < figee) {
+      source.pause();
+      tempsIntro = Math.max(0, instant);
+    }
+    dessiner();
+  }
+
   function allerMonte(instant) {
     montrerFinale(false);
-    arreterAttente();
+    arreterIntro();
+    tempsIntro = null;
     const { rang, base } = window.Ordre.lieu(
       passages(), borner(instant, 0, Math.max(0, dureeRestante() - 0.05))
     );
@@ -766,11 +892,22 @@
   const nomCourt = (clip) => clip.titre || clip.phrase || nomLisible(clip);
   const nomClip = (base) => clipDe(base)?.nom || nomCourt(clipActuel());
 
+  let figeeListes = 0;
+
   function majDuree() {
-    const axe = dureeAxe();
-    position.max = String(axe);
+    const figee = dureeFigee();
+    if (tempsIntro !== null) {
+      tempsIntro = figee ? Math.min(tempsIntro, figee - 0.01) : null;
+    }
+    position.max = String(dureeAxe());
     dureeFinale.textContent = `/ ${formaterTemps(dureeVideo())}`;
     ongletTikTok.majDuree();
+    const listes = [listePlans, listeTextes, listeTitres];
+    if (figee !== figeeListes && !listes.some((l) => l.contains(document.activeElement))) {
+      figeeListes = figee; // les temps des listes comptent l'intro
+      afficherPlans();
+      afficherTextes();
+    }
     afficherFrise();
   }
 
@@ -788,7 +925,7 @@
       ...Array.from({ length: Math.ceil(axe / pas) }, (_, index) => {
         const repere = document.createElement("span");
         const secondes = index * pas;
-        repere.style.left = pourcent(secondes);
+        repere.style.left = partAxe(secondes);
         repere.textContent = `${Math.floor(secondes / 60)}:${String(secondes % 60).padStart(2, "0")}`;
         return repere;
       })
@@ -810,13 +947,14 @@
     const garde = pisteVideo.contains(actif) ? objets.get(actif) : null;
     const places = window.Ordre.debuts(passages());
     pisteVideo.replaceChildren(
+      ...blocIntro(),
       ...passages().map((morceau, rang) => {
         const duree = morceau.fin - morceau.debut;
         const bloc = document.createElement("button");
         bloc.type = "button";
         bloc.className = "morceau";
         bloc.style.left = pourcent(places[rang]);
-        bloc.style.width = pourcent(duree);
+        bloc.style.width = partAxe(duree);
         const nom = document.createElement("span");
         nom.textContent = nomClip(morceau.debut);
         bloc.append(document.createElement("canvas"), nom);
@@ -824,7 +962,9 @@
         bloc.setAttribute("aria-label", `Clip ${rang + 1} : ${nom.textContent}`);
         bloc.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight Delete");
         objets.set(bloc, morceau);
-        rendreMobile(bloc, { sorte: "passages", objet: morceau, nom: nom.textContent });
+        rendreMobile(
+          bloc, { sorte: "passages", objet: morceau, nom: nom.textContent }, ["gauche", "droit"]
+        );
         bloc.addEventListener("click", (evenement) => {
           if (vientDeGlisser()) {
             return;
@@ -851,6 +991,41 @@
     dessinerVignettes();
   }
 
+  // Premier bloc de la frise, quand la voix est lue avant les clips.
+  function blocIntro() {
+    if (!voixAvant()) {
+      return [];
+    }
+    const { voix } = etat.montage;
+    const bloc = document.createElement("button");
+    bloc.type = "button";
+    bloc.className = "morceau intro";
+    bloc.style.left = "0";
+    bloc.style.width = partAxe(dureeFigee());
+    const nom = document.createElement("span");
+    nom.textContent = introVoulue() ? "Intro" : "Voix";
+    bloc.append(document.createElement("canvas"), nom);
+    bloc.title = `${nom.textContent}, ${formaterTemps(dureeFigee())}`;
+    bloc.setAttribute("aria-label", `${nom.textContent} : ${voix.texte}`);
+    bloc.setAttribute("aria-keyshortcuts", "Delete");
+    objets.set(bloc, voix);
+    if (introVoulue()) {
+      rendreMobile(bloc, { sorte: "voix", objet: voix, fixe: true }, ["droit"]);
+    }
+    bloc.addEventListener("click", (evenement) => {
+      if (vientDeGlisser()) {
+        return;
+      }
+      choisir("voix", voix);
+      ouvrirOnglet("voix");
+      chargerVoix();
+      if (evenement.detail) {
+        allerVideo(Math.min(instantAxe(evenement), dureeFigee() - 0.01));
+      }
+    });
+    return [bloc];
+  }
+
   // Change les morceaux en gardant la lecture sur la même image quand c'est possible.
   function changerPassages(suite, choisi) {
     if (window.Ordre.total(suite) < 1) {
@@ -859,6 +1034,7 @@
     }
     const courant = passages()[etat.rang];
     const instant = instantMonte();
+    const intro = tempsIntro;
     etat.montage.passages = suite;
     etat.choisi = choisi ? { sorte: "passages", objet: choisi } : null;
     etat.rang = suite.indexOf(courant);
@@ -866,6 +1042,9 @@
       etat.rang < 0 || source.currentTime < courant.debut || source.currentTime > courant.fin
     ) {
       allerMonte(instant);
+    }
+    if (intro !== null) {
+      allerVideo(intro); // l'intro montre le nouveau premier clip
     }
     afficherPlans();
     afficherTextes();
@@ -944,7 +1123,7 @@
       ligne = ligne < 0 ? lignes.length : ligne;
       lignes[ligne] = place + duree;
       bloc.style.left = pourcent(place);
-      bloc.style.width = pourcent(duree);
+      bloc.style.width = partAxe(duree);
       bloc.style.setProperty("--ligne", ligne);
     });
     piste.style.setProperty("--lignes", Math.max(1, lignes.length));
@@ -956,7 +1135,7 @@
     bloc.type = "button";
     bloc.dataset.sorte = sorte;
     bloc.textContent = texte;
-    bloc.title = `${formaterTemps(place)} : ${texte}`;
+    bloc.title = `${formaterTemps(dureeFigee() + place)} : ${texte}`;
     bloc.classList.toggle("choisi", estChoisi(objet));
     objets.set(bloc, objet);
     bloc.addEventListener("click", () => {
@@ -981,7 +1160,9 @@
           ouvrirOnglet(onglet);
           allerMonte(place);
         });
-        rendreMobile(resultat.bloc, { sorte, objet: effet, nom }, sorte === "zooms");
+        // Un petit son commence toujours à son début : seule sa fin se tire.
+        const bords = sorte === "zooms" ? ["gauche", "droit"] : ["droit"];
+        rendreMobile(resultat.bloc, { sorte, objet: effet, nom }, bords);
         return [resultat];
       });
     const parPlace = (a, b) => a.place - b.place;
@@ -996,7 +1177,10 @@
               modifierTexte(listeTitres, texte);
             }
           );
-          rendreMobile(resultat.bloc, { sorte: "titres", objet: texte, nom: texte.texte }, true);
+          rendreMobile(
+            resultat.bloc, { sorte: "titres", objet: texte, nom: texte.texte },
+            ["gauche", "droit"]
+          );
           return resultat;
         }),
         ...effets("zooms", zooms, ZOOMS, "cadrage"),
@@ -1006,17 +1190,27 @@
       pisteTextes,
       textes
         .flatMap((texte) =>
-          window.Ordre.parties(passages(), texte.debut, texte.fin).map(([place, fin]) =>
-            creerBloc("sous_titres", texte, texte.texte, place, fin - place, () => {
-              ouvrirOnglet("textes");
-              modifierTexte(listeTextes, texte);
-            })
-          )
+          window.Ordre.parties(passages(), texte.debut, texte.fin).map(([place, fin]) => {
+            const resultat = creerBloc(
+              "sous_titres", texte, texte.texte, place, fin - place, () => {
+                ouvrirOnglet("textes");
+                modifierTexte(listeTextes, texte);
+              }
+            );
+            // Un sous-titre coupé en deux n'a pas de bord à tirer.
+            if (fin - place > texte.fin - texte.debut - 0.01) {
+              rendreMobile(
+                resultat.bloc, { sorte: "sous_titres", objet: texte, fixe: true },
+                ["gauche", "droit"]
+              );
+            }
+            return resultat;
+          })
         )
         .sort(parPlace)
     );
     const fond = musique
-      ? [creerBloc("musique", "musique", `♪ ${musique}`, 0, dureeRestante(), () => ouvrirOnglet("musique"))]
+      ? [creerBloc("musique", "musique", `♪ ${musique}`, -dureeFigee(), dureeVideo(), () => ouvrirOnglet("musique"))]
       : [];
     ranger(pisteSons, [...fond, ...effets("sons", sons, SONS, "musique").sort(parPlace)]);
     element("nombre-textes").textContent = textesMontes(textes).length || "";
@@ -1026,6 +1220,7 @@
   /* Glisser et déposer, à la souris ou au doigt */
 
   let prise = null;
+  let axeFige = 0; // durée de la frise pendant qu'on tire un bord
   let finGlisse = 0;
   const vientDeGlisser = () => performance.now() - finGlisse < 50;
 
@@ -1038,29 +1233,46 @@
     ) {
       return null;
     }
-    return borner(((clientX - left) / width) * dureeAxe(), 0, dureeAxe());
+    return Math.max(0, ((clientX - left) / width) * dureeAxe() - dureeFigee());
   }
 
-  function rendreMobile(bloc, quoi, extensible = false) {
-    bloc.classList.add("mobile");
+  // Instant de la vidéo créée à cet endroit de la frise.
+  function instantAxe({ clientX }) {
+    const { left, width } = pisteVideo.getBoundingClientRect();
+    return Math.max(0, ((clientX - left) / width) * dureeAxe());
+  }
+
+  // « fixe » : le bloc ne se déplace pas, seuls ses bords se tirent.
+  function rendreMobile(bloc, quoi, bords = []) {
+    bloc.classList.toggle("mobile", !quoi.fixe);
     bloc.addEventListener("pointerdown", (evenement) => {
       if (evenement.button !== 0) {
         return;
       }
-      const { left, right } = bloc.getBoundingClientRect();
+      const { left, right, width } = bloc.getBoundingClientRect();
+      const prisable = Math.min(10, width / 4);
+      const bord = bords.find((cote) =>
+        cote === "gauche"
+          ? evenement.clientX - left < prisable
+          : right - evenement.clientX < prisable
+      );
+      if (quoi.fixe && !bord) {
+        return;
+      }
       prise = {
         ...quoi,
         x: evenement.clientX,
         y: evenement.clientY,
         ecart: quoi.objet ? evenement.clientX - left : 0,
-        // Le bord droit d'un texte ou d'un zoom change sa durée.
-        etirer: extensible && right - evenement.clientX < 10,
+        bord,
         parti: false,
       };
     });
-    if (extensible) {
-      bloc.classList.add("extensible");
-    }
+    bords.forEach((cote) => {
+      const poignee = document.createElement("i");
+      poignee.className = `bord ${cote}`;
+      bloc.append(poignee);
+    });
   }
 
   function suivreGlisse(evenement) {
@@ -1068,13 +1280,20 @@
       return;
     }
     const { clientX: x, clientY: y } = evenement;
-    if (!prise.parti && Math.hypot(x - prise.x, y - prise.y) < 5) {
+    if (!prise.parti && Math.hypot(x - prise.x, y - prise.y) < (prise.bord ? 2 : 5)) {
+      return;
+    }
+    if (prise.bord) {
+      if (!prise.parti) {
+        prendreBord();
+      }
+      tirerBord(evenement);
       return;
     }
     prise.parti = true;
     document.body.classList.add("glisse");
     const instant = instantSouris(evenement);
-    fantome.hidden = Boolean(prise.etirer);
+    fantome.hidden = false;
     fantome.textContent = prise.nom;
     fantome.style.translate = `${x + 12}px ${y + 12}px`;
     pistes.classList.toggle("accueille", instant !== null);
@@ -1085,7 +1304,7 @@
       depot.style.left = pourcent(
         clip
           ? bornes[window.Ordre.rangDepose(passages(), instant)]
-          : prise.etirer ? instant : debutDepose(instant)
+          : debutDepose(instant)
       );
     }
   }
@@ -1100,6 +1319,10 @@
   function finirGlisse(evenement) {
     const quoi = prise;
     if (!quoi) {
+      return;
+    }
+    if (quoi.bord && quoi.parti) {
+      lacherBord();
       return;
     }
     const instant =
@@ -1123,8 +1346,6 @@
       deplacerMorceau(quoi.objet, window.Ordre.rangDepose(passages(), instant));
     } else if (quoi.poser) {
       quoi.poser(debut);
-    } else if (quoi.etirer) {
-      etirer(quoi.objet, instant);
     } else {
       deplacerBloc(quoi, debut);
     }
@@ -1149,14 +1370,132 @@
     modifier();
   }
 
-  function etirer(objet, instant) {
-    const duree = arrondir(Math.max(0.3, Math.min(instant, dureeRestante()) - placeDe(objet)));
+  /* Bords des blocs : le montage change pendant le geste, et s'enregistre à la fin */
+
+  const DUREE_MIN_BLOC = 0.3;
+
+  // Pendant le geste, le bord gauche d'un clip suit la souris et la suite ne bouge pas.
+  function decalageBord(instant) {
+    if (prise?.bord !== "gauche" || !prise.parti || prise.sorte !== "passages") {
+      return 0;
+    }
+    const { objet, depart } = prise;
+    return instant >= depart.place - 0.001
+      ? Math.max(objet.debut - depart.debut, -depart.place - dureeFigee())
+      : 0;
+  }
+
+  function prendreBord() {
+    const { sorte, objet } = prise;
+    source.pause();
+    arreterIntro();
+    axeFige = dureeAxe(); // l'échelle ne change pas sous la souris
+    const place =
+      sorte === "passages"
+        ? window.Ordre.debuts(passages())[passages().indexOf(objet)]
+        : placeDe(objet);
+    const { debut, fin, duree = fin - debut } = objet;
+    prise.depart = { debut, fin: fin ?? debut + duree, duree, place, figee: dureeFigee() };
+    prise.parti = true;
+    document.body.classList.add("glisse", "tire");
+    choisir(sorte, objet);
+  }
+
+  function tirerBord({ clientX, clientY }) {
+    const { sorte, objet, x } = prise;
+    const ecart = ((clientX - x) / pisteVideo.getBoundingClientRect().width) * dureeAxe();
+    const duree = { passages: tirerClip, voix: tirerIntro, sous_titres: tirerSousTitre };
+    const montree = (duree[sorte] || tirerBloc)(objet, prise, ecart);
+    fantome.hidden = false;
+    fantome.textContent = `${formaterNombre(montree)} s`;
+    fantome.style.translate = `${clientX + 12}px ${clientY + 12}px`;
+    majDuree();
+    dessiner();
+  }
+
+  // Un clip s'allonge tant qu'il reste de sa vidéo, et montre l'image de son bord.
+  function tirerClip(objet, { bord, depart }, ecart) {
+    const clip = clipsReserve().findLast(({ debut }) => depart.debut >= debut - 0.01);
+    const autres = dureeRestante() - (objet.fin - objet.debut);
+    const mini = Math.max(DUREE_MIN_MORCEAU, 1 - autres);
+    if (bord === "gauche") {
+      objet.debut = arrondir(
+        borner(depart.debut + ecart, Math.min(clip.debut, depart.debut), depart.fin - mini)
+      );
+    } else {
+      objet.fin = arrondir(
+        borner(depart.fin + ecart, depart.debut + mini, Math.max(clip.fin, depart.fin))
+      );
+    }
+    tempsIntro = null;
+    etat.rang = passages().indexOf(objet);
+    source.currentTime =
+      bord === "gauche" ? objet.debut : Math.max(objet.debut, objet.fin - 0.05);
+    return objet.fin - objet.debut;
+  }
+
+  function tirerIntro(voix, { depart }, ecart) {
+    const voulue = Math.round((depart.figee + ecart) * 10) / 10;
+    voix.duree_intro = borner(voulue, Number(dureeIntro.min), Number(dureeIntro.max));
+    dureeIntro.value = String(voix.duree_intro);
+    afficherReglagesVoix();
+    return dureeFigee();
+  }
+
+  // Un sous-titre reste dans son clip, sans recouvrir ses voisins.
+  function tirerSousTitre(objet, { bord, depart }, ecart) {
+    const morceau = passages().find((p) => p.debut <= depart.debut && depart.debut < p.fin);
+    const autres = etat.montage.sous_titres.filter((texte) => texte !== objet);
+    const mini = Math.min(DUREE_MIN_BLOC, depart.duree);
+    if (bord === "gauche") {
+      const avant = autres.filter(({ fin }) => fin <= depart.debut + 0.01).map(({ fin }) => fin);
+      const limite = Math.min(depart.debut, Math.max(morceau.debut, ...avant));
+      objet.debut = arrondir(borner(depart.debut + ecart, limite, depart.fin - mini));
+    } else {
+      const apres = autres
+        .filter(({ debut }) => debut >= depart.fin - 0.01).map(({ debut }) => debut);
+      const limite = Math.max(depart.fin, Math.min(morceau.fin, ...apres));
+      objet.fin = arrondir(borner(depart.fin + ecart, depart.debut + mini, limite));
+    }
+    return objet.fin - objet.debut;
+  }
+
+  // Textes, zooms et sons : ils peuvent passer d'un clip à l'autre.
+  function tirerBloc(objet, { sorte, bord, depart }, ecart) {
+    const maxi = { zooms: 60, sons: SONS[objet.sorte]?.duree }[sorte] ?? Infinity;
+    const mini = Math.min(DUREE_MIN_BLOC, depart.duree);
+    let { place, duree } = depart;
+    if (bord === "gauche") {
+      const fin = place + duree;
+      place = borner(place + ecart, Math.max(0, fin - maxi), fin - mini);
+      duree = fin - place;
+      objet.debut = arrondir(window.Ordre.lieu(passages(), place).base);
+    } else {
+      const reste = Math.max(mini, Math.min(maxi, dureeRestante() - place));
+      duree = borner(duree + ecart, mini, reste);
+    }
     if (objet.duree === undefined) {
       objet.fin = arrondir(objet.debut + duree);
     } else {
-      objet.duree = duree;
+      objet.duree = arrondir(duree);
     }
+    return duree;
+  }
+
+  function lacherBord() {
+    const { sorte } = prise;
+    prise = null;
+    axeFige = 0;
+    fantome.hidden = true;
+    document.body.classList.remove("glisse", "tire");
+    finGlisse = performance.now();
+    if (!["passages", "voix"].includes(sorte)) {
+      etat.montage[sorte].sort((a, b) => a.debut - b.debut);
+    }
+    afficherPlans();
     afficherTextes();
+    afficherReglagesVoix();
+    demanderVignettes();
     modifier();
   }
 
@@ -1340,7 +1679,7 @@
         ...donnees.sous_titres.filter((texte) => texte.debut >= debut - 0.01),
       ],
     });
-    const instant = instantMonte();
+    const instant = instantVideo();
     etat.montage = completer(etat.montage);
     etat.passe = etat.passe.map((avant) => JSON.stringify(completer(JSON.parse(avant))));
     etat.dernier = JSON.stringify(etat.montage);
@@ -1351,7 +1690,7 @@
     chargerSource(donnees.source_url);
     afficherReserve();
     afficherTout();
-    allerMonte(instant);
+    allerVideo(instant);
     modifier();
     afficherMessage(`« ${nom} » est prêt : glisse-le sur la frise.`);
   }
@@ -1362,6 +1701,7 @@
   const videoVignettes = document.createElement("video");
   videoVignettes.muted = true;
   videoVignettes.preload = "auto";
+  const imageIntro = document.createElement("canvas"); // première image, pour le bloc de l'intro
   const vignettes = new Map(); // instant de la base → image
   let signatureVignettes = "";
   let minuteurVignettes = 0;
@@ -1382,7 +1722,8 @@
 
   async function faireVignettes() {
     const { plans, centre_jeu: jeu, centre_camera: camera } = etat.montage || {};
-    const signature = JSON.stringify([videoVignettes.src, plans, jeu, camera]);
+    const premier = etat.montage && voixAvant() ? passages()[0].debut : null;
+    const signature = JSON.stringify([videoVignettes.src, plans, jeu, camera, premier]);
     if (!plans || signature === signatureVignettes) {
       return;
     }
@@ -1394,6 +1735,9 @@
         instants.push(t);
       }
     });
+    if (premier !== null) {
+      instants.unshift(premier);
+    }
     const neuves = new Map();
     for (const instant of instants) {
       const lue = await new Promise((fini) => {
@@ -1413,6 +1757,12 @@
       }
       if (!lue || videoVignettes.readyState < 2) {
         continue;
+      }
+      if (instant === premier) {
+        imageIntro.width = 480;
+        imageIntro.height = (480 * videoVignettes.videoHeight) / videoVignettes.videoWidth;
+        imageIntro.getContext("2d")
+          .drawImage(videoVignettes, 0, 0, imageIntro.width, imageIntro.height);
       }
       const image = document.createElement("canvas");
       [image.width, image.height] = VIGNETTE.map((taille) => taille * 2);
@@ -1440,6 +1790,10 @@
       }
     });
     [...pisteVideo.children].forEach((bloc) => {
+      if (bloc.classList.contains("intro")) {
+        dessinerVignetteIntro(bloc);
+        return;
+      }
       const { debut, fin } = objets.get(bloc);
       const clip = clipsReserve().findLast((candidat) => debut >= candidat.debut - 0.01);
       const images = instants.filter((t) => t >= clip.debut - 0.01 && t < clip.fin);
@@ -1460,6 +1814,29 @@
         cible.drawImage(vignettes.get(proche), x, 0, largeur, bande.height);
       }
     });
+  }
+
+  function dessinerVignetteIntro(bloc) {
+    const { width, height } = bloc.getBoundingClientRect();
+    const image = document.createElement("canvas");
+    [image.width, image.height] = VIGNETTE.map((taille) => taille * 2);
+    if (!width) {
+      return;
+    }
+    if (introVoulue()) {
+      const cible = image.getContext("2d");
+      cible.scale(image.width / etat.geometrie.largeur, image.height / etat.geometrie.hauteur);
+      dessinerIntro(cible, imageIntro, momentIntro());
+    } else if (vignettes.has(passages()[0].debut)) {
+      image.getContext("2d").drawImage(vignettes.get(passages()[0].debut), 0, 0);
+    }
+    const bande = bloc.querySelector("canvas");
+    bande.width = Math.round(width);
+    bande.height = Math.round(height);
+    const largeur = (bande.height * VIGNETTE[0]) / VIGNETTE[1];
+    for (let x = 0; x < bande.width; x += largeur) {
+      bande.getContext("2d").drawImage(image, x, 0, largeur, bande.height);
+    }
   }
   new ResizeObserver(() => {
     if (etat.montage) {
@@ -1553,6 +1930,7 @@
 
   function afficherPlans() {
     const plans = etat.montage.plans;
+    const avant = dureeFigee(); // les temps affichés sont ceux de la vidéo créée
     listePlans.textContent = "";
     plans
       .map((plan, index) => ({
@@ -1567,14 +1945,14 @@
         if (debutDeClip(plan)) {
           const debut = document.createElement("span");
           debut.className = "debut-fixe";
-          debut.textContent = rang === 0 ? "Au début" : `À ${formaterTemps(place)}`;
+          debut.textContent = rang === 0 ? "Au début" : `À ${formaterTemps(avant + place)}`;
           ligne.append(debut);
         } else {
           ligne.append(
-            champTemps(place, `Début de la partie ${rang + 1}, en secondes`, (valeur) => {
+            champTemps(avant + place, `Début de la partie ${rang + 1}, en secondes`, (valeur) => {
               plan.debut = arrondir(
                 borner(
-                  plan.debut + valeur - place,
+                  plan.debut + valeur - avant - place,
                   plans[index - 1].debut + DUREE_MIN_PLAN,
                   finPlan(index) - DUREE_MIN_PLAN
                 )
@@ -1673,12 +2051,13 @@
 
   function remplirTextes(conteneur, textes, nom) {
     conteneur.textContent = "";
+    const avant = dureeFigee();
     textesMontes(textes).forEach(({ texte, place }, index) => {
       const ligne = document.createElement("li");
       const numero = index + 1;
       const debut = document.createElement("span");
       debut.className = "debut-fixe";
-      debut.textContent = formaterTemps(place);
+      debut.textContent = formaterTemps(avant + place);
       const champ = document.createElement("textarea");
       champ.rows = 1;
       champ.maxLength = 500;
@@ -1700,16 +2079,16 @@
       const temps = document.createElement("div");
       temps.className = "temps-texte";
       temps.append(
-        champTemps(place, `Début du ${nom} ${numero}, en secondes`, (valeur) => {
-          const avance = texte.debut + valeur - place;
+        champTemps(avant + place, `Début du ${nom} ${numero}, en secondes`, (valeur) => {
+          const avance = texte.debut + valeur - avant - place;
           const morceau = passages().find((p) => p.debut <= avance && avance < p.fin);
           const mini = morceau ? 0 : texte.debut;
           texte.debut = arrondir(borner(avance, mini, texte.fin - 0.1));
           modifier();
         }),
         "à",
-        champTemps(place + texte.fin - texte.debut, `Fin du ${nom} ${numero}, en secondes`, (valeur) => {
-          texte.fin = arrondir(borner(texte.debut + valeur - place, texte.debut + 0.1, etat.duree + 59));
+        champTemps(avant + place + texte.fin - texte.debut, `Fin du ${nom} ${numero}, en secondes`, (valeur) => {
+          texte.fin = arrondir(borner(texte.debut + valeur - avant - place, texte.debut + 0.1, etat.duree + 59));
           modifier();
         })
       );
@@ -1800,8 +2179,15 @@
   let lectureVoix = ""; // réglages de la lecture chargée, pour savoir si elle est à jour
   let minuteurVoix = 0;
   let minuteurNaturelles = 0;
-  let minuteurIntro = 0; // silence avant ou après la voix, pendant l'aperçu d'une intro
-  let attenteVoix = false; // la voix est lue sur l'image figée, avant le clip
+  const apercuImageIntro = element("apercu-image-intro");
+  const fondIntro = document.createElement("canvas");
+  fondIntro.width = 270;
+  fondIntro.height = 480;
+  const dessinFondIntro = fondIntro.getContext("2d");
+  let tempsIntro = null; // instant dans l'intro, si la lecture y est
+  let introLue = false; // l'intro est en train d'être lue
+  let phrasesIntro = { groupes: [], entiere: null };
+  let textePhrases = "";
 
   function direVoix(texte, erreur = false) {
     etatVoix.textContent = texte;
@@ -1855,7 +2241,7 @@
     lecteurVoix.volume = volume;
     const presente = texte.trim() !== "";
     boutonEcouterVoix.disabled = !presente;
-    // Lue avant le clip, elle n'a pas de place sur la frise.
+    // Lue avant les clips, elle est dans leur piste : voir blocIntro.
     element("nom-piste-voix").hidden = !presente || avant;
     pisteVoix.hidden = !presente || avant;
     pisteVoix.textContent = "";
@@ -1864,7 +2250,7 @@
       bloc.type = "button";
       const place = placeVoix();
       bloc.style.left = pourcent(place);
-      bloc.style.width = pourcent(Math.min(dureeVoix(), dureeRestante() - place));
+      bloc.style.width = partAxe(Math.min(dureeVoix(), dureeRestante() - place));
       bloc.textContent = texte;
       bloc.title = `${formaterTemps(place)} : ${texte}`;
       bloc.setAttribute("aria-label", `Modifier la voix : ${texte}`);
@@ -1906,15 +2292,44 @@
 
   function afficherImageIntro() {
     const { image } = etat.montage.voix;
-    const apercu = element("apercu-image-intro");
-    apercu.hidden = !image;
+    apercuImageIntro.hidden = !image;
     if (image) {
-      apercu.src = `${clipActuel().intro_url}?v=${Date.now()}`;
+      apercuImageIntro.src = `${clipActuel().intro_url}?v=${Date.now()}`;
     } else {
-      apercu.removeAttribute("src");
+      apercuImageIntro.removeAttribute("src");
     }
     element("nom-image-intro").textContent = image ? "Image" : "Image : celle du clip";
     element("btn-retirer-image-intro").hidden = !image;
+  }
+
+  apercuImageIntro.addEventListener("load", montrerIntro);
+
+  function montrerIntro() {
+    if (etat.montage) {
+      dessinerVignettes();
+      dessiner();
+    }
+  }
+
+  // Le serveur met le texte en lignes, comme pour la vidéo créée.
+  async function demanderPhrases() {
+    const texte = etat.montage.voix.texte.trim();
+    if (texte === textePhrases) {
+      return;
+    }
+    textePhrases = texte;
+    try {
+      const phrases = await demander(page.dataset.introVoixUrl, {
+        method: "POST", corps: { texte },
+      });
+      if (texte === textePhrases) {
+        phrasesIntro = phrases;
+        montrerIntro();
+      }
+    } catch (erreur) {
+      textePhrases = "";
+      direVoix(`Texte de l'intro non affiché : ${erreur.message}.`, true);
+    }
   }
 
   function afficherVoix() {
@@ -1945,7 +2360,8 @@
     ambianceIntro.value = ambiance;
     dureeIntro.value = String(etat.montage.voix.duree_intro);
     afficherImageIntro();
-    arreterAttente();
+    demanderPhrases();
+    arreterIntro();
     lecteurVoix.pause();
     direVoix("");
     afficherReglagesVoix();
@@ -2074,7 +2490,7 @@
   });
 
   function changerVoix() {
-    arreterAttente();
+    arreterIntro();
     Object.assign(etat.montage.voix, {
       texte: texteVoix.value,
       nom: choixVoix.value,
@@ -2087,6 +2503,12 @@
     });
     afficherReglagesVoix();
     modifier();
+    demanderPhrases().then(() => {
+      // On voit ce qu'on règle : au tout début, l'image n'est pas encore arrivée.
+      if (etat.montage && introVoulue() && !introLue && source.paused && !(tempsIntro > 0.05)) {
+        allerVideo(momentIntro());
+      }
+    });
     window.clearTimeout(minuteurVoix);
     minuteurVoix = window.setTimeout(preparerVoix, 900);
   }
@@ -2153,7 +2575,7 @@
     if (!etat.montage) {
       return;
     }
-    if (attenteVoix) {
+    if (tempsIntro !== null) {
       return;
     }
     if (voixAvant()) {
@@ -2175,49 +2597,86 @@
     }
   }
 
-  // Lit la voix sur l'image figée ; le clip démarre quand elle a fini.
-  function lancerAttente() {
-    allerMonte(0);
-    attenteVoix = true;
+  // Lit l'intro depuis l'endroit choisi ; les clips démarrent quand elle a fini.
+  async function lancerIntro() {
+    introLue = true;
     element("lecture-libelle").textContent = "Pause";
-    lecteurVoix.currentTime = 0;
-    minuteurIntro = window.setTimeout(
-      () => lecteurVoix.play().catch(arreterAttente), avanceVoix() * 1000
-    );
-    if (lecteurMusique.hasAttribute("src")) {
-      lecteurMusique.volume = etat.montage.volume_musique * etat.geometrie.volume_sous_voix;
-      lecteurMusique.currentTime = 0;
-      lecteurMusique.play().catch(() => {});
-    }
-    dessiner();
-  }
-
-  function arreterAttente() {
-    if (!attenteVoix) {
+    const montage = etat.montage;
+    await preparerVoix(); // sans voix, l'intro se lit quand même
+    if (!introLue || etat.montage !== montage || tempsIntro === null) {
       return;
     }
-    attenteVoix = false;
-    window.clearTimeout(minuteurIntro);
+    if (tempsIntro < 0.05 && introVoulue() && montage.voix.ambiance === "drole") {
+      jouerBoing();
+    }
+    if (lecteurMusique.hasAttribute("src")) {
+      const { duration } = lecteurMusique;
+      lecteurMusique.volume = montage.volume_musique * etat.geometrie.volume_sous_voix;
+      lecteurMusique.currentTime = Number.isFinite(duration) ? tempsIntro % duration : tempsIntro;
+      lecteurMusique.play().catch(() => {});
+    }
+    const depart = performance.now() - tempsIntro * 1000;
+    const suite = () => {
+      if (!introLue) {
+        return;
+      }
+      tempsIntro = Math.max(0, (performance.now() - depart) / 1000);
+      if (tempsIntro >= dureeFigee()) {
+        // L'aperçu est déjà sur la première image des clips.
+        introLue = false;
+        tempsIntro = null;
+        source.play().catch(arreterLecture);
+        return;
+      }
+      const ecoule = tempsIntro - avanceVoix();
+      if (lecteurVoix.paused && voixPrete() && ecoule >= 0 && ecoule < dureeVoix() - 0.05) {
+        lecteurVoix.currentTime = ecoule;
+        lecteurVoix.play().catch(() => {});
+      }
+      dessiner();
+      window.requestAnimationFrame(suite);
+    };
+    suite();
+  }
+
+  function arreterLecture() {
     lecteurVoix.pause();
     lecteurMusique.pause();
     element("lecture-libelle").textContent = "Lire";
-    dessiner();
   }
-  lecteurVoix.addEventListener("ended", () => {
-    if (attenteVoix) {
-      minuteurIntro = window.setTimeout(() => {
-        arreterAttente();
-        source.play().catch(() => {});
-      }, Math.max(0, dureeFigee() - avanceVoix() - dureeVoix()) * 1000);
+
+  function arreterIntro() {
+    if (introLue) {
+      introLue = false;
+      arreterLecture();
     }
-  });
+  }
+
+  // Même petit son que SON_INTRO dans vertical.py.
+  let audioBoing = null;
+  function jouerBoing() {
+    audioBoing ||= new AudioContext();
+    const { sampleRate } = audioBoing;
+    const son = audioBoing.createBuffer(1, sampleRate / 2, sampleRate);
+    son.getChannelData(0).forEach((_, index, donnees) => {
+      const t = index / sampleRate;
+      donnees[index] =
+        0.28 * Math.sin(2 * Math.PI * (260 * t + 1100 * t * t) + 4 * Math.sin(2 * Math.PI * 19 * t)) *
+        Math.exp(-9 * t) * Math.min(1, t * 200);
+    });
+    const lecture = audioBoing.createBufferSource();
+    lecture.buffer = son;
+    lecture.connect(audioBoing.destination);
+    lecture.start();
+  }
 
   boutonEcouterVoix.addEventListener("click", async () => {
     boutonEcouterVoix.disabled = true;
     if (await preparerVoix()) {
       source.pause();
       if (voixAvant()) {
-        lancerAttente();
+        allerVideo(0);
+        lancerIntro();
       } else {
         allerMonte(placeVoix());
         source.play().catch(() => {});
@@ -2259,8 +2718,8 @@
   }
 
   function synchroniserMusique() {
-    if (attenteVoix) {
-      return; // Elle a commencé avec la voix.
+    if (tempsIntro !== null) {
+      return; // Elle a commencé avec l'intro.
     }
     if (!lecteurMusique.hasAttribute("src") || source.paused) {
       lecteurMusique.pause();
@@ -2554,7 +3013,7 @@
     boutonApercu.setAttribute("aria-pressed", String(!final));
     boutonFinal.setAttribute("aria-pressed", String(final));
     if (final) {
-      arreterAttente();
+      arreterIntro();
       source.pause();
       chargerFinale();
     } else {
@@ -3037,7 +3496,8 @@
     if (etat.modifie && !(await enregistrer())) {
       return;
     }
-    arreterAttente();
+    arreterIntro();
+    tempsIntro = null;
     etat.index = index;
     etat.montage = null;
     const clip = clipActuel();
@@ -3065,7 +3525,7 @@
       chargerSource(donnees.source_url);
       afficherMontage(donnees);
       etat.dernier = JSON.stringify(etat.montage);
-      allerMonte(0);
+      allerVideo(0);
       const { titre: titreGarde, description } = clipActuel().youtube;
       titreYoutube.value = titreGarde || (donnees.titres[0]?.texte ?? "").slice(0, 100);
       descriptionYoutube.value = description;
@@ -3144,16 +3604,15 @@
   boutonFinal.addEventListener("click", () => montrerFinale(true));
 
   function basculerLecture() {
-    if (attenteVoix) {
-      arreterAttente();
-    } else if (
-      source.paused && voixAvant() && voixPrete() &&
-      instantMonte() <= 0.05
-    ) {
-      lancerAttente();
+    if (introLue) {
+      arreterIntro();
     } else if (source.paused) {
       if (instantMonte() >= dureeRestante() - 0.1) {
-        allerMonte(0);
+        allerVideo(0);
+      }
+      if (tempsIntro !== null) {
+        lancerIntro();
+        return;
       }
       source.play().catch(() => afficherMessage("Lecture impossible.", true));
     } else {
@@ -3195,7 +3654,7 @@
     animer();
   });
   source.addEventListener("pause", () => {
-    if (attenteVoix) {
+    if (introLue) {
       return;
     }
     element("lecture-libelle").textContent = "Lire";
@@ -3207,17 +3666,19 @@
   ["loadeddata", "seeked", "timeupdate"].forEach((nom) => {
     source.addEventListener(nom, dessiner);
   });
-  position.addEventListener("input", () => allerMonte(position.valueAsNumber));
+  position.addEventListener("input", () => {
+    allerVideo(position.valueAsNumber);
+    position.setAttribute("aria-valuetext", formaterTemps(instantVideo()));
+  });
   source.addEventListener("seeked", () => {
-    position.setAttribute("aria-valuetext", formaterTemps(instantMonte()));
+    position.setAttribute("aria-valuetext", formaterTemps(instantVideo()));
   });
   // Un clic dans le vide d'une piste y place la lecture.
   pistes.querySelectorAll(".piste").forEach((piste) => {
     piste.addEventListener("click", (evenement) => {
-      if (evenement.target === piste) {
-        const { left, width } = piste.getBoundingClientRect();
+      if (evenement.target === piste && !vientDeGlisser()) {
         choisir(null);
-        allerMonte(((evenement.clientX - left) / width) * dureeAxe());
+        allerVideo(instantAxe(evenement));
       }
     });
   });

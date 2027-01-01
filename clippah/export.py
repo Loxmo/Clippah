@@ -178,6 +178,15 @@ def _geometrie(reglages: vertical.Reglages) -> dict[str, Any]:
         "avance_intro": [
             vertical.INTRO_AVANCE, vertical.INTRO_AVANCE_MAX, vertical.INTRO_AVANCE_PART,
         ],
+        "intro": {
+            "fondu": vertical.INTRO_FONDU,
+            "relecture": vertical.INTRO_RELECTURE,
+            "image": vertical.INTRO_IMAGE,
+            "image_y": vertical.INTRO_IMAGE_Y,
+            "texte_y": vertical.INTRO_TEXTE_Y,
+            "bord": vertical.INTRO_BORD,
+            "blancs": [voix.BLANC_DEBUT, voix.BLANC_FIN],
+        },
         "caracteres_par_ligne_titre": vertical.CARACTERES_PAR_LIGNE,
         "police": reglages.police,
         "police_titre": reglages.police_titre,

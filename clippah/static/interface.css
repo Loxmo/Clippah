@@ -3466,14 +3466,32 @@ kbd {
   user-select: none;
 }
 
-/* Le bord droit d'un texte ou d'un zoom change sa durée. */
-.piste .extensible::after {
+/* Les bords d'un bloc changent sa durée. */
+.piste .bord {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  width: min(10px, 25%);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.piste .gauche { left: 0; }
+.piste .droit { right: 0; }
+
+.piste .bord::after {
   content: "";
   position: absolute;
-  inset: 0 0 0 auto;
-  width: 8px;
-  border-left: 2px solid color-mix(in srgb, var(--texte) 35%, transparent);
-  cursor: ew-resize;
+  inset: 25% 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--texte) 35%, transparent);
+}
+
+.morceau .bord::after {
+  inset: 35% 3px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 55%);
 }
 
 /* Un effet d'une seconde reste assez large pour être pris à la souris. */
@@ -3570,6 +3588,11 @@ kbd {
 .glisse * {
   cursor: grabbing !important;
   user-select: none;
+}
+
+.tire,
+.tire * {
+  cursor: ew-resize !important;
 }
 
 /* Clips, textes, zooms et sons à faire glisser. */

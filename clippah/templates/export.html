@@ -27,6 +27,7 @@
     data-media-musique-url="{{ url_for('media_musique', nom='') }}"
     data-voix-url="{{ url_for('api_voix') }}"
     data-essai-voix-url="{{ url_for('api_voix_essai') }}"
+    data-intro-voix-url="{{ url_for('api_voix_intro') }}"
     data-media-effet-url="{{ url_for('media_effet', sorte='') }}"
     data-zooms="{{ zooms }}"
     data-sons="{{ sons }}"
@@ -241,8 +242,7 @@
               <p id="aide-voix-intro" class="aide" hidden>
                 Le texte s'affiche en grand pendant qu'il est lu, sur un fond flouté, puis le clip
                 démarre en entier. Une durée plus longue laisse le temps de relire la phrase ; pour une
-                voix plus lente, baisse la vitesse. L'aperçu montre seulement la première image du
-                clip&nbsp;: crée la vidéo pour voir l'intro.
+                voix plus lente, baisse la vitesse. Sur la frise, l'intro est le premier bloc.
               </p>
             </div>
             <div id="reglages-intro" class="curseurs" hidden>
@@ -255,7 +255,7 @@
               </label>
               <label class="curseur" for="duree-min-intro">
                 <span>Durée de l'intro : <output id="sortie-duree-intro"></output></span>
-                <input id="duree-min-intro" type="range" min="{{ intro_min }}" max="{{ intro_max }}" step="0.5" aria-describedby="duree-intro">
+                <input id="duree-min-intro" type="range" min="{{ intro_min }}" max="{{ intro_max }}" step="0.1" aria-describedby="duree-intro">
               </label>
               <div class="curseur">
                 <span id="nom-image-intro">Image</span>
@@ -285,7 +285,7 @@
 
           <section class="montage" aria-label="Frise du montage">
             <div class="commandes-frise">
-              <p class="aide">Glisse les clips, les textes et les sons sur la frise.</p>
+              <p class="aide">Glisse les clips, les textes et les sons sur la frise. Tire sur leurs bords pour changer leur durée.</p>
               <button id="btn-couper-clip" class="bouton secondaire" type="button">Couper</button>
               <button id="btn-supprimer" class="bouton secondaire supprimer" type="button" disabled>Supprimer</button>
               <button id="btn-annuler" class="bouton secondaire" type="button" disabled>Annuler</button>
