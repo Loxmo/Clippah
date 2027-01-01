@@ -57,6 +57,7 @@ from vertical import (
     Reglages,
     Zone,
     creer_vertical,
+    chemin_image,
     lire_srt,
 )
 
@@ -594,11 +595,12 @@ def encoder(
     if enregistre is None:
         raise MediaError(f"Montage illisible pour {clip.stem}")
     sortie = creer_vertical(
-        clip,
+        montage_fichier.chemin_source(clip, enregistre),
         montage_fichier.chemin_vertical(clip),
         enregistre.montage,
         enregistre.captions if enregistre.afficher_sous_titres else (),
         outro=parametres.outro(),
+        image_intro=chemin_image(clip),
         encodeur=encodeur,
         tools=tools,
     )

@@ -15,6 +15,7 @@ from typing import Any, TypeVar
 from media import find_ffmpeg_tools, probe_media
 import montage_fichier
 from montage_fichier import chemin_vertical
+from ordre import passages_actuels
 from parametres import Parametres
 import vertical
 
@@ -193,25 +194,81 @@ def montage_pour(
     """
     import montage_auto
 
-    montage = None if automatique else montage_fichier.lire(clip, parametres)
+    enregistre = montage_fichier.lire(clip, parametres)
+    montage = None if automatique else enregistre
     if montage is None:
         montage = montage_auto.proposer(clip, parametres)
         if not automatique:
             montage_fichier.ecrire(clip, montage)
+        elif enregistre is not None and enregistre.ajouts:
+            montage = _garder_ajouts(montage, enregistre)
+    return decrire(clip, parametres, montage)
+
+
+def _garder_ajouts(
+    propose: montage_fichier.MontageClip, actuel: montage_fichier.MontageClip
+) -> montage_fichier.MontageClip:
+    """Montage proposé du clip d'origine ; les clips ajoutés restent à portée de main."""
+    fin = actuel.ajouts[0].debut
+    passages = passages_actuels(None, propose.montage.coupes, fin)
+    suite = tuple(plan for plan in actuel.montage.plans if plan.debut >= fin - 0.01)
+    return replace(
+        propose,
+        montage=replace(
+            propose.montage,
+            plans=(
+                *(p for p in propose.montage.plans if p.debut < fin - 0.2),
+                *suite,
+            ),
+            coupes=(),
+            passages=passages,
+        ),
+        captions=(
+            *(c for c in propose.captions if c.end <= fin),
+            *(c for c in actuel.captions if c.start >= fin - 0.01),
+        ),
+        ajouts=actuel.ajouts,
+        bande=actuel.bande,
+    )
+
+
+def decrire(
+    clip: Path, parametres: Parametres, montage: montage_fichier.MontageClip
+) -> dict[str, Any]:
+    """Montage envoyé à la page, avec ce qu'il lui faut pour le dessiner."""
+    duree_clip = probe_media(clip).duration
+    source = montage_fichier.chemin_source(clip, montage)
+    duree = duree_clip if source == clip else probe_media(source).duration
+    donnees = montage_fichier.vers_dict(montage)
+    passages = passages_actuels(montage.montage.passages, montage.montage.coupes, duree)
     return {
-        **montage_fichier.vers_dict(montage),
-        "duree": probe_media(clip).duration,
+        **donnees,
+        "passages": [{"debut": debut, "fin": fin} for debut, fin in passages],
+        "duree": duree,
+        "duree_clip": montage.ajouts[0].debut if montage.ajouts else duree_clip,
         "geometrie": _geometrie(parametres.reglages()),
     }
 
 
 def enregistrer(clip: Path, parametres: Parametres, donnees: Any) -> None:
     """Enregistre les corrections faites dans la page."""
-    montage = montage_fichier.depuis_dict(
-        donnees, parametres, probe_media(clip).duration
-    )
-    musique = montage.montage.musique
-    if musique is not None and not musique.is_file():
-        raise ValueError(f"musique introuvable : {musique.name}")
-    montage_fichier.ecrire(clip, replace(montage, corrige=True))
+    with montage_fichier.verrou:
+        actuel = montage_fichier.lire(clip, parametres)
+        source = montage_fichier.chemin_source(clip, actuel)
+        montage = montage_fichier.depuis_dict(
+            donnees, parametres, probe_media(source).duration
+        )
+        musique = montage.montage.musique
+        if musique is not None and not musique.is_file():
+            raise ValueError(f"musique introuvable : {musique.name}")
+        montage_fichier.ecrire(
+            clip,
+            replace(
+                montage,
+                corrige=True,
+                # Seul un ajout change la bande : la page ne choisit pas de fichier.
+                ajouts=actuel.ajouts if actuel else (),
+                bande=actuel.bande if actuel else None,
+            ),
+        )
 

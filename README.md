@@ -112,29 +112,35 @@ passage dans **Export**. Clippah se trompe parfois et ne sait pas si la musique 
 réclamée : même quelques secondes peuvent l'être. Avant la sortie, regarde la colonne
 **Restrictions** dans YouTube Studio.
 
-### 3. Export : corriger la vidéo
+### 3. Export : monter la vidéo
 
 Les clips gardés arrivent ici, avec une vidéo verticale déjà montée. Si elle te plaît,
-tu n'as rien à changer. Sinon, chaque onglet règle une chose :
+tu n'as rien à changer. La page a deux parties, à choisir en haut : **Montage** et
+**Publier**.
+
+Dans **Montage**, tu prends un élément et tu le fais glisser sur la frise, en bas. Un
+simple clic marche aussi. Les clips se rangent les uns à la suite des autres : glisse-les
+pour changer leur ordre.
 
 | Onglet | Ce que tu peux faire |
 |---|---|
+| **Clips** | Ajouter un autre clip gardé ou une vidéo du PC, puis le glisser sur la frise |
+| **Textes** | Afficher un texte en haut de la vidéo, avec la police de ton choix |
 | **Sous-titres** | Corriger le texte, en ajouter, changer leur hauteur et leur police |
-| **Cadrage** | Choisir ce qu'on voit à chaque moment : ta caméra, le jeu ou les deux |
-| **Titres** | Afficher un titre en haut de la vidéo, avec la police de ton choix |
+| **Zooms et cadrage** | Glisser un zoom ou une secousse, et choisir ce qu'on voit à chaque moment : ta caméra, le jeu ou les deux |
 | **Voix** | Faire lire un texte par une voix de synthèse, avec un effet : par-dessus le clip, avant lui sur une image figée, ou dans une petite intro |
-| **Coupes** | Revoir les passages retirés, les ajuster ou les remettre |
-| **Musique** | Chercher une musique libre, l'écouter et l'ajouter, ou prendre un fichier du PC, puis régler son volume |
-| **YouTube** | Préparer le titre et la description, puis envoyer la vidéo |
-| **TikTok** | Préparer la légende, la copier et noter les vidéos publiées |
+| **Sons** | Glisser un petit son (boum, ding, bip…) et mettre une musique de fond : en chercher une libre, ou prendre un fichier du PC |
 
-La frise, en bas, montre tout le clip. Ses boutons **Commencer ici**, **Finir ici** et
-**Retirer un passage** servent à couper. `Espace` lance ou arrête la lecture.
+**Couper** partage le clip à l'endroit de la lecture, **Supprimer** retire ce que tu as
+choisi et **Annuler** revient en arrière. Tire sur le bord d'un élément pour le raccourcir
+ou l'allonger. `Espace` lance ou arrête la lecture.
 
 Tes corrections s'enregistrent toutes seules, mais la vidéo ne change qu'après un clic
 sur **Refaire la vidéo**. Le menu **⋯** permet de revenir au montage automatique.
 
 ### 4. Publier
+
+Dans **Export**, clique sur **Publier** en haut.
 
 - **Télécharger** te donne le fichier. Pour TikTok, l'onglet **TikTok** t'aide à copier
   la légende et ouvre la page d'envoi.

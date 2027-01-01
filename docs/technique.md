@@ -27,6 +27,9 @@ clippah/            tout le code
   polices.py        polices au choix pour les textes des vidéos
   best_of.py        passages du best of de chaque VOD
   modeles/          modèle YAMNet, livré avec Clippah
+  ordre.py          ordre des morceaux d'un montage et passage du temps source au temps final
+  bande.py          ajout de clips ou de vidéos du PC à un montage
+  effets.py         zooms et petits sons, fabriqués par FFmpeg
   ecran_best_of.py  intro, outro et miniature du best of
   montage_best_of.py  vidéo 16:9 du best of : intro, passages, outro
   static/ templates/
@@ -478,12 +481,19 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   `clips/<dossier>/clip_XX/clip_XX.mp4`, avec son `clip_XX.srt` dans le même
   dossier. Un dossier qui contient un `echec.json` n'apparaît pas dans le tri.
 - La page **Export** montre les vidéos verticales des clips gardés. On peut y
-  changer les cadrages et leur moment, recentrer l'image, corriger, déplacer,
-  ajouter ou retirer un sous-titre, raccourcir le clip, retirer un passage,
-  ajouter un titre ou une musique de fond, puis refaire la vidéo. L'aperçu est dessiné
+  ajouter d'autres clips, les ranger et les couper sur une frise, changer les
+  cadrages, corriger les sous-titres, ajouter des textes, des zooms, des sons
+  ou une musique de fond, puis refaire la vidéo. L'aperçu est dessiné
   dans le navigateur avec les mêmes mesures que FFmpeg. Les corrections sont
   enregistrées toutes seules dans `clip_XX.montage.json` ; le clip et son SRT
   ne sont pas modifiés. Une seule vidéo est créée à la fois.
+- **Montage de plusieurs clips** : `bande.py` convertit les clips ajoutés et les met
+  bout à bout, après le clip d'origine, dans `clip_XX.bandeN.mp4` (180 secondes et 20
+  ajouts au plus, 500 Mo par fichier du PC). `passages`, dans
+  `clip_XX.montage.json`, donne l'ordre des morceaux à garder. Sous-titres, textes,
+  zooms et sons sont notés dans le temps de cette bande, et `ordre.py` les replace
+  au moment du rendu : ils suivent donc leur clip quand on le déplace. Un montage
+  enregistré avant, avec ses `coupes`, s'ouvre toujours.
 - Une barre latérale commune aux pages (**Accueil**, **Nouvelle VOD**, **Tri**, **Export**, **Best of**, **File d'attente**, **Stats**,
   **Stockage**, **Paramètres**) met en évidence la page actuelle et signale une analyse en
   cours. Le nom affiché vient de `NOM_APPLICATION` dans `interface.py`.

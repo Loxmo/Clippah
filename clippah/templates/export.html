@@ -10,6 +10,7 @@
   <script src="{{ url_for('static', filename='musique.js') }}" defer></script>
   <script src="{{ url_for('static', filename='liste_vod.js') }}" defer></script>
   <script src="{{ url_for('static', filename='export_tiktok.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='ordre.js') }}" defer></script>
   <script src="{{ url_for('static', filename='export.js') }}" defer></script>
 </head>
 <body class="clippah">
@@ -26,6 +27,9 @@
     data-media-musique-url="{{ url_for('media_musique', nom='') }}"
     data-voix-url="{{ url_for('api_voix') }}"
     data-essai-voix-url="{{ url_for('api_voix_essai') }}"
+    data-media-effet-url="{{ url_for('media_effet', sorte='') }}"
+    data-zooms="{{ zooms }}"
+    data-sons="{{ sons }}"
     data-voix-naturelles-url="{{ url_for('api_voix_naturelles') }}"
     data-musiques-libres-url="{{ url_for('api_musiques_libres') }}"
     data-manquantes-url="{{ url_for('api_export_manquantes') }}"
@@ -44,6 +48,10 @@
           <video id="video-finale" aria-label="Vidéo créée" controls playsinline preload="metadata" hidden></video>
           <video id="video-source" playsinline preload="auto" hidden></video>
         </div>
+        <div id="commandes" class="commandes">
+          <button id="btn-lecture" class="bouton lecture" type="button"><span id="lecture-libelle">Lire</span> <kbd>Espace</kbd></button>
+          <p class="temps"><output id="temps">0:00,0</output> <span id="duree-finale" class="duree-finale"></span></p>
+        </div>
         <div class="bascule" role="group" aria-label="Image affichée">
           <button id="btn-apercu" type="button" aria-pressed="true">Aperçu</button>
           <button id="btn-final" type="button" aria-pressed="false">Vidéo créée</button>
@@ -51,6 +59,10 @@
       </section>
 
       <div class="editeur-reglages">
+        <div class="bascule bascule-parties" role="group" aria-label="Partie de la page">
+          <button id="btn-montage" type="button" aria-pressed="true">Montage</button>
+          <button id="btn-publier" type="button" aria-pressed="false">Publier</button>
+        </div>
         <header class="editeur-entete">
           <div class="editeur-nom">
             <h2 id="export-titre" class="page-titre"></h2>
@@ -72,335 +84,359 @@
           </div>
         </header>
 
-        <div class="onglets" role="tablist" aria-label="Réglages du clip">
-          <button id="onglet-textes" role="tab" type="button" aria-controls="panneau-textes" aria-selected="true">Sous-titres <span id="nombre-textes" class="onglet-nombre"></span></button>
-          <button id="onglet-cadrage" role="tab" type="button" aria-controls="panneau-cadrage" aria-selected="false" tabindex="-1">Cadrage</button>
-          <button id="onglet-titres" role="tab" type="button" aria-controls="panneau-titres" aria-selected="false" tabindex="-1">Titres <span id="nombre-titres" class="onglet-nombre"></span></button>
-          <button id="onglet-voix" role="tab" type="button" aria-controls="panneau-voix" aria-selected="false" tabindex="-1">Voix</button>
-          <button id="onglet-coupes" role="tab" type="button" aria-controls="panneau-coupes" aria-selected="false" tabindex="-1">Coupes <span id="nombre-coupes" class="onglet-nombre"></span></button>
-          <button id="onglet-musique" role="tab" type="button" aria-controls="panneau-musique" aria-selected="false" tabindex="-1">Musique</button>
-          <button id="onglet-youtube" role="tab" type="button" aria-controls="panneau-youtube" aria-selected="false" tabindex="-1">YouTube</button>
-          <button id="onglet-tiktok" role="tab" type="button" aria-controls="panneau-tiktok" aria-selected="false" tabindex="-1">TikTok</button>
+        <div id="partie-montage" class="partie">
+          <div class="onglets" role="tablist" aria-label="Éléments du montage">
+            <button id="onglet-coupes" role="tab" type="button" aria-controls="panneau-coupes" aria-selected="true">Clips</button>
+            <button id="onglet-titres" role="tab" type="button" aria-controls="panneau-titres" aria-selected="false" tabindex="-1">Textes <span id="nombre-titres" class="onglet-nombre"></span></button>
+            <button id="onglet-textes" role="tab" type="button" aria-controls="panneau-textes" aria-selected="false" tabindex="-1">Sous-titres <span id="nombre-textes" class="onglet-nombre"></span></button>
+            <button id="onglet-cadrage" role="tab" type="button" aria-controls="panneau-cadrage" aria-selected="false" tabindex="-1">Zooms et cadrage</button>
+            <button id="onglet-musique" role="tab" type="button" aria-controls="panneau-musique" aria-selected="false" tabindex="-1">Sons</button>
+            <button id="onglet-voix" role="tab" type="button" aria-controls="panneau-voix" aria-selected="false" tabindex="-1">Voix</button>
+          </div>
+
+          <section id="panneau-coupes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-coupes">
+            <div id="reserve" class="reserve-clips">
+              <button id="btn-ajouter-clip" class="element tuile-ajout" type="button"><span>Ajouter un clip</span></button>
+            </div>
+            <input id="fichier-clip" type="file" accept="video/*,.mkv" hidden>
+          </section>
+
+          <section id="panneau-titres" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-titres" hidden>
+            <div class="elements">
+              <button id="btn-ajouter-titre" class="element" type="button" data-sorte="titres">Ajouter un texte</button>
+            </div>
+            <ol id="liste-titres" class="liste-textes"></ol>
+            <div class="onglet-bas">
+              <label class="curseur-ligne" for="police-titre">
+                Police
+                <select id="police-titre"><option value=""></option>{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
+              </label>
+            </div>
+          </section>
+
+          <section id="panneau-textes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-textes" hidden>
+            <ol id="liste-textes" class="liste-textes"></ol>
+            <p id="textes-masques" class="aide" hidden>Ces sous-titres ne sont pas affichés dans la vidéo.</p>
+            <div class="onglet-bas">
+              <label class="option" for="afficher-textes">
+                <input id="afficher-textes" type="checkbox">
+                Afficher dans la vidéo
+              </label>
+              <button id="btn-ajouter-texte" class="bouton secondaire" type="button">Ajouter ici</button>
+              <label class="curseur-ligne" for="hauteur-texte">
+                Position, du haut vers le bas
+                <input id="hauteur-texte" type="range" step="10">
+              </label>
+              <label class="curseur-ligne" for="police-texte">
+                Police
+                <select id="police-texte"><option value=""></option>{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
+              </label>
+            </div>
+          </section>
+
+          <section id="panneau-cadrage" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-cadrage" hidden>
+            <div id="tuiles-zooms" class="elements"></div>
+            <h3>Cadrage</h3>
+            <ol id="liste-plans" class="liste-plans"></ol>
+            <div class="curseurs">
+              <label id="champ-centre-jeu" class="curseur" for="centre-jeu">
+                Centre du jeu
+                <input id="centre-jeu" type="range" min="0" max="1" step="0.01">
+              </label>
+              <label id="champ-centre-camera" class="curseur" for="centre-camera">
+                Centre de la grande caméra
+                <input id="centre-camera" type="range" min="0" max="1" step="0.01">
+              </label>
+            </div>
+            <div class="onglet-bas">
+              <button id="btn-couper" class="bouton secondaire" type="button">Changer de cadrage ici</button>
+            </div>
+          </section>
+
+          <section id="panneau-musique" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-musique" hidden>
+            <div id="tuiles-sons" class="elements"></div>
+            <h3>Musique de fond</h3>
+            <div class="curseurs">
+              <label class="curseur" for="musique">
+                Morceau
+                <select id="musique"></select>
+              </label>
+              <label class="curseur" for="volume-musique">
+                <span>Volume : <output id="sortie-volume"></output></span>
+                <input id="volume-musique" type="range" min="0" max="0.6" step="0.01">
+              </label>
+            </div>
+            <div id="credit-musique" class="credit-musique" hidden>
+              <p class="aide"><strong id="credit-musique-titre"></strong> <span id="credit-musique-ligne"></span></p>
+              <button id="btn-credit-musique" class="bouton secondaire" type="button">Copier le crédit</button>
+            </div>
+            <div>
+              <input id="fichier-musique" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
+              <button id="btn-ajouter-musique" class="bouton secondaire" type="button">Ajouter un fichier du PC…</button>
+            </div>
+            <form id="recherche-musique" class="recherche-musique" role="search">
+              <label for="texte-recherche-musique">Chercher une musique libre</label>
+              <div class="recherche-musique-champ">
+                <input id="texte-recherche-musique" type="search" maxlength="100" autocomplete="off" placeholder="funny, cartoon, epic…" aria-describedby="aide-recherche-musique">
+                <button id="btn-recherche-musique" class="bouton secondaire" type="submit">Chercher</button>
+              </div>
+              <p id="aide-recherche-musique" class="aide">Écris en anglais, le choix est plus grand. Les morceaux viennent d'Openverse.</p>
+            </form>
+            <p id="recherche-musique-etat" class="message" role="status" aria-live="polite"></p>
+            <ul id="resultats-musique" class="resultats-musique" aria-label="Musiques trouvées"></ul>
+            <button id="btn-suite-musique" class="bouton secondaire" type="button" hidden>Voir plus de musiques</button>
+            <audio id="lecteur-musique-libre"></audio>
+            <p class="aide">
+              Une licence libre n'empêche pas YouTube de réclamer une musique par erreur : envoie d'abord
+              la vidéo en privé et vérifie. Les autres musiques peuvent être bloquées.
+            </p>
+            <audio id="lecteur-musique" loop preload="auto"></audio>
+          </section>
+
+          <section id="panneau-voix" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-voix" hidden>
+            <div class="champ">
+              <label for="texte-voix">Texte lu par la voix</label>
+              <textarea id="texte-voix" rows="2" maxlength="{{ texte_voix_max }}" placeholder="Laisse vide pour ne pas mettre de voix" aria-describedby="aide-voix"></textarea>
+            </div>
+            <div class="curseurs">
+              <label class="curseur" for="nom-voix">
+                Voix
+                <select id="nom-voix"></select>
+              </label>
+              <label class="curseur" for="mode-voix">
+                Place
+                <select id="mode-voix" aria-describedby="aide-voix">
+                  <option value="dessus">Par-dessus le clip</option>
+                  <option value="avant">Avant le clip, sur une image figée</option>
+                  <option value="intro">Intro avant le clip</option>
+                </select>
+              </label>
+              <label class="curseur" for="vitesse-voix">
+                <span>Vitesse : <output id="sortie-vitesse-voix"></output></span>
+                <input id="vitesse-voix" type="range" min="{{ vitesse_min }}" max="{{ vitesse_max }}" step="0.05">
+              </label>
+              <label class="curseur" for="effet-voix">
+                Effet
+                <select id="effet-voix">
+                  <option value="normal">Normal</option>
+                  <option value="energique">Énergique</option>
+                  <option value="ecureuil">Écureuil</option>
+                  <option value="grave">Grosse voix</option>
+                </select>
+              </label>
+              <label class="curseur" for="volume-voix">
+                <span>Volume : <output id="sortie-volume-voix"></output></span>
+                <input id="volume-voix" type="range" min="0" max="1" step="0.05">
+              </label>
+            </div>
+            <div id="aide-voix">
+              <p id="aide-voix-dessus" class="aide">
+                La voix commence à <output id="debut-voix"></output>. Le son du clip baisse pendant
+                qu'elle parle, puis remonte.
+              </p>
+              <p id="aide-voix-avant" class="aide" hidden>
+                La première image reste figée pendant la voix, puis le clip démarre en entier. La
+                vidéo dure donc un peu plus longtemps.
+              </p>
+              <p id="aide-voix-intro" class="aide" hidden>
+                Le texte s'affiche en grand pendant qu'il est lu, sur un fond flouté, puis le clip
+                démarre en entier. Une durée plus longue laisse le temps de relire la phrase ; pour une
+                voix plus lente, baisse la vitesse. L'aperçu montre seulement la première image du
+                clip&nbsp;: crée la vidéo pour voir l'intro.
+              </p>
+            </div>
+            <div id="reglages-intro" class="curseurs" hidden>
+              <label class="curseur" for="ambiance-intro">
+                Ambiance
+                <select id="ambiance-intro">
+                  <option value="drole">Drôle</option>
+                  <option value="sobre">Sobre</option>
+                </select>
+              </label>
+              <label class="curseur" for="duree-min-intro">
+                <span>Durée de l'intro : <output id="sortie-duree-intro"></output></span>
+                <input id="duree-min-intro" type="range" min="{{ intro_min }}" max="{{ intro_max }}" step="0.5" aria-describedby="duree-intro">
+              </label>
+              <div class="curseur">
+                <span id="nom-image-intro">Image</span>
+                <div class="image-intro">
+                  <img id="apercu-image-intro" alt="Image choisie pour l'intro" hidden>
+                  <input id="fichier-image-intro" type="file" accept=".png,.jpg,.jpeg,.webp" hidden>
+                  <button id="btn-image-intro" class="bouton secondaire" type="button">Choisir une image…</button>
+                  <button id="btn-retirer-image-intro" class="bouton secondaire" type="button" hidden>Reprendre celle du clip</button>
+                </div>
+              </div>
+            </div>
+            <p id="duree-intro" class="aide" role="status" aria-live="polite" hidden></p>
+            <p id="voix-etat" class="message" role="status" aria-live="polite"></p>
+            <div id="voix-naturelles" class="voix-naturelles" hidden>
+              <p id="voix-naturelles-etat" class="aide" role="status" aria-live="polite"></p>
+              <progress id="voix-naturelles-barre" max="1" value="0" aria-label="Téléchargement des voix" hidden></progress>
+              <button id="btn-voix-naturelles" class="bouton secondaire" type="button">Télécharger les voix naturelles</button>
+            </div>
+            <div class="onglet-bas">
+              <button id="btn-voix-ecouter" class="bouton secondaire" type="button">Écouter</button>
+              <button id="btn-voix-titre" class="bouton secondaire" type="button">Reprendre le titre</button>
+              <button id="btn-voix-ici" class="bouton secondaire" type="button">Commencer la voix ici</button>
+              <button id="btn-voix-debut" class="bouton secondaire" type="button">Remettre au début</button>
+            </div>
+            <audio id="lecteur-voix"></audio>
+          </section>
+
+          <section class="montage" aria-label="Frise du montage">
+            <div class="commandes-frise">
+              <p class="aide">Glisse les clips, les textes et les sons sur la frise.</p>
+              <button id="btn-couper-clip" class="bouton secondaire" type="button">Couper</button>
+              <button id="btn-supprimer" class="bouton secondaire supprimer" type="button" disabled>Supprimer</button>
+              <button id="btn-annuler" class="bouton secondaire" type="button" disabled>Annuler</button>
+            </div>
+            <div id="pistes" class="pistes">
+              <span></span>
+              <div class="piste-position">
+                <div id="regle" class="regle" aria-hidden="true"></div>
+                <input id="position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position dans la vidéo">
+              </div>
+              <span class="piste-nom">Vidéo</span>
+              <div id="piste-video" class="piste piste-video" role="group" aria-label="Clips de la vidéo"></div>
+              <span class="piste-nom">Textes, zooms</span>
+              <div id="piste-titres" class="piste" role="group" aria-label="Textes et zooms"></div>
+              <span class="piste-nom">Sous-titres</span>
+              <div id="piste-textes" class="piste" role="group" aria-label="Sous-titres"></div>
+              <span class="piste-nom">Sons</span>
+              <div id="piste-sons" class="piste" role="group" aria-label="Sons et musique"></div>
+              <span id="nom-piste-voix" class="piste-nom" hidden>Voix</span>
+              <div id="piste-voix" class="piste" role="group" aria-label="Voix de synthèse" hidden></div>
+              <span id="nom-piste-alerte" class="piste-nom" hidden>⚠ Musique</span>
+              <div id="piste-alerte" class="piste" role="group" aria-label="Musique possible" hidden></div>
+              <div class="pistes-dessus" aria-hidden="true"><span id="depot" class="depot" hidden></span><span class="tete-lecture"></span></div>
+            </div>
+          </section>
         </div>
 
-        <section id="panneau-textes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-textes">
-          <ol id="liste-textes" class="liste-textes"></ol>
-          <p id="textes-masques" class="aide" hidden>Ces sous-titres ne sont pas affichés dans la vidéo.</p>
-          <div class="onglet-bas">
-            <label class="option" for="afficher-textes">
-              <input id="afficher-textes" type="checkbox">
-              Afficher dans la vidéo
-            </label>
-            <button id="btn-ajouter-texte" class="bouton secondaire" type="button">Ajouter ici</button>
-            <label class="curseur-ligne" for="hauteur-texte">
-              Position, du haut vers le bas
-              <input id="hauteur-texte" type="range" step="10">
-            </label>
-            <label class="curseur-ligne" for="police-texte">
-              Police
-              <select id="police-texte"><option value=""></option>{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
-            </label>
+        <div id="partie-publier" class="partie" hidden>
+          <div class="onglets" role="tablist" aria-label="Envoi de la vidéo">
+            <button id="onglet-youtube" role="tab" type="button" aria-controls="panneau-youtube" aria-selected="true">YouTube</button>
+            <button id="onglet-tiktok" role="tab" type="button" aria-controls="panneau-tiktok" aria-selected="false" tabindex="-1">TikTok</button>
           </div>
-        </section>
 
-        <section id="panneau-cadrage" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-cadrage" hidden>
-          <ol id="liste-plans" class="liste-plans"></ol>
-          <div class="curseurs">
-            <label id="champ-centre-jeu" class="curseur" for="centre-jeu">
-              Centre du jeu
-              <input id="centre-jeu" type="range" min="0" max="1" step="0.01">
-            </label>
-            <label id="champ-centre-camera" class="curseur" for="centre-camera">
-              Centre de la grande caméra
-              <input id="centre-camera" type="range" min="0" max="1" step="0.01">
-            </label>
-          </div>
-          <div class="onglet-bas">
-            <button id="btn-couper" class="bouton secondaire" type="button">Changer de cadrage ici</button>
-          </div>
-        </section>
-
-        <section id="panneau-titres" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-titres" hidden>
-          <ol id="liste-titres" class="liste-textes"></ol>
-          <p class="aide">Un titre s'affiche en haut de la vidéo, en noir sur fond blanc.</p>
-          <div class="onglet-bas">
-            <button id="btn-ajouter-titre" class="bouton secondaire" type="button">Ajouter ici</button>
-            <label class="curseur-ligne" for="police-titre">
-              Police
-              <select id="police-titre"><option value=""></option>{% for cle, police in polices.items() %}<option value="{{ cle }}" style="font-family: 'police-{{ cle }}'">{{ police.libelle }}</option>{% endfor %}</select>
-            </label>
-          </div>
-        </section>
-
-        <section id="panneau-voix" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-voix" hidden>
-          <div class="champ">
-            <label for="texte-voix">Texte lu par la voix</label>
-            <textarea id="texte-voix" rows="2" maxlength="{{ texte_voix_max }}" placeholder="Laisse vide pour ne pas mettre de voix" aria-describedby="aide-voix"></textarea>
-          </div>
-          <div class="curseurs">
-            <label class="curseur" for="nom-voix">
-              Voix
-              <select id="nom-voix"></select>
-            </label>
-            <label class="curseur" for="mode-voix">
-              Place
-              <select id="mode-voix" aria-describedby="aide-voix">
-                <option value="dessus">Par-dessus le clip</option>
-                <option value="avant">Avant le clip, sur une image figée</option>
-                <option value="intro">Intro avant le clip</option>
-              </select>
-            </label>
-            <label class="curseur" for="vitesse-voix">
-              <span>Vitesse : <output id="sortie-vitesse-voix"></output></span>
-              <input id="vitesse-voix" type="range" min="{{ vitesse_min }}" max="{{ vitesse_max }}" step="0.05">
-            </label>
-            <label class="curseur" for="effet-voix">
-              Effet
-              <select id="effet-voix">
-                <option value="normal">Normal</option>
-                <option value="energique">Énergique</option>
-                <option value="ecureuil">Écureuil</option>
-                <option value="grave">Grosse voix</option>
-              </select>
-            </label>
-            <label class="curseur" for="volume-voix">
-              <span>Volume : <output id="sortie-volume-voix"></output></span>
-              <input id="volume-voix" type="range" min="0" max="1" step="0.05">
-            </label>
-          </div>
-          <div id="aide-voix">
-            <p id="aide-voix-dessus" class="aide">
-              La voix commence à <output id="debut-voix"></output>. Le son du clip baisse pendant
-              qu'elle parle, puis remonte.
-            </p>
-            <p id="aide-voix-avant" class="aide" hidden>
-              La première image reste figée pendant la voix, puis le clip démarre en entier. La
-              vidéo dure donc un peu plus longtemps.
-            </p>
-            <p id="aide-voix-intro" class="aide" hidden>
-              Le texte s'affiche en grand pendant qu'il est lu, sur un fond flouté, puis le clip
-              démarre en entier. Une durée plus longue laisse le temps de relire la phrase ; pour une
-              voix plus lente, baisse la vitesse. L'aperçu montre seulement la première image du clip&nbsp;: crée la
-              vidéo pour voir l'intro.
-            </p>
-          </div>
-          <div id="reglages-intro" class="curseurs" hidden>
-            <label class="curseur" for="duree-min-intro">
-              <span>Durée de l'intro : <output id="sortie-duree-intro"></output></span>
-              <input id="duree-min-intro" type="range" min="{{ intro_min }}" max="{{ intro_max }}" step="0.5" aria-describedby="duree-intro">
-            </label>
-            <label class="curseur" for="ambiance-intro">
-              Ambiance
-              <select id="ambiance-intro">
-                <option value="drole">Drôle</option>
-                <option value="sobre">Sobre</option>
-              </select>
-            </label>
-            <div class="curseur">
-              <span id="nom-image-intro">Image</span>
-              <div class="image-intro">
-                <img id="apercu-image-intro" alt="Image choisie pour l'intro" hidden>
-                <input id="fichier-image-intro" type="file" accept=".png,.jpg,.jpeg,.webp" hidden>
-                <button id="btn-image-intro" class="bouton secondaire" type="button">Choisir une image…</button>
-                <button id="btn-retirer-image-intro" class="bouton secondaire" type="button" hidden>Reprendre celle du clip</button>
+          <section id="panneau-youtube" class="onglet-panneau envoi-youtube" role="tabpanel" aria-labelledby="onglet-youtube">
+            <div class="propositions">
+              <div class="champ">
+                <label for="youtube-jeu">Jeu (facultatif)</label>
+                <input id="youtube-jeu" type="text" maxlength="200" autocomplete="off" placeholder="Satisfactory">
+              </div>
+              <div class="champ">
+                <label for="youtube-contexte">Ce qui se passe (facultatif, mais aide beaucoup l'IA)</label>
+                <input id="youtube-contexte" type="text" maxlength="200" autocomplete="off" placeholder="Mon pote n'a plus de papier toilette en vocal">
+              </div>
+              <div class="propositions-action">
+                <button id="btn-youtube-proposer" class="bouton secondaire" type="button">Proposer titres et description</button>
+                <p id="youtube-ia-etat" class="message" role="status" aria-live="polite"></p>
+              </div>
+              <div id="youtube-propositions" hidden>
+                <p id="youtube-choix" class="aide">Clique sur le titre que tu préfères :</p>
+                <ul id="youtube-titres" class="liste-titres-ia" aria-labelledby="youtube-choix"></ul>
+                <button id="btn-youtube-description" class="bouton secondaire" type="button" hidden>Remplacer ma description par celle de l'IA</button>
               </div>
             </div>
-          </div>
-          <p id="duree-intro" class="aide" role="status" aria-live="polite" hidden></p>
-          <p id="voix-etat" class="message" role="status" aria-live="polite"></p>
-          <div id="voix-naturelles" class="voix-naturelles" hidden>
-            <p id="voix-naturelles-etat" class="aide" role="status" aria-live="polite"></p>
-            <progress id="voix-naturelles-barre" max="1" value="0" aria-label="Téléchargement des voix" hidden></progress>
-            <button id="btn-voix-naturelles" class="bouton secondaire" type="button">Télécharger les voix naturelles</button>
-          </div>
-          <div class="onglet-bas">
-            <button id="btn-voix-ecouter" class="bouton secondaire" type="button">Écouter</button>
-            <button id="btn-voix-titre" class="bouton secondaire" type="button">Reprendre le titre</button>
-            <button id="btn-voix-ici" class="bouton secondaire" type="button">Commencer la voix ici</button>
-            <button id="btn-voix-debut" class="bouton secondaire" type="button">Remettre au début</button>
-          </div>
-          <audio id="lecteur-voix"></audio>
-        </section>
-
-        <section id="panneau-coupes" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-coupes" hidden>
-          <p id="coupes-vide" class="aide">
-            Rien n'est coupé. Place la lecture au bon endroit, puis utilise les
-            boutons au-dessus de la frise.
-          </p>
-          <ol id="liste-coupes" class="liste-coupes"></ol>
-        </section>
-
-        <section id="panneau-musique" class="onglet-panneau" role="tabpanel" aria-labelledby="onglet-musique" hidden>
-          <div class="curseurs">
-            <label class="curseur" for="musique">
-              Morceau
-              <select id="musique"></select>
-            </label>
-            <label class="curseur" for="volume-musique">
-              <span>Volume : <output id="sortie-volume"></output></span>
-              <input id="volume-musique" type="range" min="0" max="0.6" step="0.01">
-            </label>
-          </div>
-          <div id="credit-musique" class="credit-musique" hidden>
-            <p class="aide"><strong id="credit-musique-titre"></strong> <span id="credit-musique-ligne"></span></p>
-            <button id="btn-credit-musique" class="bouton secondaire" type="button">Copier le crédit</button>
-          </div>
-          <div>
-            <input id="fichier-musique" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
-            <button id="btn-ajouter-musique" class="bouton secondaire" type="button">Ajouter un fichier du PC…</button>
-          </div>
-          <form id="recherche-musique" class="recherche-musique" role="search">
-            <label for="texte-recherche-musique">Chercher une musique libre</label>
-            <div class="recherche-musique-champ">
-              <input id="texte-recherche-musique" type="search" maxlength="100" autocomplete="off" placeholder="funny, cartoon, epic…" aria-describedby="aide-recherche-musique">
-              <button id="btn-recherche-musique" class="bouton secondaire" type="submit">Chercher</button>
-            </div>
-            <p id="aide-recherche-musique" class="aide">Écris en anglais, le choix est plus grand. Les morceaux viennent d'Openverse.</p>
-          </form>
-          <p id="recherche-musique-etat" class="message" role="status" aria-live="polite"></p>
-          <ul id="resultats-musique" class="resultats-musique" aria-label="Musiques trouvées"></ul>
-          <button id="btn-suite-musique" class="bouton secondaire" type="button" hidden>Voir plus de musiques</button>
-          <audio id="lecteur-musique-libre"></audio>
-          <p class="aide">
-            Une licence libre n'empêche pas YouTube de réclamer une musique par erreur : envoie d'abord
-            la vidéo en privé et vérifie. Les autres musiques peuvent être bloquées.
-          </p>
-          <audio id="lecteur-musique" loop preload="auto"></audio>
-        </section>
-
-        <section id="panneau-youtube" class="onglet-panneau envoi-youtube" role="tabpanel" aria-labelledby="onglet-youtube" hidden>
-          <div class="propositions">
             <div class="champ">
-              <label for="youtube-jeu">Jeu (facultatif)</label>
-              <input id="youtube-jeu" type="text" maxlength="200" autocomplete="off" placeholder="Satisfactory">
+              <label for="youtube-titre">Titre</label>
+              <input id="youtube-titre" type="text" aria-describedby="youtube-etat" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">
             </div>
             <div class="champ">
-              <label for="youtube-contexte">Ce qui se passe (facultatif, mais aide beaucoup l'IA)</label>
-              <input id="youtube-contexte" type="text" maxlength="200" autocomplete="off" placeholder="Mon pote n'a plus de papier toilette en vocal">
+              <label for="youtube-description">Description (facultative)</label>
+              <textarea id="youtube-description" rows="3" maxlength="5000"></textarea>
             </div>
-            <div class="propositions-action">
-              <button id="btn-youtube-proposer" class="bouton secondaire" type="button">Proposer titres et description</button>
-              <p id="youtube-ia-etat" class="message" role="status" aria-live="polite"></p>
-            </div>
-            <div id="youtube-propositions" hidden>
-              <p id="youtube-choix" class="aide">Clique sur le titre que tu préfères :</p>
-              <ul id="youtube-titres" class="liste-titres-ia" aria-labelledby="youtube-choix"></ul>
-              <button id="btn-youtube-description" class="bouton secondaire" type="button" hidden>Remplacer ma description par celle de l'IA</button>
-            </div>
-          </div>
-          <div class="champ">
-            <label for="youtube-titre">Titre</label>
-            <input id="youtube-titre" type="text" aria-describedby="youtube-etat" maxlength="100" autocomplete="off" placeholder="Le titre que verront les gens">
-          </div>
-          <div class="champ">
-            <label for="youtube-description">Description (facultative)</label>
-            <textarea id="youtube-description" rows="3" maxlength="5000"></textarea>
-          </div>
-          <p class="aide">
-            La <a href="{{ url_for('page_file_attente') }}">file d'attente</a> publie tes shorts tout
-            seuls, un par jour choisi, après ta confirmation. «&nbsp;Envoyer en privé&nbsp;» envoie la
-            vidéo tout de suite, et tu la publies toi-même dans YouTube Studio. Elle est classée dans
-            «&nbsp;Jeux vidéo&nbsp;» et déclarée «&nbsp;non conçue pour les enfants&nbsp;».
-          </p>
-          <p class="aide">
-            Avant la sortie, regarde la colonne «&nbsp;Restrictions&nbsp;» de YouTube Studio&nbsp;:
-            elle montre si une musique est réclamée.
-          </p>
-          <p id="file-tiktok-aide" class="aide">
-            La même vidéo arrive en brouillon sur ton téléphone, à l'heure de sortie du Short, ou
-            tout de suite avec «&nbsp;Envoyer en privé&nbsp;». TikTok ne reçoit pas de texte&nbsp;:
-            copie le même titre et la même description, puis colle-les en publiant.
-          </p>
-          <div class="onglet-bas">
-            <label class="option option-tiktok" for="file-tiktok">
-              <input id="file-tiktok" type="checkbox" aria-describedby="file-tiktok-aide">
-              Envoyer aussi sur TikTok
-            </label>
-            <button id="btn-file" class="bouton action" type="button">Envoyer dans la file d'attente</button>
-            <a id="lien-file" class="bouton action" href="{{ url_for('page_file_attente') }}" hidden>Voir la file d'attente</a>
-            <button id="btn-youtube-envoyer" class="bouton secondaire" type="button">Envoyer en privé</button>
-            <button id="btn-copier-textes" class="bouton secondaire" type="button">Copier titre et description</button>
-            <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
-            <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio<span class="visuellement-cache"> (nouvel onglet)</span></a>
-            <div class="youtube-suivi">
-              <p id="youtube-connexion" class="aide" hidden>
-                Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
-              </p>
-              <p id="file-etat" class="message" role="status" aria-live="polite"></p>
-              <p id="youtube-etat" class="message" role="status" aria-live="polite"></p>
-              <div id="youtube-barre" class="barre-progression" role="progressbar" aria-label="Avancement de l'envoi" aria-valuemin="0" aria-valuemax="100" hidden>
-                <span id="youtube-remplie" class="barre-progression-remplie"></span>
+            <p class="aide">
+              La <a href="{{ url_for('page_file_attente') }}">file d'attente</a> publie tes shorts tout
+              seuls, un par jour choisi, après ta confirmation. «&nbsp;Envoyer en privé&nbsp;» envoie la
+              vidéo tout de suite, et tu la publies toi-même dans YouTube Studio. Elle est classée dans
+              «&nbsp;Jeux vidéo&nbsp;» et déclarée «&nbsp;non conçue pour les enfants&nbsp;».
+            </p>
+            <p class="aide">
+              Avant la sortie, regarde la colonne «&nbsp;Restrictions&nbsp;» de YouTube Studio&nbsp;:
+              elle montre si une musique est réclamée.
+            </p>
+            <p id="file-tiktok-aide" class="aide">
+              La même vidéo arrive en brouillon sur ton téléphone, à l'heure de sortie du Short, ou
+              tout de suite avec «&nbsp;Envoyer en privé&nbsp;». TikTok ne reçoit pas de texte&nbsp;:
+              copie le même titre et la même description, puis colle-les en publiant.
+            </p>
+            <div class="onglet-bas">
+              <label class="option option-tiktok" for="file-tiktok">
+                <input id="file-tiktok" type="checkbox" aria-describedby="file-tiktok-aide">
+                Envoyer aussi sur TikTok
+              </label>
+              <button id="btn-file" class="bouton action" type="button">Envoyer dans la file d'attente</button>
+              <a id="lien-file" class="bouton action" href="{{ url_for('page_file_attente') }}" hidden>Voir la file d'attente</a>
+              <button id="btn-youtube-envoyer" class="bouton secondaire" type="button">Envoyer en privé</button>
+              <button id="btn-copier-textes" class="bouton secondaire" type="button">Copier titre et description</button>
+              <button id="btn-youtube-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
+              <a id="youtube-studio" class="bouton secondaire" target="_blank" rel="noopener noreferrer" hidden>Ouvrir dans YouTube Studio<span class="visuellement-cache"> (nouvel onglet)</span></a>
+              <div class="youtube-suivi">
+                <p id="youtube-connexion" class="aide" hidden>
+                  Connecte d'abord ta chaîne dans <a href="{{ url_for('page_parametres') }}#youtube">Paramètres</a>.
+                </p>
+                <p id="file-etat" class="message" role="status" aria-live="polite"></p>
+                <p id="youtube-etat" class="message" role="status" aria-live="polite"></p>
+                <div id="youtube-barre" class="barre-progression" role="progressbar" aria-label="Avancement de l'envoi" aria-valuemin="0" aria-valuemax="100" hidden>
+                  <span id="youtube-remplie" class="barre-progression-remplie"></span>
+                </div>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
 
-        <section id="panneau-tiktok" class="onglet-panneau envoi-youtube" role="tabpanel" aria-labelledby="onglet-tiktok" hidden>
-          <div class="champ">
-            <label for="tiktok-legende">Légende, avec les hashtags</label>
-            <textarea id="tiktok-legende" rows="4" maxlength="2200" aria-describedby="tiktok-compteur"></textarea>
-            <p id="tiktok-compteur" class="aide"></p>
-            <button id="btn-tiktok-reprendre" class="bouton tiktok-reprendre secondaire" type="button">Reprendre les textes YouTube</button>
-          </div>
-          <p id="tiktok-duree" class="aide"></p>
-          <p class="aide">
-            «&nbsp;Exporter sur TikTok&nbsp;» copie le texte, ouvre TikTok Studio dans ton
-            navigateur et montre la vidéo&nbsp;: glisse-la dans la page, colle le texte, puis publie
-            ou programme. «&nbsp;Envoyer en brouillon&nbsp;» l'envoie sur ton téléphone. Coche
-            ensuite la case pour t'y retrouver.
-            <a href="{{ url_for('page_aide') }}#tiktok-choisir">Voir les étapes</a>
-          </p>
-          <label class="option" for="tiktok-publiee">
-            <input id="tiktok-publiee" type="checkbox">
-            Publiée sur TikTok
-          </label>
-          <div class="onglet-bas">
-            <button id="btn-tiktok-pc" class="bouton action" type="button">Exporter sur TikTok</button>
-            <button id="btn-tiktok-envoyer" class="bouton secondaire" type="button">Envoyer en brouillon</button>
-            <button id="btn-tiktok-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
-            <button id="btn-tiktok-copier" class="bouton secondaire" type="button">Copier la légende</button>
-            <a id="tiktok-telecharger" class="bouton secondaire" hidden>Télécharger la vidéo</a>
-            <div class="youtube-suivi">
-              <p id="tiktok-a-creer" class="aide" hidden>La vidéo n'est pas à jour : crée-la avec le bouton en haut.</p>
-              <p id="tiktok-connexion" class="aide" hidden>
-                Pour l'envoi en brouillon, connecte ton compte dans <a href="{{ url_for('page_parametres') }}#tiktok">Paramètres</a>.
-              </p>
-              <p id="tiktok-envoi" class="message" role="status" aria-live="polite"></p>
-              <p id="tiktok-etat" class="message" role="status" aria-live="polite"></p>
+          <section id="panneau-tiktok" class="onglet-panneau envoi-youtube" role="tabpanel" aria-labelledby="onglet-tiktok" hidden>
+            <div class="champ">
+              <label for="tiktok-legende">Légende, avec les hashtags</label>
+              <textarea id="tiktok-legende" rows="4" maxlength="2200" aria-describedby="tiktok-compteur"></textarea>
+              <p id="tiktok-compteur" class="aide"></p>
+              <button id="btn-tiktok-reprendre" class="bouton tiktok-reprendre secondaire" type="button">Reprendre les textes YouTube</button>
             </div>
-          </div>
-        </section>
-
-        <section class="montage" aria-label="Frise du montage">
-          <div id="commandes" class="commandes">
-            <button id="btn-lecture" class="bouton lecture" type="button"><span id="lecture-libelle">Lire</span> <kbd>Espace</kbd></button>
-            <p class="temps"><output id="temps">0:00,0</output> <span id="duree-finale" class="duree-finale"></span></p>
-            <div class="commandes-coupe">
-              <button id="btn-commencer" class="bouton secondaire" type="button">Commencer ici</button>
-              <button id="btn-finir" class="bouton secondaire" type="button">Finir ici</button>
-              <button id="btn-retirer" class="bouton secondaire" type="button">Retirer un passage</button>
+            <p id="tiktok-duree" class="aide"></p>
+            <p class="aide">
+              «&nbsp;Exporter sur TikTok&nbsp;» copie le texte, ouvre TikTok Studio dans ton
+              navigateur et montre la vidéo&nbsp;: glisse-la dans la page, colle le texte, puis publie
+              ou programme. «&nbsp;Envoyer en brouillon&nbsp;» l'envoie sur ton téléphone. Coche
+              ensuite la case pour t'y retrouver.
+              <a href="{{ url_for('page_aide') }}#tiktok-choisir">Voir les étapes</a>
+            </p>
+            <label class="option" for="tiktok-publiee">
+              <input id="tiktok-publiee" type="checkbox">
+              Publiée sur TikTok
+            </label>
+            <div class="onglet-bas">
+              <button id="btn-tiktok-pc" class="bouton action" type="button">Exporter sur TikTok</button>
+              <button id="btn-tiktok-envoyer" class="bouton secondaire" type="button">Envoyer en brouillon</button>
+              <button id="btn-tiktok-annuler" class="bouton secondaire" type="button" hidden>Annuler l'envoi</button>
+              <button id="btn-tiktok-copier" class="bouton secondaire" type="button">Copier la légende</button>
+              <a id="tiktok-telecharger" class="bouton secondaire" hidden>Télécharger la vidéo</a>
+              <div class="youtube-suivi">
+                <p id="tiktok-a-creer" class="aide" hidden>La vidéo n'est pas à jour : crée-la avec le bouton en haut.</p>
+                <p id="tiktok-connexion" class="aide" hidden>
+                  Pour l'envoi en brouillon, connecte ton compte dans <a href="{{ url_for('page_parametres') }}#tiktok">Paramètres</a>.
+                </p>
+                <p id="tiktok-envoi" class="message" role="status" aria-live="polite"></p>
+                <p id="tiktok-etat" class="message" role="status" aria-live="polite"></p>
+              </div>
             </div>
-          </div>
-          <div id="pistes" class="pistes">
-            <span></span>
-            <div class="piste-position">
-              <input id="position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position dans le clip">
-            </div>
-            <span class="piste-nom">Cadrage</span>
-            <div id="frise" class="piste frise" role="group" aria-label="Cadrages"></div>
-            <span class="piste-nom">Sous-titres</span>
-            <div id="piste-textes" class="piste" role="group" aria-label="Sous-titres"></div>
-            <span class="piste-nom">Titres</span>
-            <div id="piste-titres" class="piste" role="group" aria-label="Titres"></div>
-            <span id="nom-piste-voix" class="piste-nom" hidden>Voix</span>
-            <div id="piste-voix" class="piste" role="group" aria-label="Voix de synthèse" hidden></div>
-            <span id="nom-piste-alerte" class="piste-nom" hidden>⚠ Musique</span>
-            <div id="piste-alerte" class="piste" role="group" aria-label="Musique possible" hidden></div>
-            <div class="pistes-dessus" aria-hidden="true"><span class="tete-lecture"></span></div>
-          </div>
-        </section>
+          </section>
+        </div>
       </div>
     </div>
+
+    <dialog id="dialogue-clips" class="dialogue dialogue-clips" aria-labelledby="titre-dialogue-clips">
+      <div class="dialogue-contenu">
+      <h2 id="titre-dialogue-clips">Ajouter un clip</h2>
+      <p id="dialogue-clips-vide" class="aide">Aucun autre clip gardé pour l'instant.</p>
+      <ul id="liste-dialogue-clips" class="liste-dialogue-clips"></ul>
+      <div class="dialogue-actions">
+        <button id="btn-fermer-clips" class="bouton secondaire" type="button">Fermer</button>
+        <button id="btn-clip-pc" class="bouton action" type="button">Choisir une vidéo du PC…</button>
+      </div>
+      </div>
+    </dialog>
+    <div id="fantome" class="fantome" aria-hidden="true" hidden></div>
   </main>
 </body>
 </html>

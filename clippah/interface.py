@@ -17,8 +17,10 @@ import argparse
 from collections.abc import Callable
 import hashlib
 import io
+import json
 from pathlib import Path
 import re
+import shutil
 import tempfile
 import threading
 from typing import Any
@@ -36,6 +38,7 @@ from flask import (
 )
 
 import accroche
+import bande
 import best_of
 from bibliotheque import (
     CHOIX_AUTORISES,
@@ -55,6 +58,7 @@ from bibliotheque import (
 import ecran_best_of
 import envoi_tiktok
 import envoi_youtube
+import effets
 import export
 import file_attente
 from generation import (
@@ -318,6 +322,8 @@ def create_app(
     def page_export() -> str:
         return render_template(
             "export.html",
+            zooms=json.dumps(effets.catalogue(effets.ZOOMS, effets.DUREES_ZOOMS)),
+            sons=json.dumps(effets.catalogue(effets.SONS, effets.DUREES_SONS)),
             polices=POLICES,
             texte_voix_max=voix.TEXTE_MAX,
             vitesse_min=voix.VITESSE_MIN,
@@ -916,7 +922,84 @@ def create_app(
             )
         except (MediaError, OSError, ValueError) as exc:
             return jsonify({"erreur": f"Montage impossible : {exc}"}), 500
+        return reponse_montage(clip, donnees)
+
+    def reponse_montage(clip: ClipEntry, donnees: dict[str, Any]):
+        """Montage d'un clip, avec l'adresse de la vidéo que lit la page."""
+        bande_lue = donnees.pop("bande")
+        donnees["source_url"] = (
+            url_for(
+                "media_bande",
+                vod=clip.vod,
+                debut=f"{clip.debut:.3f}",
+                fin=f"{clip.fin:.3f}",
+                nom=bande_lue,
+            )
+            if bande_lue
+            else url_video(clip)
+        )
         return jsonify(donnees)
+
+    def ajouter_au_montage(clip: ClipEntry, video: Path, nom: str, contenu: Any):
+        try:
+            montage = bande.ajouter(clip.video, parametres, video, nom, contenu)
+            donnees = export.decrire(clip.video, parametres, montage)
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except (MediaError, OSError) as exc:
+            return jsonify({"erreur": str(exc)}), 500
+        return reponse_montage(clip, donnees)
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/clips")
+    def api_export_ajouter_clip(vod: str, debut: str, fin: str):
+        """Ajoute au montage un autre clip gardé."""
+        clip = clip_demande(vod, debut, fin)
+        donnees = request.get_json(silent=True)
+        cle = donnees.get("cle") if isinstance(donnees, dict) else None
+        autre = next((c for c in clips_gardes() if c.cle == cle), None)
+        if autre is None:
+            return jsonify({"erreur": "ce clip n'est plus dans tes clips gardés"}), 400
+        nom = description_clip(autre, noms_series(racine_clips))["phrase"]
+        return ajouter_au_montage(
+            clip,
+            autre.video,
+            nom or autre.clip.replace("clip_", "Clip "),
+            bande.contenu_du_clip,
+        )
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/fichiers/<nom>")
+    def api_export_ajouter_fichier(vod: str, debut: str, fin: str, nom: str):
+        """Ajoute au montage une vidéo du PC ; l'original n'est pas touché."""
+        clip = clip_demande(vod, debut, fin)
+        suffixe = Path(nom).suffix.lower()
+        if suffixe not in bande.EXTENSIONS:
+            return jsonify({"erreur": "choisis une vidéo (MP4, MOV, MKV, WebM ou AVI)"}), 400
+        if not 0 < (request.content_length or 0) <= bande.TAILLE_MAX:
+            return jsonify({"erreur": "vidéo trop lourde (500 Mo au plus)"}), 413
+        with tempfile.TemporaryDirectory(prefix="clippah_ajout_") as dossier:
+            recue = Path(dossier, f"video{suffixe}")
+            with recue.open("wb") as sortie:
+                shutil.copyfileobj(request.stream, sortie, 1024 * 1024)
+            return ajouter_au_montage(
+                clip, recue, Path(nom).stem[:100], bande.contenu_du_fichier
+            )
+
+    @app.get("/media-bande/<vod>/<debut>/<fin>/<nom>")
+    def media_bande(vod: str, debut: str, fin: str, nom: str):
+        clip = clip_demande(vod, debut, fin)
+        montage = montage_fichier.lire(clip.video, parametres)
+        if montage is None or montage.bande != nom:
+            abort(404)
+        video = montage_fichier.chemin_source(clip.video, montage)
+        if not video.is_file():
+            abort(404)
+        return send_file(video.resolve(), mimetype="video/mp4", conditional=True)
+
+    @app.get("/media-effet/<sorte>")
+    def media_effet(sorte: str):
+        if sorte not in effets.SONS:
+            abort(404)
+        return send_file(io.BytesIO(effets.son_wav(sorte)), mimetype="audio/wav")
 
     @app.put("/api/export/<vod>/<debut>/<fin>")
     def api_export_enregistrer(vod: str, debut: str, fin: str):

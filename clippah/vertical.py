@@ -9,6 +9,9 @@ cadrage peut changer pendant le clip :
 - ``camera-seule`` : la grande caméra en carré, sur un fond flou ;
 - ``camera-pleine`` : pareil, quand la caméra remplit tout l'écran.
 
+Un sixième, ``plein-centre``, montre le milieu de l'image : il sert aux vidéos ajoutées
+à un montage qui sont déjà verticales.
+
 Un écran de fin (logo et texte sur la dernière image floutée) peut être ajouté, et une
 intro peut précéder le clip : une image, et le texte lu par la voix écrit en grand.
 
@@ -20,6 +23,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+import json
 import math
 import os
 from pathlib import Path
@@ -37,6 +41,9 @@ from media import (
     oublier_encodeur,
     probe_media,
 )
+import effets
+from effets import Effet
+import ordre
 import polices
 from polices import POLICE_DEFAUT, POLICES
 from sous_titres import Caption
@@ -52,7 +59,15 @@ CADRE_SOURCE = (
     ":force_original_aspect_ratio=decrease:flags=lanczos,"
     f"pad={SOURCE_LARGEUR}:{SOURCE_HAUTEUR}:-1:-1,setsar=1"
 )
-CADRAGES = ("camera-jeu", "jeu-large", "jeu-plein", "camera-seule", "camera-pleine")
+CADRAGES = (
+    "camera-jeu",
+    "jeu-large",
+    "jeu-plein",
+    "camera-seule",
+    "camera-pleine",
+)
+# Le milieu de l'image : pour une vidéo ajoutée qui est déjà verticale.
+CADRAGE_VERTICAL = "plein-centre"
 
 TAILLE_TEXTE = 84
 CARACTERES_PAR_LIGNE = 18
@@ -72,6 +87,7 @@ HAUTEUR_TITRE = {
     "jeu-plein": 330,
     "camera-seule": 190,
     "camera-pleine": 190,
+    "plein-centre": 330,
 }
 
 # Volume du clip et de la musique pendant que la voix de synthèse parle.
@@ -104,6 +120,7 @@ HAUTEUR_TEXTE = {
     "jeu-plein": 1376,
     "camera-seule": 1490,
     "camera-pleine": 1490,
+    "plein-centre": 1376,
 }
 
 
@@ -165,6 +182,10 @@ class Montage:
     police: str | None = None
     police_titre: str | None = None
     voix: Voix = field(default_factory=Voix)
+    zooms: tuple[Effet, ...] = ()
+    sons: tuple[Effet, ...] = ()
+    # Morceaux joués, dans l'ordre ; ``None`` : tout sauf les coupes. Voir ``ordre.py``.
+    passages: tuple[tuple[float, float], ...] | None = None
 
     def __post_init__(self) -> None:
         if not self.plans or self.plans[0].debut != 0:
@@ -175,7 +196,7 @@ class Montage:
         if any(fin <= debut or debut < 0 for debut, fin in self.coupes):
             raise ValueError("un passage retiré doit finir après son début")
         for plan in self.plans:
-            if plan.cadrage not in CADRAGES:
+            if plan.cadrage not in (*CADRAGES, CADRAGE_VERTICAL):
                 raise ValueError(f"cadrage inconnu : {plan.cadrage}")
             if plan.cadrage == "camera-jeu" and self.reglages.camera is None:
                 raise ValueError("position de la caméra manquante")
@@ -269,8 +290,9 @@ def _filtre_plan(nom: str, cadrage: str, reglages: Reglages) -> list[str]:
         return _sur_fond_flou(
             nom, ecran, reglages.centre_camera, 1.0, HAUT_CAMERA_SEULE
         )
-    if cadrage == "jeu-plein":
-        image = _decouper(ecran, LARGEUR / HAUTEUR, reglages.centre_jeu)
+    if cadrage in ("jeu-plein", CADRAGE_VERTICAL):
+        centre = reglages.centre_jeu if cadrage == "jeu-plein" else 0.5
+        image = _decouper(ecran, LARGEUR / HAUTEUR, centre)
         return [f"[{nom}]{image},scale={LARGEUR}:{HAUTEUR}:flags=lanczos[{nom}s]"]
     assert reglages.camera is not None
     haut = HAUTEUR_CAMERA
@@ -336,18 +358,24 @@ def _filtre_intro(montage: Montage, outro: Outro | None, figee: float) -> list[s
 
 
 def _preparer_intro(
-    clip: Path, montage: Montage, duree: float, dossier: Path, tools: FFmpegTools
+    clip: Path,
+    montage: Montage,
+    premiere: float,
+    image: Path,
+    dossier: Path,
+    tools: FFmpegTools,
 ) -> None:
-    """Écrit le fond flou et l'image nette de l'intro dans ``dossier``."""
-    image = chemin_image(clip)
+    """Écrit le fond flou et l'image nette de l'intro dans ``dossier``.
+
+    Sans ``image`` choisie, l'intro montre celle de l'instant ``premiere`` du clip.
+    """
     if montage.voix.image:
         if not image.is_file():
             raise MediaError("Image de l'intro introuvable : choisis-la à nouveau.")
         source = ["-i", str(image)]
     else:
         # La première image gardée, comme celle qui reste figée.
-        gardes = passages_gardes(montage.coupes, duree)
-        source = ["-ss", f"{gardes[0][0] if gardes else 0:.3f}", "-i", str(clip)]
+        source = ["-ss", f"{premiere:.3f}", "-i", str(clip)]
     largeur, hauteur = INTRO_IMAGE
     graphe = (
         "[0:v]scale=iw*sar:ih,setsar=1,format=rgba,split[a][b];"
@@ -520,6 +548,85 @@ def _plans_gardes(
     return morceaux
 
 
+def _plans_et_zooms(
+    montage: Montage, duree: float
+) -> list[tuple[float, float | None, str, str | None]]:
+    """Morceaux à garder, recoupés aux bords des zooms, avec le filtre de chacun."""
+    resultat: list[tuple[float, float | None, str, str | None]] = []
+    for debut, fin, cadrage in _plans_gardes(montage, duree):
+        limite = duree if fin is None else fin
+        bornes = {debut, limite}
+        for zoom in montage.zooms:
+            bornes |= {
+                borne
+                for borne in (zoom.debut, zoom.debut + zoom.duree)
+                if debut + DUREE_MIN <= borne <= limite - DUREE_MIN
+            }
+        suite = sorted(bornes)
+        for a, b in zip(suite, suite[1:]):
+            milieu = (a + b) / 2
+            filtre = next(
+                (
+                    effets.filtre_zoom(z.sorte, max(0.0, a - z.debut), z.duree)
+                    for z in montage.zooms
+                    if z.debut <= milieu < z.debut + z.duree
+                ),
+                None,
+            )
+            resultat.append((a, fin if b == limite else b, cadrage, filtre))
+    return resultat
+
+
+def _ajouter_sons(
+    montage: Montage, son: list[str], entree: int, figee: float, fin: float, source: str
+) -> list[str]:
+    """Pose les petits sons, à partir de l'entrée ``entree``, sur le son déjà prêt."""
+    nombre = len(montage.sons)
+    if son:
+        filtres = [*son[:-1], son[-1].removesuffix("[son]") + "[sansbruit]"]
+    elif source:
+        filtres = [f"{source}aformat=sample_rates=48000:channel_layouts=stereo[sansbruit]"]
+    else:
+        filtres = [f"anullsrc=r=48000:cl=stereo,atrim=end={fin:.3f}[sansbruit]"]
+    for index, effet in enumerate(montage.sons):
+        instant = figee + temps_monte(effet.debut, montage.coupes)
+        filtres.append(
+            f"[{entree + index}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,"
+            f"atrim=end={effet.duree:.3f},adelay={round(instant * 1000)}:all=1[bruit{index}]"
+        )
+    filtres.append(
+        "[sansbruit]" + "".join(f"[bruit{index}]" for index in range(nombre))
+        + f"amix=inputs={nombre + 1}:duration=first:normalize=0,"
+        "alimiter=limit=0.97:level=0[son]"
+    )
+    return filtres
+
+
+def _enchainer(
+    passages: Sequence[tuple[float, float]], entree: int, avec_son: bool
+) -> list[str]:
+    """Met bout à bout les morceaux : le premier est l'entrée 0, les autres suivent."""
+    nombre = len(passages)
+    entrees = [0, *range(entree, entree + nombre - 1)]
+    filtres = [
+        f"[{i}:v:0]{CADRE_SOURCE},setpts=PTS-STARTPTS[morceau{i}]" for i in entrees
+    ]
+    filtres.append(
+        "".join(f"[morceau{i}]" for i in entrees) + f"concat=n={nombre}:v=1:a=0[bande]"
+    )
+    if avec_son:
+        filtres += [
+            f"[{i}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,"
+            f"asetpts=PTS-STARTPTS,apad,atrim=end={fin - debut:.6f}[bruitage{i}]"
+            for i, (debut, fin) in zip(entrees, passages)
+        ]
+        filtres.append(
+            "".join(f"[bruitage{i}]" for i in entrees)
+            + f"concat=n={nombre}:v=0:a=1[bandeson]"
+        )
+    return filtres
+
+
 def construire_son(
     montage: Montage,
     outro: Outro | None,
@@ -667,19 +774,19 @@ def construire_filtre(
     ``duree`` est celle du clip ; elle sert aux coupes et à l'écran de fin.
     ``figee`` : durée ajoutée au début, sur la première image gardée ou pour l'intro.
     """
-    plans = _plans_gardes(montage, duree)
+    plans = _plans_et_zooms(montage, duree)
     noms = [f"p{index}" for index in range(len(plans))]
     filtres = [
         f"[0:v]{CADRE_SOURCE},split={len(plans)}" + "".join(f"[{nom}e]" for nom in noms)
     ]
-    for nom, (debut, fin, cadrage) in zip(noms, plans):
+    for nom, (debut, fin, cadrage, zoom) in zip(noms, plans):
         bornes = f"start={debut:.3f}"
         if fin is not None:
             bornes += f":end={fin:.3f}"
         filtres.append(f"[{nom}e]trim={bornes},setpts=PTS-STARTPTS[{nom}]")
         filtres.extend(_filtre_plan(nom, cadrage, montage.reglages))
         # Les recadrages arrondis changent la forme des pixels ; concat la veut égale.
-        filtres.append(f"[{nom}s]setsar=1[{nom}v]")
+        filtres.append(f"[{nom}s]{f'{zoom},' if zoom else ''}setsar=1[{nom}v]")
     entrees = "".join(f"[{nom}v]" for nom in noms)
     texte = f"ass={sous_titres}:fontsdir=." if sous_titres else "null"
     assemblage = f"{entrees}concat=n={len(plans)}:v=1:a=0"
@@ -870,6 +977,43 @@ def lire_srt(chemin: str | Path) -> list[Caption]:
     return captions
 
 
+def infos_image(video: Path, tools: FFmpegTools) -> tuple[float, int, int]:
+    """Images par seconde, largeur et hauteur affichées."""
+    resultat = subprocess.run(
+        [
+            tools.ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+            "stream=avg_frame_rate,width,height:stream_side_data=rotation",
+            "-of", "json", str(video),
+        ],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )  # fmt: skip
+    try:
+        flux = json.loads(resultat.stdout)["streams"][0]
+        haut, bas = flux["avg_frame_rate"].split("/")
+        cadence = float(haut) / float(bas)
+        largeur, hauteur = int(flux["width"]), int(flux["height"])
+    except (ValueError, KeyError, IndexError, ZeroDivisionError):
+        raise MediaError("Ce fichier n'est pas une vidéo lisible.") from None
+    tours = [d.get("rotation", 0) for d in flux.get("side_data_list") or []]
+    if any(round(float(tour)) % 180 for tour in tours):
+        largeur, hauteur = hauteur, largeur
+    return min(60.0, max(10.0, cadence)), largeur, hauteur
+
+
+def _entree_passage(
+    source: Path, passage: tuple[float, float] | None, cadence: float
+) -> list[str]:
+    if passage is None:
+        return ["-i", str(source)]
+    debut, fin = passage
+    # Un quart d'image plus tôt : aucun arrondi ne fait perdre la première.
+    debut, duree = max(0.0, debut - 0.25 / cadence), fin - debut
+    return ["-ss", f"{debut:.6f}", "-t", f"{duree:.6f}", "-i", str(source)]
+
+
 def creer_vertical(
     clip: str | Path,
     sortie: str | Path,
@@ -877,6 +1021,7 @@ def creer_vertical(
     captions: Sequence[Caption] = (),
     *,
     outro: Outro | None = None,
+    image_intro: Path | None = None,
     encodeur: str | None = None,
     tools: FFmpegTools | None = None,
 ) -> Path:
@@ -893,6 +1038,21 @@ def creer_vertical(
         raise MediaError(f"Musique introuvable : {montage.musique.name}")
     if outro and outro.logo and not outro.logo.is_file():
         raise MediaError(f"Logo de l'écran de fin introuvable : {outro.logo}")
+    passages, duree, cadence = montage.passages, media.duration, 30.0
+    if passages and len(passages) == 1 and passages[0][0] < 0.001 and (
+        duree - passages[0][1] < 0.05
+    ):
+        passages = None  # Tout le clip, dans l'ordre : rien à assembler.
+        montage = replace(montage, passages=None, coupes=())
+    if passages is not None:
+        cadence = infos_image(source, tools)[0]
+        # Des images entières : le son et l'image ne se décalent pas à chaque morceau.
+        passages = ordre.sur_les_images(passages, cadence)
+        if not passages:
+            raise MediaError("Il ne reste aucune image dans ce montage.")
+        montage = replace(montage, passages=passages)
+        montage, captions = ordre.assembler(montage, captions)
+        duree = ordre.duree_totale(passages)
     avec_intro = bool(montage.voix.texte) and montage.voix.mode == synthese.INTRO
     avec_texte = bool(
         captions or montage.titres or (outro and outro.texte) or avec_intro
@@ -909,7 +1069,15 @@ def creer_vertical(
             duree_voix = probe_media(lecture, tools).duration
         figee = _duree_figee(montage, duree_voix)
         if avec_intro:
-            _preparer_intro(source, montage, media.duration, Path(dossier), tools)
+            gardes = passages or passages_gardes(montage.coupes, duree)
+            _preparer_intro(
+                source,
+                montage,
+                gardes[0][0] if gardes else 0.0,
+                image_intro or chemin_image(source),
+                Path(dossier),
+                tools,
+            )
         # FFmpeg tourne dans ce dossier : aucun chemin Windows à échapper.
         fichier_ass = None
         if avec_texte:
@@ -919,7 +1087,7 @@ def creer_vertical(
                     captions,
                     montage.plans,
                     outro,
-                    media.duration,
+                    duree,
                     montage=montage,
                     figee=figee,
                     duree_voix=duree_voix or 0.0,
@@ -929,7 +1097,7 @@ def creer_vertical(
             polices.copier(polices_utilisees(montage, outro), Path(dossier))
         commande = [
             tools.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-            "-i", str(source),
+            *_entree_passage(source, passages[0] if passages else None, cadence),
         ]  # fmt: skip
         if outro and outro.logo:
             commande += ["-loop", "1", "-framerate", "30", "-t", f"{outro.duree:.3f}"]
@@ -942,17 +1110,40 @@ def creer_vertical(
             commande += ["-i", "fond.png", "-loop", "1"]
             commande += ["-framerate", str(INTRO_CADENCE), "-t", f"{figee:.3f}"]
             commande += ["-i", "carte.png"]
+        entree = commande.count("-i")
+        for passage in (passages or ())[1:]:
+            commande += _entree_passage(source, passage, cadence)
+        entree_sons = commande.count("-i")
+        for index, effet in enumerate(montage.sons):
+            bruit = Path(dossier, f"son{index}.wav")
+            bruit.write_bytes(effets.son_wav(effet.sorte))
+            commande += ["-i", str(bruit)]
         filtre = construire_filtre(
-            montage, fichier_ass, outro, media.duration, figee
+            montage, fichier_ass, outro, duree, figee
         )
         son = construire_son(
             montage,
             outro,
-            media.duration,
+            duree,
             avec_son=bool(media.audio_streams),
             duree_voix=duree_voix,
         )
-        commande += ["-filter_complex", ";".join([filtre, *son])]
+        avec_son = bool(media.audio_streams)
+        if montage.sons:
+            fin = figee + temps_monte(duree, montage.coupes) + (outro.duree if outro else 0)
+            son = _ajouter_sons(
+                montage, son, entree_sons, figee, fin, "[0:a:0]" if avec_son else ""
+            )
+        elif passages is not None and avec_son and not son:
+            son = ["[0:a:0]anull[son]"]
+        filtres = [filtre, *son]
+        if passages is not None:
+            filtres = [
+                f.replace("[0:v]", "[bande]").replace("[0:a:0]", "[bandeson]")
+                for f in filtres
+            ]
+            filtres = [*_enchainer(passages, entree, avec_son), *filtres]
+        commande += ["-filter_complex", ";".join(filtres)]
         commande += ["-map", "[sortie]", "-map", "[son]" if son else "0:a:0?"]
         commande += ["-c:v", encodeur]
         if encodeur == "h264_amf":

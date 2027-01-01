@@ -8,17 +8,22 @@ et les sous-titres corrigés. Le clip et son SRT ne sont jamais modifiés. Les p
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 import json
 import math
 import os
 from pathlib import Path
+import re
+import threading
 from typing import Any
 
+import effets
+from effets import Effet
+from ordre import coupes_de, duree_totale
 from parametres import Parametres
 import polices
 from sous_titres import Caption
-from vertical import Montage, Plan, passages_gardes
+from vertical import DUREE_MIN, Montage, Plan, passages_gardes
 import voix
 
 DECALAGE_MIN, DECALAGE_MAX = -1200, 350
@@ -26,6 +31,19 @@ DUREE_MIN_PLAN = 0.2
 DUREE_MIN_VIDEO = 1.0
 DUREE_INCONNUE = 86400.0
 LONGUEUR_MAX_TEXTE = 500
+PASSAGES_MAX, EFFETS_MAX = 60, 40
+# Tenu entre la lecture et l'écriture d'un montage : la page enregistre pendant qu'un
+# clip s'ajoute.
+verrou = threading.RLock()
+
+
+@dataclass(frozen=True)
+class Ajout:
+    """Clip ajouté au montage, et sa place dans la bande (voir ``bande.py``)."""
+
+    nom: str
+    debut: float
+    fin: float
 
 
 @dataclass(frozen=True)
@@ -40,6 +58,8 @@ class MontageClip:
     corrige: bool = False
     date_ns: int = 0
     afficher_sous_titres: bool = True
+    ajouts: tuple[Ajout, ...] = ()
+    bande: str | None = None
 
 
 def chemin(clip: Path) -> Path:
@@ -48,6 +68,11 @@ def chemin(clip: Path) -> Path:
 
 def chemin_vertical(clip: Path) -> Path:
     return clip.with_name(f"{clip.stem}_vertical.mp4")
+
+
+def chemin_source(clip: Path, montage: MontageClip | None) -> Path:
+    """Vidéo dont part le montage : le clip, ou la bande s'il en contient plusieurs."""
+    return clip.with_name(montage.bande) if montage and montage.bande else clip
 
 
 def _nombre(valeur: Any, nom: str, mini: float, maxi: float) -> float:
@@ -85,7 +110,8 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
     bornes = [plan.debut for plan in plans] + [duree]
     if any(b - a < DUREE_MIN_PLAN for a, b in zip(bornes, bornes[1:])):
         raise ValueError(f"chaque cadrage doit durer au moins {DUREE_MIN_PLAN:g} s")
-    coupes = tuple(
+    passages = _passages(donnees.get("passages"), duree)
+    coupes = coupes_de(passages, duree) if passages else tuple(
         sorted(
             (
                 round(_nombre(coupe.get("debut"), "début du passage", 0, duree), 3),
@@ -95,6 +121,8 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
         )
     )
     reste = sum(fin - debut for debut, fin in passages_gardes(coupes, duree))
+    if passages:
+        reste = duree_totale(passages)
     if reste < DUREE_MIN_VIDEO:
         raise ValueError("il doit rester au moins une seconde de vidéo")
     musique = donnees.get("musique")
@@ -131,11 +159,69 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
             _police(donnees.get("police")),
             _police(donnees.get("police_titre")),
             voix.depuis_dict(donnees.get("voix"), duree),
+            _effets(donnees.get("zooms", []), effets.ZOOMS, "zoom", duree),
+            _effets(donnees.get("sons", []), effets.SONS, "son", duree),
+            passages,
         ),
         _textes(donnees.get("sous_titres"), "sous-titre", duree),
         donnees.get("corrige") is True,
         afficher_sous_titres=afficher,
+        ajouts=tuple(
+            Ajout(
+                str(ajout.get("nom"))[:100],
+                _nombre(ajout.get("debut"), "début du clip ajouté", 0, duree),
+                _nombre(ajout.get("fin"), "fin du clip ajouté", 0, duree),
+            )
+            for ajout in _objets(donnees.get("ajouts", []), "clips ajoutés")
+        ),
+        bande=_bande(donnees.get("bande")),
     )
+
+
+def _bande(valeur: Any) -> str | None:
+    if valeur is None:
+        return None
+    if not isinstance(valeur, str) or not re.fullmatch(r"[\w-]+\.bande\d+\.mp4", valeur):
+        raise ValueError("bande invalide")
+    return valeur
+
+
+def _passages(valeur: Any, duree: float) -> tuple[tuple[float, float], ...] | None:
+    if valeur is None:
+        return None
+    passages = []
+    for passage in _objets(valeur, "morceaux"):
+        debut = round(_nombre(passage.get("debut"), "début du morceau", 0, duree), 3)
+        fin = round(_nombre(passage.get("fin"), "fin du morceau", 0, duree + 0.001), 3)
+        if fin - debut < DUREE_MIN:
+            raise ValueError("un morceau doit finir après son début")
+        passages.append((debut, fin))
+    if not passages or len(passages) > PASSAGES_MAX:
+        raise ValueError(f"un montage contient de 1 à {PASSAGES_MAX} morceaux")
+    return tuple(passages)
+
+
+def _effets(
+    valeur: Any, sortes: dict[str, str], nom: str, duree: float
+) -> tuple[Effet, ...]:
+    objets = _objets(valeur, f"{nom}s")
+    if len(objets) > EFFETS_MAX:
+        raise ValueError(f"{EFFETS_MAX} {nom}s au plus")
+    resultat = []
+    for objet in objets:
+        sorte = objet.get("sorte")
+        if not isinstance(sorte, str) or sorte not in sortes:
+            raise ValueError(f"{nom} inconnu")
+        resultat.append(
+            Effet(
+                sorte,
+                round(_nombre(objet.get("debut"), f"début du {nom}", 0, duree), 3),
+                round(
+                    _nombre(objet.get("duree"), f"durée du {nom}", effets.DUREE_MIN, 60), 3
+                ),
+            )
+        )
+    return tuple(sorted(resultat, key=lambda effet: effet.debut))
 
 
 def _textes(valeur: Any, nom: str, duree: float) -> tuple[Caption, ...]:
@@ -183,6 +269,13 @@ def vers_dict(montage_clip: MontageClip) -> dict[str, Any]:
         "voix": montage.voix.en_dict(),
         "afficher_sous_titres": montage_clip.afficher_sous_titres,
         "sous_titres": _en_liste(montage_clip.captions),
+        "zooms": [zoom.en_dict() for zoom in montage.zooms],
+        "sons": [son.en_dict() for son in montage.sons],
+        "passages": None
+        if montage.passages is None
+        else [{"debut": debut, "fin": fin} for debut, fin in montage.passages],
+        "ajouts": [asdict(ajout) for ajout in montage_clip.ajouts],
+        "bande": montage_clip.bande,
     }
 
 

@@ -25,7 +25,6 @@
   const lienTelecharger = element("lien-telecharger");
   const boutonAutomatique = element("btn-automatique");
   const message = element("export-message");
-  const frise = element("frise");
   const listePlans = element("liste-plans");
   const boutonCouper = element("btn-couper");
   const centreJeu = element("centre-jeu");
@@ -33,7 +32,17 @@
   const hauteurTexte = element("hauteur-texte");
   const listeTextes = element("liste-textes");
   const boutonAjouterTexte = element("btn-ajouter-texte");
-  const listeCoupes = element("liste-coupes");
+  const pisteVideo = element("piste-video");
+  const pisteSons = element("piste-sons");
+  const reserve = element("reserve");
+  const boutonAjouterClip = element("btn-ajouter-clip");
+  const dialogueClips = element("dialogue-clips");
+  const fichierClip = element("fichier-clip");
+  const fantome = element("fantome");
+  const depot = element("depot");
+  const boutonCouperClip = element("btn-couper-clip");
+  const boutonSupprimer = element("btn-supprimer");
+  const boutonAnnuler = element("btn-annuler");
   const choixPolices = { police: element("police-texte"), police_titre: element("police-titre") };
   const alerteMusique = element("alerte-musique");
   const dureeFinale = element("duree-finale");
@@ -42,6 +51,7 @@
   const pisteTitres = element("piste-titres");
   const menuPlus = element("menu-plus");
   const onglets = [...document.querySelectorAll(".onglets [role=tab]")];
+  const parties = { montage: element("btn-montage"), publier: element("btn-publier") };
   const listeTitres = element("liste-titres");
   const choixMusique = element("musique");
   const volumeMusique = element("volume-musique");
@@ -71,6 +81,7 @@
     "jeu-plein": "Jeu plein écran",
     "camera-seule": "Caméra seule",
     "camera-pleine": "Caméra plein écran",
+    "plein-centre": "Milieu de l'image",
   };
   const BADGES = {
     absente: ["a-trier", "à créer"],
@@ -92,6 +103,12 @@
     clips: [],
     index: -1,
     montage: null,
+    rang: 0, // morceau en cours de lecture
+    ajouts: [],
+    dureeClip: 0,
+    choisi: null, // élément choisi sur la frise : { sorte, objet }
+    passe: [], // montages précédents, pour Annuler
+    dernier: "",
     duree: 0,
     geometrie: null,
     modifie: false,
@@ -111,7 +128,12 @@
 
   const borner = (valeur, mini, maxi) => Math.min(maxi, Math.max(mini, valeur));
   const arrondir = (valeur) => Math.round(valeur * 1000) / 1000;
-  const pourcent = (instant) => `${(instant / etat.duree) * 100}%`;
+  const passages = () => etat.montage.passages;
+  // Un peu de vide après la fin, pour pouvoir y lâcher un clip.
+  const dureeAxe = () => dureeRestante() + Math.max(2, dureeRestante() * 0.12);
+  const pourcent = (instant) => `${(instant / dureeAxe()) * 100}%`;
+  const placeDe = ({ debut, fin, duree }) =>
+    window.Ordre.placer(passages(), debut, fin ?? debut + duree);
   const clipActuel = () => etat.clips[etat.index];
   const nomLisible = (clip) => clip.clip.replace(/^clip_/, "Clip ");
 
@@ -149,21 +171,40 @@
   /* Onglets des réglages et menu des actions rares */
 
   function ouvrirOnglet(nom) {
-    onglets.forEach((onglet) => {
-      const choisi = onglet.id === `onglet-${nom}`;
+    const voulu = element(`onglet-${nom}`);
+    const partie = voulu.closest(".partie");
+    ouvrirPartie(partie.id.slice(7));
+    onglets.filter((onglet) => partie.contains(onglet)).forEach((onglet) => {
+      const choisi = onglet === voulu;
       onglet.setAttribute("aria-selected", String(choisi));
       onglet.tabIndex = choisi ? 0 : -1;
       element(onglet.getAttribute("aria-controls")).hidden = !choisi;
     });
   }
 
-  onglets.forEach((onglet, index) => {
+  // Export a deux parties : le montage, puis l'envoi de la vidéo.
+  function ouvrirPartie(nom) {
+    Object.entries(parties).forEach(([partie, bouton]) => {
+      bouton.setAttribute("aria-pressed", String(partie === nom));
+    });
+    element("partie-montage").hidden = nom !== "montage";
+    element("partie-publier").hidden = nom !== "publier";
+    if (nom === "montage" && etat.montage) {
+      afficherFrise();
+    }
+  }
+  Object.entries(parties).forEach(([nom, bouton]) => {
+    bouton.addEventListener("click", () => ouvrirPartie(nom));
+  });
+
+  onglets.forEach((onglet) => {
     onglet.addEventListener("click", () => ouvrirOnglet(onglet.id.slice(7)));
     onglet.addEventListener("keydown", (evenement) => {
       const pas = { ArrowRight: 1, ArrowLeft: -1 }[evenement.key];
       if (pas) {
         evenement.preventDefault();
-        const voisin = onglets[(index + pas + onglets.length) % onglets.length];
+        const voisins = [...onglet.parentElement.querySelectorAll("[role=tab]")];
+        const voisin = voisins[(voisins.indexOf(onglet) + pas + voisins.length) % voisins.length];
         ouvrirOnglet(voisin.id.slice(7));
         voisin.focus();
       }
@@ -271,19 +312,20 @@
     element("nom-piste-alerte").hidden = zones.length === 0;
     element("piste-alerte").hidden = zones.length === 0;
     element("piste-alerte").replaceChildren(
-      ...zones.map(([debut, fin]) => {
-        const zone = document.createElement("button");
-        zone.type = "button";
-        zone.style.left = pourcent(debut);
-        zone.style.width = pourcent(Math.min(fin, etat.duree) - debut);
-        zone.title = `Musique possible, de ${formaterTemps(debut)} à ${formaterTemps(fin)}`;
-        zone.setAttribute("aria-label", zone.title);
-        zone.addEventListener("click", () => allerA(debut));
-        return zone;
-      })
+      ...zones.flatMap(([debut, fin]) =>
+        window.Ordre.parties(passages(), debut, Math.min(fin, etat.dureeClip)).map(([a, b]) => {
+          const zone = document.createElement("button");
+          zone.type = "button";
+          zone.style.left = pourcent(a);
+          zone.style.width = pourcent(b - a);
+          zone.title = `Musique possible, de ${formaterTemps(a)} à ${formaterTemps(b)}`;
+          zone.setAttribute("aria-label", zone.title);
+          zone.addEventListener("click", () => allerMonte(a));
+          return zone;
+        })
+      )
     );
     // Un passage entièrement coupé n'est plus dans la vidéo.
-    const coupes = coupesFusionnees();
     window.Musique.detailler(
       alerteMusique,
       clipActuel().cle,
@@ -292,7 +334,7 @@
         source.play().catch(() => {});
       },
       ([debut, fin]) =>
-        !coupes.some((coupe) => coupe.debut <= debut && Math.min(fin, etat.duree) <= coupe.fin)
+        window.Ordre.parties(passages(), debut, Math.min(fin, etat.dureeClip)).length > 0
     );
   }
 
@@ -364,12 +406,51 @@
   /* Enregistrement automatique des corrections */
 
   function modifier() {
+    noterAvant();
     majDuree();
     etat.modifie = true;
     window.clearTimeout(etat.minuteur);
     etat.minuteur = window.setTimeout(enregistrer, DELAI_ENREGISTREMENT);
     dessiner();
   }
+
+  let champEnCours = null;
+
+  // Garde le montage d'avant. Une suite de lettres tapées ne compte que pour un retour.
+  function noterAvant() {
+    const actuel = JSON.stringify(etat.montage);
+    if (actuel === etat.dernier) {
+      return;
+    }
+    const actif = document.activeElement;
+    const champ = actif?.matches("textarea, input") ? actif : null;
+    if (!champ || champ !== champEnCours) {
+      etat.passe.push(etat.dernier);
+      etat.passe.splice(0, etat.passe.length - 100);
+    }
+    champEnCours = champ;
+    etat.dernier = actuel;
+    boutonAnnuler.disabled = false;
+  }
+  document.addEventListener("focusout", () => {
+    champEnCours = null;
+  });
+
+  function annuler() {
+    if (!etat.passe.length) {
+      return;
+    }
+    const instant = instantMonte();
+    etat.dernier = etat.passe.pop();
+    etat.montage = JSON.parse(etat.dernier);
+    etat.choisi = null;
+    champEnCours = null;
+    boutonAnnuler.disabled = etat.passe.length === 0;
+    afficherTout();
+    allerMonte(instant);
+    modifier();
+  }
+  boutonAnnuler.addEventListener("click", annuler);
 
   // Renvoie vrai si toutes les corrections sont sur le disque.
   function enregistrer() {
@@ -424,26 +505,65 @@
 
   // Les zones sont écrites pour une image 1920 x 1080 : comme dans la vidéo créée,
   // une image d'une autre taille y tient entière, avec des bords noirs.
-  function peindre(cible, [x, y, l, h], ...place) {
-    const echelle = Math.min(1920 / source.videoWidth, 1080 / source.videoHeight);
-    const gauche = (1920 - source.videoWidth * echelle) / 2;
-    const haut = (1080 - source.videoHeight * echelle) / 2;
+  function peindre(cible, video, [x, y, l, h], ...place) {
+    const echelle = Math.min(1920 / video.videoWidth, 1080 / video.videoHeight);
+    const gauche = (1920 - video.videoWidth * echelle) / 2;
+    const haut = (1080 - video.videoHeight * echelle) / 2;
     cible.fillStyle = "#000";
     cible.fillRect(...place);
     cible.drawImage(
-      source, (x - gauche) / echelle, (y - haut) / echelle, l / echelle, h / echelle,
+      video, (x - gauche) / echelle, (y - haut) / echelle, l / echelle, h / echelle,
       ...place
     );
   }
 
-  function dessinerSurFond(zone, centre, ratio, haut) {
+  function dessinerSurFond(cible, video, zone, centre, ratio, haut) {
     const { largeur, hauteur } = etat.geometrie;
     dessinFlou.filter = "blur(7px) brightness(0.55)";
     peindre(
-      dessinFlou, rogner(zone, largeur / hauteur, centre), 0, 0, flou.width, flou.height
+      dessinFlou, video, rogner(zone, largeur / hauteur, centre), 0, 0, flou.width, flou.height
     );
-    dessin.drawImage(flou, 0, 0, largeur, hauteur);
-    peindre(dessin, rogner(zone, ratio, centre), 0, haut, largeur, largeur / ratio);
+    cible.drawImage(flou, 0, 0, largeur, hauteur);
+    peindre(cible, video, rogner(zone, ratio, centre), 0, haut, largeur, largeur / ratio);
+  }
+
+  // Image verticale d'un instant de la base, dans un repère de la taille de la vidéo créée.
+  function dessinerImage(cible, video, cadrage) {
+    const mesures = etat.geometrie;
+    const { largeur, hauteur } = mesures;
+    const image = [0, 0, 1920, 1080];
+    const { centre_jeu: jeu, centre_camera: camera } = etat.montage;
+    if (cadrage === "jeu-large") {
+      dessinerSurFond(cible, video, image, jeu, 4 / 3, mesures.haut_jeu_large);
+    } else if (cadrage === "camera-seule") {
+      dessinerSurFond(cible, video, mesures.grande_camera, camera, 1, mesures.haut_camera_seule);
+    } else if (cadrage === "camera-pleine") {
+      dessinerSurFond(cible, video, image, camera, 1, mesures.haut_camera_seule);
+    } else if (cadrage === "jeu-plein" || cadrage === "plein-centre") {
+      const centre = cadrage === "jeu-plein" ? jeu : 0.5;
+      peindre(cible, video, rogner(image, largeur / hauteur, centre), 0, 0, largeur, hauteur);
+    } else {
+      const haut = mesures.hauteur_camera;
+      const bas = hauteur - haut;
+      peindre(cible, video, rogner(mesures.camera, largeur / haut, 0.5), 0, 0, largeur, haut);
+      peindre(cible, video, rogner(image, largeur / bas, jeu), 0, haut, largeur, bas);
+    }
+  }
+
+  // Agrandissement et décalage du zoom en cours : mêmes calculs que effets.py.
+  function zoomA(instant) {
+    const zoom = etat.montage.zooms.find((candidat) => {
+      const place = placeDe(candidat);
+      return place !== null && instant >= place && instant < place + candidat.duree;
+    });
+    if (!zoom) {
+      return [1, 0, 0];
+    }
+    const ecoule = instant - placeDe(zoom);
+    if (zoom.sorte === "secousse") {
+      return [1.1, 0.9 * Math.sin(61 * ecoule), 0.9 * Math.sin(47 * ecoule)];
+    }
+    return [zoom.sorte === "coup" ? 1.35 : 1 + 0.25 * Math.min(1, ecoule / zoom.duree), 0, 0];
   }
 
   function policeDessin(nom, taille) {
@@ -516,41 +636,39 @@
       return;
     }
     const instant = source.currentTime;
+    const monte = instantMonte();
     if (document.activeElement !== position || !source.paused) {
-      position.value = String(instant);
+      position.value = String(monte);
     }
     suivreVoix();
-    temps.textContent = formaterTemps(instant);
-    pistes.style.setProperty("--tete", pourcent(borner(instant, 0, etat.duree)));
+    temps.textContent = formaterTemps(monte);
+    pistes.style.setProperty("--tete", pourcent(borner(monte, 0, dureeRestante())));
     const actif = planA(instant);
-    frise.querySelectorAll("button").forEach((bouton, index) => {
-      bouton.classList.toggle("actif", index === actif);
+    marquerTexte(
+      etat.montage.sous_titres.find((texte) => instant >= texte.debut && instant < texte.fin),
+      listeTextes,
+      pisteTextes
+    );
+    const titresVus = etat.montage.titres.filter((texte) => {
+      const place = placeDe(texte);
+      return place !== null && monte >= place && monte < place + texte.fin - texte.debut;
     });
-    marquerTexte(etat.montage.sous_titres, listeTextes, pisteTextes, instant);
-    marquerTexte(etat.montage.titres, listeTitres, pisteTitres, instant);
+    marquerTexte(titresVus[0], listeTitres, pisteTitres);
     if (source.readyState < 2) {
       return;
     }
     const mesures = etat.geometrie;
     const { largeur, hauteur } = mesures;
-    const image = [0, 0, 1920, 1080];
-    const { centre_jeu: jeu, centre_camera: camera } = etat.montage;
     const cadrage = etat.montage.plans[actif].cadrage;
+    const [zoom, decalageX, decalageY] = zoomA(monte);
+    const echelle = (toile.width / largeur) * zoom;
+    dessin.setTransform(
+      echelle, 0, 0, echelle,
+      (-toile.width * (zoom - 1) * (1 + decalageX)) / 2,
+      (-toile.height * (zoom - 1) * (1 + decalageY)) / 2
+    );
+    dessinerImage(dessin, source, cadrage);
     dessin.setTransform(toile.width / largeur, 0, 0, toile.height / hauteur, 0, 0);
-    if (cadrage === "jeu-large") {
-      dessinerSurFond(image, jeu, 4 / 3, mesures.haut_jeu_large);
-    } else if (cadrage === "camera-seule") {
-      dessinerSurFond(mesures.grande_camera, camera, 1, mesures.haut_camera_seule);
-    } else if (cadrage === "camera-pleine") {
-      dessinerSurFond(image, camera, 1, mesures.haut_camera_seule);
-    } else if (cadrage === "jeu-plein") {
-      peindre(dessin, rogner(image, largeur / hauteur, jeu), 0, 0, largeur, hauteur);
-    } else {
-      const haut = mesures.hauteur_camera;
-      const bas = hauteur - haut;
-      peindre(dessin, rogner(mesures.camera, largeur / haut, 0.5), 0, 0, largeur, haut);
-      peindre(dessin, rogner(image, largeur / bas, jeu), 0, haut, largeur, bas);
-    }
     if (attenteVoix) {
       return; // Les textes commencent avec le clip, après l'image figée.
     }
@@ -568,22 +686,19 @@
       dessin.strokeText(ligne, largeur / 2, y);
       dessin.fillText(ligne, largeur / 2, y);
     });
-    etat.montage.titres
-      .filter((titre) => instant >= titre.debut && instant < titre.fin)
-      .forEach((titre) => dessinerTitre(titre.texte, mesures.hauteur_titre[cadrage]));
+    titresVus.forEach((titre) => dessinerTitre(titre.texte, mesures.hauteur_titre[cadrage]));
   }
 
   // Le texte affiché est mis en avant dans son onglet et sur la frise.
-  function marquerTexte(textes, conteneur, piste, instant) {
-    const courant = textes.findIndex(
-      (texte) => instant >= texte.debut && instant < texte.fin
-    );
-    [...piste.children].forEach((bloc, index) => {
-      bloc.classList.toggle("actif", index === courant);
+  function marquerTexte(courant, conteneur, piste) {
+    [...piste.children].forEach((bloc) => {
+      bloc.classList.toggle("actif", Boolean(courant) && objets.get(bloc) === courant);
     });
-    [...conteneur.children].forEach((ligne, index) => {
-      const change = ligne.classList.toggle("courant", index === courant);
-      if (change && index === courant && !conteneur.contains(document.activeElement)) {
+    [...conteneur.children].forEach((ligne) => {
+      const ici = Boolean(courant) && objets.get(ligne) === courant;
+      const change = ligne.classList.contains("courant") !== ici;
+      ligne.classList.toggle("courant", ici);
+      if (change && ici && !conteneur.contains(document.activeElement)) {
         const haut = ligne.offsetTop - conteneur.offsetTop;
         const bas = haut + ligne.offsetHeight - conteneur.clientHeight;
         conteneur.scrollTop = borner(conteneur.scrollTop, bas, haut);
@@ -609,155 +724,786 @@
     });
   }
 
-  /* Coupes : tous les temps restent ceux du clip d'origine */
+  /* Frise : les clips se suivent dans l'ordre des passages. Tout le reste est gardé
+     en temps de la base (voir ordre.js), et suit donc son clip quand il bouge. */
 
-  // Passages retirés, dans l'ordre et sans chevauchement.
-  function coupesFusionnees() {
-    const resultat = [];
-    [...etat.montage.coupes]
-      .sort((a, b) => a.debut - b.debut)
-      .forEach(({ debut, fin }) => {
-        const derniere = resultat[resultat.length - 1];
-        if (derniere && debut <= derniere.fin) {
-          derniere.fin = Math.max(derniere.fin, fin);
-        } else {
-          resultat.push({ debut, fin });
-        }
-      });
-    return resultat;
-  }
+  const objets = new WeakMap(); // bloc ou ligne affichée → élément du montage
+  const ZOOMS = JSON.parse(page.dataset.zooms);
+  const SONS = JSON.parse(page.dataset.sons);
+  const DUREE_MIN_MORCEAU = 0.2;
 
-  function dureeRestante() {
-    return coupesFusionnees().reduce(
-      (reste, { debut, fin }) => reste - (fin - debut),
-      etat.duree
-    );
-  }
-
+  const dureeRestante = () => window.Ordre.total(passages());
   // Avec l'image figée, si la voix est lue avant le clip.
   const dureeVideo = () => dureeRestante() + dureeFigee();
 
-  function majDuree() {
-    const restante = dureeVideo();
-    dureeFinale.textContent =
-      Math.abs(etat.duree - restante) < 0.05
-        ? `/ ${formaterTemps(etat.duree)}`
-        : `/ ${formaterTemps(etat.duree)}, vidéo de ${formaterTemps(restante)}`;
-    ongletTikTok.majDuree();
-    element("nombre-coupes").textContent = etat.montage.coupes.length || "";
-    element("coupes-vide").hidden = etat.montage.coupes.length > 0;
-    const morceaux = coupesFusionnees().map(({ debut, fin }) => {
-      const a = (debut / etat.duree) * 100;
-      const b = (fin / etat.duree) * 100;
-      return `transparent ${a}%, var(--voile-coupe) ${a}%, var(--voile-coupe) ${b}%, transparent ${b}%`;
-    });
-    pistes.style.setProperty(
-      "--coupes",
-      morceaux.length
-        ? `linear-gradient(to right, ${morceaux.join(", ")})`
-        : "none"
+  function instantMonte() {
+    const morceau = passages()[etat.rang];
+    return morceau
+      ? window.Ordre.debuts(passages())[etat.rang] +
+          borner(source.currentTime, morceau.debut, morceau.fin) - morceau.debut
+      : 0;
+  }
+
+  function allerMonte(instant) {
+    montrerFinale(false);
+    arreterAttente();
+    const { rang, base } = window.Ordre.lieu(
+      passages(), borner(instant, 0, Math.max(0, dureeRestante() - 0.05))
     );
+    etat.rang = rang;
+    source.currentTime = base;
+    dernierSon = null;
+  }
+
+  // 0 : la voix commence avec la vidéo, même si un autre clip est passé devant.
+  const placeVoix = () => {
+    const { debut } = etat.montage.voix;
+    return debut && (window.Ordre.placer(passages(), debut, Infinity) ?? 0);
+  };
+
+  // Va à un instant de la base, dans le morceau qui le contient.
+  function allerA(base) {
+    allerMonte(window.Ordre.placer(passages(), base, Infinity) ?? 0);
+  }
+
+  const clipDe = (base) => etat.ajouts.findLast((ajout) => base >= ajout.debut - 0.01) || null;
+  const nomClip = (base) => clipDe(base)?.nom || clipActuel().phrase || nomLisible(clipActuel());
+
+  function majDuree() {
+    const axe = dureeAxe();
+    position.max = String(axe);
+    dureeFinale.textContent = `/ ${formaterTemps(dureeVideo())}`;
+    ongletTikTok.majDuree();
+    afficherFrise();
+  }
+
+  function afficherFrise() {
+    afficherMorceaux();
+    afficherBlocs();
+    afficherRegle();
     majMusique();
   }
 
-  function essayerCoupe(coupe) {
-    const avant = etat.montage.coupes;
-    etat.montage.coupes = [...avant, coupe].sort((a, b) => a.debut - b.debut);
-    if (dureeRestante() < 1) {
-      etat.montage.coupes = avant;
-      afficherMessage("Il doit rester au moins une seconde de vidéo.", true);
-      return false;
-    }
-    afficherCoupes();
-    modifier();
-    return true;
+  function afficherRegle() {
+    const axe = dureeAxe();
+    const pas = [1, 2, 5, 10, 15, 30, 60].find((valeur) => axe / valeur <= 10) || 120;
+    element("regle").replaceChildren(
+      ...Array.from({ length: Math.ceil(axe / pas) }, (_, index) => {
+        const repere = document.createElement("span");
+        const secondes = index * pas;
+        repere.style.left = pourcent(secondes);
+        repere.textContent = `${Math.floor(secondes / 60)}:${String(secondes % 60).padStart(2, "0")}`;
+        return repere;
+      })
+    );
   }
 
-  function afficherCoupes() {
-    listeCoupes.textContent = "";
-    etat.montage.coupes.forEach((coupe, index) => {
-      const ligne = document.createElement("li");
-      const changer = (nom) => (valeur) => {
-        const essai = { ...coupe, [nom]: arrondir(borner(valeur, 0, etat.duree)) };
-        const autres = etat.montage.coupes.filter((autre) => autre !== coupe);
-        if (essai.fin - essai.debut < 0.05) {
-          afficherMessage("Un passage doit finir après son début.", true);
-          return;
-        }
-        etat.montage.coupes = autres;
-        if (!essayerCoupe(essai)) {
-          etat.montage.coupes = [...autres, coupe].sort((a, b) => a.debut - b.debut);
-        }
-      };
-      ligne.append(
-        "Retiré de",
-        champTemps(coupe.debut, `Début du passage retiré ${index + 1}, en secondes`, changer("debut")),
-        "à",
-        champTemps(coupe.fin, `Fin du passage retiré ${index + 1}, en secondes`, changer("fin")),
-        boutonRetirer(`Remettre le passage ${index + 1}`, () => {
-          etat.montage.coupes.splice(index, 1);
-          afficherCoupes();
-          modifier();
-        })
-      );
-      listeCoupes.append(ligne);
+  const estChoisi = (objet) => etat.choisi?.objet === objet;
+
+  function choisir(sorte, objet) {
+    etat.choisi = sorte ? { sorte, objet } : null;
+    pistes.querySelectorAll(".piste button").forEach((bloc) => {
+      bloc.classList.toggle("choisi", Boolean(sorte) && objets.get(bloc) === objet);
     });
-    majDuree();
+    boutonSupprimer.disabled = !etat.choisi;
   }
 
-  listeCoupes.addEventListener("relire", afficherCoupes);
+  function afficherMorceaux() {
+    const actif = document.activeElement;
+    const garde = pisteVideo.contains(actif) ? objets.get(actif) : null;
+    const places = window.Ordre.debuts(passages());
+    pisteVideo.replaceChildren(
+      ...passages().map((morceau, rang) => {
+        const duree = morceau.fin - morceau.debut;
+        const bloc = document.createElement("button");
+        bloc.type = "button";
+        bloc.className = "morceau";
+        bloc.style.left = pourcent(places[rang]);
+        bloc.style.width = pourcent(duree);
+        const nom = document.createElement("span");
+        nom.textContent = nomClip(morceau.debut);
+        bloc.append(document.createElement("canvas"), nom);
+        bloc.title = `${nom.textContent}, ${formaterTemps(duree)}`;
+        bloc.setAttribute("aria-label", `Clip ${rang + 1} : ${nom.textContent}`);
+        bloc.setAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight Delete");
+        objets.set(bloc, morceau);
+        rendreMobile(bloc, { sorte: "passages", objet: morceau, nom: nom.textContent });
+        bloc.addEventListener("click", (evenement) => {
+          if (vientDeGlisser()) {
+            return;
+          }
+          choisir("passages", morceau);
+          if (evenement.detail) {
+            allerMonte(instantSouris(evenement) ?? places[rang]);
+          }
+        });
+        bloc.addEventListener("keydown", (evenement) => {
+          const pas = { ArrowRight: 1, ArrowLeft: -1 }[evenement.key];
+          if (pas && passages()[rang + pas]) {
+            evenement.preventDefault();
+            deplacerMorceau(morceau, pas > 0 ? rang + 2 : rang - 1);
+          }
+        });
+        return bloc;
+      })
+    );
+    if (garde) {
+      [...pisteVideo.children].find((bloc) => objets.get(bloc) === garde)?.focus();
+    }
+    choisir(etat.choisi?.sorte, etat.choisi?.objet);
+    dessinerVignettes();
+  }
 
-  element("btn-commencer").addEventListener("click", () => {
-    const instant = arrondir(source.currentTime);
-    if (instant >= 0.05) {
-      etat.montage.coupes = etat.montage.coupes.filter((coupe) => coupe.debut > 0);
-      essayerCoupe({ debut: 0, fin: instant });
+  // Change les morceaux en gardant la lecture sur la même image quand c'est possible.
+  function changerPassages(suite, choisi) {
+    if (window.Ordre.total(suite) < 1) {
+      afficherMessage("Il doit rester au moins une seconde de vidéo.", true);
+      return;
     }
-  });
-  element("btn-finir").addEventListener("click", () => {
+    const courant = passages()[etat.rang];
+    const instant = instantMonte();
+    etat.montage.passages = suite;
+    etat.choisi = choisi ? { sorte: "passages", objet: choisi } : null;
+    etat.rang = suite.indexOf(courant);
+    if (
+      etat.rang < 0 || source.currentTime < courant.debut || source.currentTime > courant.fin
+    ) {
+      allerMonte(instant);
+    }
+    afficherPlans();
+    afficherTextes();
+    afficherReglagesVoix();
+    modifier();
+  }
+
+  function deplacerMorceau(morceau, rang) {
+    const avant = passages().indexOf(morceau);
+    const suite = passages().filter((autre) => autre !== morceau);
+    const place = rang > avant ? rang - 1 : rang;
+    if (place !== avant) {
+      suite.splice(place, 0, morceau);
+      changerPassages(suite, morceau);
+    }
+  }
+
+  function poserClip({ debut, fin }, rang = passages().length) {
+    const morceau = { debut, fin };
+    const suite = [...passages()];
+    suite.splice(rang, 0, morceau);
+    changerPassages(suite, morceau);
+  }
+
+  boutonCouperClip.addEventListener("click", () => {
+    const morceau = passages()[etat.rang];
     const instant = arrondir(source.currentTime);
-    if (etat.duree - instant >= 0.05) {
-      etat.montage.coupes = etat.montage.coupes.filter(
-        (coupe) => coupe.fin < etat.duree
+    if (
+      instant - morceau.debut < DUREE_MIN_MORCEAU || morceau.fin - instant < DUREE_MIN_MORCEAU
+    ) {
+      afficherMessage("Place d'abord la lecture à l'endroit où couper.", true);
+      return;
+    }
+    source.pause();
+    const suite = [...passages()];
+    const apres = { debut: instant, fin: morceau.fin };
+    suite.splice(etat.rang, 1, { debut: morceau.debut, fin: instant }, apres);
+    etat.rang += 1;
+    etat.montage.passages = suite;
+    etat.choisi = { sorte: "passages", objet: apres };
+    afficherPlans();
+    afficherTextes();
+    modifier();
+  });
+
+  function supprimer() {
+    if (!etat.choisi) {
+      return;
+    }
+    const { sorte, objet } = etat.choisi;
+    if (sorte === "passages") {
+      changerPassages(passages().filter((morceau) => morceau !== objet));
+      return;
+    }
+    etat.choisi = null;
+    if (sorte === "musique") {
+      choixMusique.value = "";
+      choixMusique.dispatchEvent(new Event("change"));
+    } else if (sorte === "voix") {
+      texteVoix.value = "";
+      changerVoix();
+    } else {
+      etat.montage[sorte] = etat.montage[sorte].filter((element) => element !== objet);
+      afficherTextes();
+      modifier();
+    }
+    choisir(null);
+  }
+  boutonSupprimer.addEventListener("click", supprimer);
+
+  // Blocs qui se chevauchent : chacun sur sa ligne, pour rester visible.
+  function ranger(piste, blocs) {
+    const lignes = [];
+    blocs.forEach(({ bloc, place, duree }) => {
+      let ligne = lignes.findIndex((fin) => fin <= place + 0.01);
+      ligne = ligne < 0 ? lignes.length : ligne;
+      lignes[ligne] = place + duree;
+      bloc.style.left = pourcent(place);
+      bloc.style.width = pourcent(duree);
+      bloc.style.setProperty("--ligne", ligne);
+    });
+    piste.style.setProperty("--lignes", Math.max(1, lignes.length));
+    piste.replaceChildren(...blocs.map(({ bloc }) => bloc));
+  }
+
+  function creerBloc(sorte, objet, texte, place, duree, ouvrirBloc) {
+    const bloc = document.createElement("button");
+    bloc.type = "button";
+    bloc.dataset.sorte = sorte;
+    bloc.textContent = texte;
+    bloc.title = `${formaterTemps(place)} : ${texte}`;
+    bloc.classList.toggle("choisi", estChoisi(objet));
+    objets.set(bloc, objet);
+    bloc.addEventListener("click", () => {
+      if (!vientDeGlisser()) {
+        choisir(sorte, objet);
+        ouvrirBloc();
+      }
+    });
+    return { bloc, place, duree: Math.min(duree, dureeRestante() - place) };
+  }
+
+  function afficherBlocs() {
+    const { titres, zooms, sons, sous_titres: textes, musique } = etat.montage;
+    const effets = (sorte, liste, noms, onglet) =>
+      liste.flatMap((effet) => {
+        const place = placeDe(effet);
+        if (place === null) {
+          return [];
+        }
+        const nom = noms[effet.sorte].nom;
+        const resultat = creerBloc(sorte, effet, nom, place, effet.duree, () => {
+          ouvrirOnglet(onglet);
+          allerMonte(place);
+        });
+        rendreMobile(resultat.bloc, { sorte, objet: effet, nom }, sorte === "zooms");
+        return [resultat];
+      });
+    const parPlace = (a, b) => a.place - b.place;
+    ranger(
+      pisteTitres,
+      [
+        ...textesMontes(titres).map(({ texte, place }) => {
+          const resultat = creerBloc(
+            "titres", texte, texte.texte, place, texte.fin - texte.debut,
+            () => {
+              ouvrirOnglet("titres");
+              modifierTexte(listeTitres, texte);
+            }
+          );
+          rendreMobile(resultat.bloc, { sorte: "titres", objet: texte, nom: texte.texte }, true);
+          return resultat;
+        }),
+        ...effets("zooms", zooms, ZOOMS, "cadrage"),
+      ].sort(parPlace)
+    );
+    ranger(
+      pisteTextes,
+      textes
+        .flatMap((texte) =>
+          window.Ordre.parties(passages(), texte.debut, texte.fin).map(([place, fin]) =>
+            creerBloc("sous_titres", texte, texte.texte, place, fin - place, () => {
+              ouvrirOnglet("textes");
+              modifierTexte(listeTextes, texte);
+            })
+          )
+        )
+        .sort(parPlace)
+    );
+    const fond = musique
+      ? [creerBloc("musique", "musique", `♪ ${musique}`, 0, dureeRestante(), () => ouvrirOnglet("musique"))]
+      : [];
+    ranger(pisteSons, [...fond, ...effets("sons", sons, SONS, "musique").sort(parPlace)]);
+    element("nombre-textes").textContent = textesMontes(textes).length || "";
+    element("nombre-titres").textContent = textesMontes(titres).length || "";
+  }
+
+  /* Glisser et déposer, à la souris ou au doigt */
+
+  let prise = null;
+  let finGlisse = 0;
+  const vientDeGlisser = () => performance.now() - finGlisse < 50;
+
+  // Instant monté sous la souris, même un peu au-dessus ou au-dessous de la frise.
+  function instantSouris({ clientX, clientY }) {
+    const { left, right, width } = pisteVideo.getBoundingClientRect();
+    const { top, bottom } = pistes.getBoundingClientRect();
+    if (
+      clientY < top - 30 || clientY > bottom + 30 || clientX < left - 90 || clientX > right + 30
+    ) {
+      return null;
+    }
+    return borner(((clientX - left) / width) * dureeAxe(), 0, dureeAxe());
+  }
+
+  function rendreMobile(bloc, quoi, extensible = false) {
+    bloc.classList.add("mobile");
+    bloc.addEventListener("pointerdown", (evenement) => {
+      if (evenement.button !== 0) {
+        return;
+      }
+      const { left, right } = bloc.getBoundingClientRect();
+      prise = {
+        ...quoi,
+        x: evenement.clientX,
+        y: evenement.clientY,
+        ecart: quoi.objet ? evenement.clientX - left : 0,
+        // Le bord droit d'un texte ou d'un zoom change sa durée.
+        etirer: extensible && right - evenement.clientX < 10,
+        parti: false,
+      };
+    });
+    if (extensible) {
+      bloc.classList.add("extensible");
+    }
+  }
+
+  function suivreGlisse(evenement) {
+    if (!prise) {
+      return;
+    }
+    const { clientX: x, clientY: y } = evenement;
+    if (!prise.parti && Math.hypot(x - prise.x, y - prise.y) < 5) {
+      return;
+    }
+    prise.parti = true;
+    document.body.classList.add("glisse");
+    const instant = instantSouris(evenement);
+    fantome.hidden = Boolean(prise.etirer);
+    fantome.textContent = prise.nom;
+    fantome.style.translate = `${x + 12}px ${y + 12}px`;
+    pistes.classList.toggle("accueille", instant !== null);
+    const clip = ["passages", "clip"].includes(prise.sorte);
+    depot.hidden = instant === null;
+    if (instant !== null) {
+      const bornes = [...window.Ordre.debuts(passages()), dureeRestante()];
+      depot.style.left = pourcent(
+        clip
+          ? bornes[window.Ordre.rangDepose(passages(), instant)]
+          : prise.etirer ? instant : debutDepose(instant)
       );
-      essayerCoupe({ debut: instant, fin: arrondir(etat.duree - 0.0005) });
+    }
+  }
+
+  function debutDepose(instant) {
+    const { width } = pisteVideo.getBoundingClientRect();
+    return borner(
+      instant - (prise.ecart / width) * dureeAxe(), 0, Math.max(0, dureeRestante() - 0.3)
+    );
+  }
+
+  function finirGlisse(evenement) {
+    const quoi = prise;
+    if (!quoi) {
+      return;
+    }
+    const instant =
+      quoi.parti && evenement.type === "pointerup" ? instantSouris(evenement) : null;
+    const debut = instant === null ? 0 : debutDepose(instant);
+    prise = null;
+    fantome.hidden = true;
+    depot.hidden = true;
+    document.body.classList.remove("glisse");
+    pistes.classList.remove("accueille");
+    if (!quoi.parti) {
+      return;
+    }
+    finGlisse = performance.now();
+    if (instant === null || !etat.montage) {
+      return;
+    }
+    if (quoi.sorte === "clip") {
+      poserClip(quoi.clip, window.Ordre.rangDepose(passages(), instant));
+    } else if (quoi.sorte === "passages") {
+      deplacerMorceau(quoi.objet, window.Ordre.rangDepose(passages(), instant));
+    } else if (quoi.poser) {
+      quoi.poser(debut);
+    } else if (quoi.etirer) {
+      etirer(quoi.objet, instant);
+    } else {
+      deplacerBloc(quoi, debut);
+    }
+  }
+  window.addEventListener("pointermove", suivreGlisse);
+  window.addEventListener("pointerup", finirGlisse);
+  window.addEventListener("pointercancel", finirGlisse);
+
+  function deplacerBloc({ sorte, objet }, monte) {
+    const debut = arrondir(window.Ordre.lieu(passages(), monte).base);
+    if (sorte === "voix") {
+      placerVoix(debut);
+      return;
+    }
+    if (sorte === "titres") {
+      objet.fin = arrondir(debut + objet.fin - objet.debut);
+    }
+    objet.debut = debut;
+    etat.montage[sorte].sort((a, b) => a.debut - b.debut);
+    etat.choisi = { sorte, objet };
+    afficherTextes();
+    modifier();
+  }
+
+  function etirer(objet, instant) {
+    const duree = arrondir(Math.max(0.3, Math.min(instant, dureeRestante()) - placeDe(objet)));
+    if (objet.duree === undefined) {
+      objet.fin = arrondir(objet.debut + duree);
+    } else {
+      objet.duree = duree;
+    }
+    afficherTextes();
+    modifier();
+  }
+
+  /* Textes, zooms et sons à prendre */
+
+  function poserEffet(sorte, nom, duree, monte) {
+    const instant = Math.min(monte, Math.max(0, dureeRestante() - 0.3));
+    const effet = { sorte: nom, debut: arrondir(window.Ordre.lieu(passages(), instant).base), duree };
+    etat.montage[sorte].push(effet);
+    etat.montage[sorte].sort((a, b) => a.debut - b.debut);
+    etat.choisi = { sorte, objet: effet };
+    afficherBlocs();
+    modifier();
+  }
+
+  function garnirTuiles(conteneur, sorte, modeles) {
+    Object.entries(modeles).forEach(([cle, { nom, duree }]) => {
+      const tuile = document.createElement("button");
+      tuile.type = "button";
+      tuile.className = "element";
+      tuile.dataset.sorte = sorte;
+      tuile.textContent = nom;
+      const poser = (monte) => poserEffet(sorte, cle, duree, monte);
+      rendreMobile(tuile, { sorte, nom, poser });
+      tuile.addEventListener("click", () => {
+        if (!vientDeGlisser()) {
+          if (sorte === "sons") {
+            jouerSon(cle);
+          }
+          poser(instantMonte());
+        }
+      });
+      conteneur.append(tuile);
+    });
+  }
+  garnirTuiles(element("tuiles-zooms"), "zooms", ZOOMS);
+  garnirTuiles(element("tuiles-sons"), "sons", SONS);
+
+  const tuileTitre = element("btn-ajouter-titre");
+  const poserTitre = (monte) =>
+    ajouterTexte(listeTitres, etat.montage.titres, 4, "titre", monte);
+  rendreMobile(tuileTitre, { sorte: "titres", nom: "Texte", poser: poserTitre });
+  tuileTitre.addEventListener("click", () => {
+    if (!vientDeGlisser()) {
+      poserTitre(instantMonte());
     }
   });
-  element("btn-retirer").addEventListener("click", () => {
-    const debut = arrondir(source.currentTime);
-    const fin = arrondir(Math.min(debut + 1, etat.duree - 0.0005));
-    if (fin - debut < 0.05) {
-      afficherMessage("La lecture est à la fin du clip.", true);
-    } else if (essayerCoupe({ debut, fin })) {
-      ouvrirOnglet("coupes");
-      const rang = etat.montage.coupes.findIndex((coupe) => coupe.debut === debut);
-      listeCoupes.children[rang].querySelectorAll("input")[1].select();
+
+  // Les petits sons se jouent quand la lecture passe dessus.
+  const lecteursSons = {};
+  let dernierSon = null;
+
+  function jouerSon(sorte, duree = Infinity) {
+    lecteursSons[sorte] ||= new Audio(`${page.dataset.mediaEffetUrl}${sorte}`);
+    const lecteur = lecteursSons[sorte].cloneNode();
+    lecteur.play().catch(() => {});
+    if (duree < SONS[sorte].duree) {
+      window.setTimeout(() => lecteur.pause(), duree * 1000);
+    }
+  }
+
+  function suivreSons() {
+    const instant = instantMonte();
+    if (dernierSon !== null) {
+      etat.montage.sons.forEach((son) => {
+        const place = placeDe(son);
+        if (place !== null && place >= dernierSon && place < instant) {
+          jouerSon(son.sorte, son.duree);
+        }
+      });
+    }
+    dernierSon = instant;
+  }
+
+  /* Clips à prendre, et ajout d'une vidéo */
+
+  const clipsReserve = () => [
+    { nom: nomClip(0), debut: 0, fin: etat.dureeClip },
+    ...etat.ajouts,
+  ];
+
+  function afficherReserve() {
+    reserve.querySelectorAll(".tuile-clip").forEach((tuile) => tuile.remove());
+    clipsReserve().forEach((clip) => {
+      const tuile = document.createElement("button");
+      tuile.type = "button";
+      tuile.className = "element tuile-clip";
+      const nom = document.createElement("span");
+      nom.textContent = clip.nom;
+      const duree = document.createElement("small");
+      duree.textContent = `${Math.round(clip.fin - clip.debut)} s`;
+      const image = document.createElement("canvas");
+      image.width = VIGNETTE[0] * 2;
+      image.height = VIGNETTE[1] * 2;
+      const bas = document.createElement("span");
+      bas.className = "tuile-bas";
+      bas.append(nom, duree);
+      tuile.append(image, bas);
+      tuile.title = `${clip.nom} : glisse-le sur la frise, ou clique pour le mettre à la fin`;
+      tuile.setAttribute("aria-label", `Ajouter ${clip.nom} à la fin de la vidéo`);
+      objets.set(tuile, clip);
+      rendreMobile(tuile, { sorte: "clip", clip, nom: clip.nom });
+      tuile.addEventListener("click", () => {
+        if (!vientDeGlisser()) {
+          poserClip(clip);
+        }
+      });
+      reserve.append(tuile);
+    });
+  }
+
+  boutonAjouterClip.addEventListener("click", () => {
+    const autres = etat.clips.filter((_, index) => index !== etat.index);
+    element("liste-dialogue-clips").replaceChildren(
+      ...autres.map((clip) => {
+        const ligne = document.createElement("li");
+        const bouton = document.createElement("button");
+        bouton.type = "button";
+        const nom = document.createElement("span");
+        nom.textContent = clip.phrase || nomLisible(clip);
+        const lieu = document.createElement("small");
+        lieu.textContent = `${clip.vod_nom}, ${Math.round(clip.fin - clip.debut)} s`;
+        bouton.append(nom, lieu);
+        bouton.addEventListener("click", () => {
+          dialogueClips.close();
+          ajouterClip("/clips", { corps: { cle: clip.cle } });
+        });
+        ligne.append(bouton);
+        return ligne;
+      })
+    );
+    element("dialogue-clips-vide").hidden = autres.length > 0;
+    dialogueClips.showModal();
+  });
+  element("btn-clip-pc").addEventListener("click", () => fichierClip.click());
+  element("btn-fermer-clips").addEventListener("click", () => dialogueClips.close());
+  fichierClip.addEventListener("change", () => {
+    const [fichier] = fichierClip.files;
+    fichierClip.value = "";
+    if (fichier) {
+      dialogueClips.close();
+      ajouterClip(`/fichiers/${encodeURIComponent(fichier.name)}`, {
+        headers: { "Content-Type": "application/octet-stream" },
+        body: fichier,
+      });
     }
   });
+
+  async function ajouterClip(route, options) {
+    const clip = clipActuel();
+    const texte = boutonAjouterClip.querySelector("span");
+    boutonAjouterClip.disabled = true;
+    texte.textContent = "Ajout en cours…";
+    try {
+      if (!(await enregistrer())) {
+        throw new Error("tes corrections ne sont pas enregistrées");
+      }
+      const donnees = await demander(clip.montage_url + route, { method: "POST", ...options });
+      if (etat.montage && clipActuel().montage_url === clip.montage_url) {
+        integrerClip(donnees);
+      }
+    } catch (erreur) {
+      afficherMessage(`Clip non ajouté : ${erreur.message}.`, true);
+    }
+    texte.textContent = "Ajouter un clip";
+    boutonAjouterClip.disabled = false;
+  }
+
+  // Le nouveau clip va à la fin de la base : rien de ce qui existe ne change de place.
+  function integrerClip(donnees) {
+    const { debut, nom } = donnees.ajouts[donnees.ajouts.length - 1];
+    const completer = (montage) => ({
+      ...montage,
+      passages: montage.passages.map((p) => ({ ...p, fin: Math.min(p.fin, debut) })),
+      plans: [
+        ...montage.plans.filter((plan) => plan.debut === 0 || plan.debut < debut - 0.2),
+        ...donnees.plans.filter((plan) => plan.debut >= debut - 0.01),
+      ],
+      sous_titres: [
+        ...montage.sous_titres,
+        ...donnees.sous_titres.filter((texte) => texte.debut >= debut - 0.01),
+      ],
+    });
+    const instant = instantMonte();
+    etat.montage = completer(etat.montage);
+    etat.passe = etat.passe.map((avant) => JSON.stringify(completer(JSON.parse(avant))));
+    etat.dernier = JSON.stringify(etat.montage);
+    etat.duree = donnees.duree;
+    etat.dureeClip = donnees.duree_clip;
+    etat.ajouts = donnees.ajouts;
+    etat.choisi = null;
+    chargerSource(donnees.source_url);
+    afficherReserve();
+    afficherTout();
+    allerMonte(instant);
+    modifier();
+    afficherMessage(`« ${nom} » est prêt : glisse-le sur la frise.`);
+  }
+
+  /* Petites images des clips, tirées de la même vidéo que l'aperçu */
+
+  const VIGNETTE = [54, 96];
+  const videoVignettes = document.createElement("video");
+  videoVignettes.muted = true;
+  videoVignettes.preload = "auto";
+  const vignettes = new Map(); // instant de la base → image
+  let signatureVignettes = "";
+  let minuteurVignettes = 0;
+
+  function chargerSource(url) {
+    source.pause();
+    source.src = url;
+    videoVignettes.src = url;
+    signatureVignettes = "";
+  }
+
+  const pasVignettes = ({ debut, fin }) => Math.max(1, (fin - debut) / 14);
+
+  function demanderVignettes() {
+    window.clearTimeout(minuteurVignettes);
+    minuteurVignettes = window.setTimeout(faireVignettes, 400);
+  }
+
+  async function faireVignettes() {
+    const { plans, centre_jeu: jeu, centre_camera: camera } = etat.montage || {};
+    const signature = JSON.stringify([videoVignettes.src, plans, jeu, camera]);
+    if (!plans || signature === signatureVignettes) {
+      return;
+    }
+    signatureVignettes = signature;
+    // La première image de chaque clip d'abord : c'est celle de sa tuile.
+    const instants = clipsReserve().map((clip) => clip.debut);
+    clipsReserve().forEach((clip) => {
+      for (let t = clip.debut + pasVignettes(clip); t < clip.fin - 0.1; t += pasVignettes(clip)) {
+        instants.push(t);
+      }
+    });
+    const neuves = new Map();
+    for (const instant of instants) {
+      const lue = await new Promise((fini) => {
+        const arret = window.setTimeout(() => fini(false), 4000);
+        videoVignettes.addEventListener(
+          "seeked",
+          () => {
+            window.clearTimeout(arret);
+            fini(true);
+          },
+          { once: true }
+        );
+        videoVignettes.currentTime = instant + 0.05;
+      });
+      if (signature !== signatureVignettes || !etat.montage) {
+        return;
+      }
+      if (!lue || videoVignettes.readyState < 2) {
+        continue;
+      }
+      const image = document.createElement("canvas");
+      [image.width, image.height] = VIGNETTE.map((taille) => taille * 2);
+      const cible = image.getContext("2d");
+      cible.scale(image.width / etat.geometrie.largeur, image.height / etat.geometrie.hauteur);
+      dessinerImage(cible, videoVignettes, etat.montage.plans[planA(instant + 0.05)].cadrage);
+      neuves.set(instant, image);
+      vignettes.set(instant, image);
+      dessinerVignettes();
+    }
+    [...vignettes.keys()].forEach((instant) => {
+      if (!neuves.has(instant)) {
+        vignettes.delete(instant);
+      }
+    });
+    dessinerVignettes();
+  }
+
+  function dessinerVignettes() {
+    const instants = [...vignettes.keys()].sort((a, b) => a - b);
+    reserve.querySelectorAll(".tuile-clip").forEach((tuile) => {
+      const image = vignettes.get(objets.get(tuile).debut);
+      if (image) {
+        tuile.querySelector("canvas").getContext("2d").drawImage(image, 0, 0);
+      }
+    });
+    [...pisteVideo.children].forEach((bloc) => {
+      const { debut, fin } = objets.get(bloc);
+      const clip = clipsReserve().findLast((candidat) => debut >= candidat.debut - 0.01);
+      const images = instants.filter((t) => t >= clip.debut - 0.01 && t < clip.fin);
+      const bande = bloc.querySelector("canvas");
+      const { width, height } = bloc.getBoundingClientRect();
+      if (!width || !images.length) {
+        return;
+      }
+      bande.width = Math.min(8000, Math.round(width));
+      bande.height = Math.round(height);
+      const cible = bande.getContext("2d");
+      const largeur = (bande.height * VIGNETTE[0]) / VIGNETTE[1];
+      for (let x = 0; x < bande.width; x += largeur) {
+        const instant = debut + ((x + largeur / 2) / bande.width) * (fin - debut);
+        const proche = images.reduce((a, b) =>
+          Math.abs(b - instant) < Math.abs(a - instant) ? b : a
+        );
+        cible.drawImage(vignettes.get(proche), x, 0, largeur, bande.height);
+      }
+    });
+  }
+  new ResizeObserver(() => {
+    if (etat.montage) {
+      dessinerVignettes();
+    }
+  }).observe(pisteVideo);
+
+  /* Lecture : à la fin d'un morceau, on passe au suivant */
+
+  function morceauSuivant() {
+    const suivant = passages()[etat.rang + 1];
+    if (!suivant) {
+      source.pause();
+      return;
+    }
+    const fin = passages()[etat.rang].fin;
+    etat.rang += 1;
+    // Après une simple coupe, la lecture continue sans sauter.
+    if (Math.abs(suivant.debut - fin) > 0.02) {
+      source.currentTime = suivant.debut;
+    }
+  }
 
   function animer() {
-    // La lecture saute les passages retirés, comme dans la vidéo créée.
-    const coupe = coupesFusionnees().find(
-      ({ debut, fin }) => source.currentTime >= debut && source.currentTime < fin
-    );
-    if (coupe && !source.seeking) {
-      if (etat.duree - coupe.fin < 0.05) {
-        source.pause();
-      } else {
-        source.currentTime = coupe.fin;
-      }
+    const morceau = passages()[etat.rang];
+    if (!source.seeking && source.currentTime >= morceau.fin - 0.01) {
+      morceauSuivant();
     }
+    suivreSons();
     dessiner();
     if (!source.paused && !source.ended) {
       window.requestAnimationFrame(animer);
     }
   }
-
-  function allerA(instant) {
-    montrerFinale(false);
-    arreterAttente();
-    source.currentTime = borner(instant, 0, Math.max(0, etat.duree - 0.05));
-  }
+  // Le dernier clip ajouté finit avec le fichier, mais pas forcément avec la vidéo.
+  source.addEventListener("ended", () => {
+    if (etat.montage && passages()[etat.rang + 1]) {
+      morceauSuivant();
+      source.play().catch(() => {});
+    }
+  });
 
   /* Cadrages */
 
@@ -804,73 +1550,73 @@
     return bouton;
   }
 
+  // Le premier cadrage d'un clip ne bouge pas : il commence avec lui.
+  const debutDeClip = (plan) =>
+    plan.debut === 0 || etat.ajouts.some((ajout) => Math.abs(ajout.debut - plan.debut) < 0.01);
+
   function afficherPlans() {
     const plans = etat.montage.plans;
-    frise.textContent = "";
     listePlans.textContent = "";
-    plans.forEach((plan, index) => {
-      const duree = finPlan(index) - plan.debut;
-      const partie = document.createElement("button");
-      partie.type = "button";
-      partie.dataset.cadrage = plan.cadrage;
-      partie.style.flexGrow = String(duree);
-      partie.textContent = CADRAGES[plan.cadrage];
-      partie.title = `${CADRAGES[plan.cadrage]}, ${formaterTemps(plan.debut)} à ${formaterTemps(finPlan(index))}`;
-      partie.addEventListener("click", () => {
-        allerA(plan.debut);
-        ouvrirOnglet("cadrage");
-      });
-      frise.append(partie);
-
-      const ligne = document.createElement("li");
-      if (index === 0) {
-        const debut = document.createElement("span");
-        debut.className = "debut-fixe";
-        debut.textContent = "Au début";
-        ligne.append(debut);
-      } else {
-        ligne.append(
-          champTemps(plan.debut, `Début de la partie ${index + 1}, en secondes`, (valeur) => {
-            plan.debut = arrondir(
-              borner(
-                valeur,
-                plans[index - 1].debut + DUREE_MIN_PLAN,
-                finPlan(index) - DUREE_MIN_PLAN
-              )
-            );
-            modifier();
-          })
-        );
-      }
-      const choix = document.createElement("select");
-      choix.setAttribute("aria-label", `Cadrage de la partie ${index + 1}`);
-      Object.entries(CADRAGES).forEach(([valeur, nom]) => {
-        choix.add(new Option(nom, valeur, false, valeur === plan.cadrage));
-      });
-      choix.addEventListener("change", () => {
-        plan.cadrage = choix.value;
-        if (planA(source.currentTime) !== index) {
-          allerA(plan.debut);
+    plans
+      .map((plan, index) => ({
+        plan,
+        index,
+        place: window.Ordre.placer(passages(), plan.debut, finPlan(index)),
+      }))
+      .filter(({ place }) => place !== null)
+      .sort((a, b) => a.place - b.place)
+      .forEach(({ plan, index, place }, rang) => {
+        const ligne = document.createElement("li");
+        if (debutDeClip(plan)) {
+          const debut = document.createElement("span");
+          debut.className = "debut-fixe";
+          debut.textContent = rang === 0 ? "Au début" : `À ${formaterTemps(place)}`;
+          ligne.append(debut);
+        } else {
+          ligne.append(
+            champTemps(place, `Début de la partie ${rang + 1}, en secondes`, (valeur) => {
+              plan.debut = arrondir(
+                borner(
+                  plan.debut + valeur - place,
+                  plans[index - 1].debut + DUREE_MIN_PLAN,
+                  finPlan(index) - DUREE_MIN_PLAN
+                )
+              );
+              modifier();
+            })
+          );
         }
-        afficherPlans();
-        listePlans.querySelectorAll("select")[index].focus();
-        modifier();
+        const choix = document.createElement("select");
+        choix.setAttribute("aria-label", `Cadrage de la partie ${rang + 1}`);
+        Object.entries(CADRAGES).forEach(([valeur, nom]) => {
+          choix.add(new Option(nom, valeur, false, valeur === plan.cadrage));
+        });
+        choix.addEventListener("change", () => {
+          plan.cadrage = choix.value;
+          if (planA(source.currentTime) !== index) {
+            allerMonte(place);
+          }
+          afficherPlans();
+          listePlans.querySelectorAll("select")[rang].focus();
+          modifier();
+        });
+        ligne.append(choix);
+        if (!debutDeClip(plan)) {
+          ligne.append(
+            boutonRetirer(`Retirer la partie ${rang + 1}`, () => {
+              plans.splice(index, 1);
+              afficherPlans();
+              modifier();
+            })
+          );
+        }
+        objets.set(ligne, plan);
+        listePlans.append(ligne);
       });
-      ligne.append(choix);
-      if (index > 0) {
-        ligne.append(
-          boutonRetirer(`Retirer la partie ${index + 1}`, () => {
-            plans.splice(index, 1);
-            afficherPlans();
-            modifier();
-          })
-        );
-      }
-      listePlans.append(ligne);
-    });
     const utilise = (...noms) => plans.some((plan) => noms.includes(plan.cadrage));
     element("champ-centre-jeu").hidden = !utilise("camera-jeu", "jeu-large", "jeu-plein");
     element("champ-centre-camera").hidden = !utilise("camera-seule", "camera-pleine");
+    demanderVignettes();
   }
 
   boutonCouper.addEventListener("click", () => {
@@ -892,13 +1638,23 @@
       cadrage: plan.cadrage === "jeu-large" ? "camera-jeu" : "jeu-large",
     });
     afficherPlans();
-    listePlans.querySelectorAll("select")[index + 1].focus();
+    const ligne = [...listePlans.children].find(
+      (candidate) => objets.get(candidate) === etat.montage.plans[index + 1]
+    );
+    ligne?.querySelector("select").focus();
     modifier();
   });
 
   listePlans.addEventListener("relire", afficherPlans);
 
   /* Sous-titres */
+
+  // Textes présents dans la vidéo, dans l'ordre où on les voit.
+  const textesMontes = (textes) =>
+    textes
+      .map((texte) => ({ texte, place: placeDe(texte) }))
+      .filter(({ place }) => place !== null)
+      .sort((a, b) => a.place - b.place);
 
   function afficherTextes() {
     remplirTextes(listeTextes, etat.montage.sous_titres, "sous-titre");
@@ -918,47 +1674,24 @@
     modifier();
   });
 
-  function afficherBlocs() {
-    [
-      [pisteTextes, etat.montage.sous_titres, listeTextes, "textes", "sous-titre"],
-      [pisteTitres, etat.montage.titres, listeTitres, "titres", "titre"],
-    ].forEach(([piste, textes, conteneur, onglet, nom]) => {
-      piste.textContent = "";
-      element(`nombre-${onglet}`).textContent = textes.length || "";
-      textes.forEach((texte, index) => {
-        const bloc = document.createElement("button");
-        bloc.type = "button";
-        bloc.style.left = pourcent(texte.debut);
-        bloc.style.width = pourcent(texte.fin - texte.debut);
-        bloc.textContent = texte.texte;
-        bloc.title = `${formaterTemps(texte.debut)} : ${texte.texte}`;
-        bloc.setAttribute("aria-label", `Modifier le ${nom} ${index + 1} : ${texte.texte}`);
-        bloc.addEventListener("click", () => {
-          ouvrirOnglet(onglet);
-          conteneur.querySelectorAll("textarea")[index].focus();
-        });
-        piste.append(bloc);
-      });
-    });
-  }
-
   function remplirTextes(conteneur, textes, nom) {
     conteneur.textContent = "";
-    textes.forEach((texte, index) => {
+    textesMontes(textes).forEach(({ texte, place }, index) => {
       const ligne = document.createElement("li");
       const numero = index + 1;
       const debut = document.createElement("span");
       debut.className = "debut-fixe";
-      debut.textContent = formaterTemps(texte.debut);
+      debut.textContent = formaterTemps(place);
       const champ = document.createElement("textarea");
       champ.rows = 1;
       champ.maxLength = 500;
       champ.value = texte.texte;
       champ.setAttribute("aria-label", `Texte du ${nom} ${numero}`);
       champ.addEventListener("focus", () => {
-        if (source.currentTime < texte.debut || source.currentTime >= texte.fin) {
+        const monte = instantMonte();
+        if (monte < place || monte >= place + texte.fin - texte.debut) {
           source.pause();
-          allerA(texte.debut + 0.01);
+          allerMonte(place + 0.01);
         }
       });
       champ.addEventListener("input", () => {
@@ -966,16 +1699,20 @@
         afficherBlocs();
         modifier();
       });
+      // Les temps affichés sont ceux de la vidéo créée.
       const temps = document.createElement("div");
       temps.className = "temps-texte";
       temps.append(
-        champTemps(texte.debut, `Début du ${nom} ${numero}, en secondes`, (valeur) => {
-          texte.debut = arrondir(borner(valeur, 0, texte.fin - 0.1));
+        champTemps(place, `Début du ${nom} ${numero}, en secondes`, (valeur) => {
+          const avance = texte.debut + valeur - place;
+          const morceau = passages().find((p) => p.debut <= avance && avance < p.fin);
+          const mini = morceau ? 0 : texte.debut;
+          texte.debut = arrondir(borner(avance, mini, texte.fin - 0.1));
           modifier();
         }),
         "à",
-        champTemps(texte.fin, `Fin du ${nom} ${numero}, en secondes`, (valeur) => {
-          texte.fin = arrondir(borner(valeur, texte.debut + 0.1, etat.duree));
+        champTemps(place + texte.fin - texte.debut, `Fin du ${nom} ${numero}, en secondes`, (valeur) => {
+          texte.fin = arrondir(borner(texte.debut + valeur - place, texte.debut + 0.1, etat.duree + 59));
           modifier();
         })
       );
@@ -984,11 +1721,12 @@
         champ,
         temps,
         boutonRetirer(`Retirer le ${nom} ${numero}`, () => {
-          textes.splice(index, 1);
+          textes.splice(textes.indexOf(texte), 1);
           afficherTextes();
           modifier();
         })
       );
+      objets.set(ligne, texte);
       conteneur.append(ligne);
     });
   }
@@ -1001,35 +1739,47 @@
     });
   });
 
-  function ajouterTexte(conteneur, textes, duree, nom) {
+  // Pose un texte à cet instant de la vidéo, sans recouvrir ceux qui y sont déjà.
+  function ajouterTexte(conteneur, textes, duree, nom, monte = instantMonte()) {
     source.pause();
-    const debut = arrondir(source.currentTime);
-    const suivant = textes.find((texte) => texte.debut > debut);
-    const fin = arrondir(Math.min(debut + duree, suivant ? suivant.debut : etat.duree));
+    const { rang, base } = window.Ordre.lieu(passages(), monte);
+    const voisins = textesMontes(textes);
+    const suivant = voisins.find(({ place }) => place > monte);
+    const limite = Math.min(
+      monte + duree,
+      suivant ? suivant.place : dureeRestante(),
+      // Un sous-titre appartient à son clip : il finit avec lui.
+      nom === "titre" ? Infinity : monte + passages()[rang].fin - base
+    );
+    const fin = arrondir(base + limite - monte);
+    const debut = arrondir(base);
     if (
       fin - debut < 0.3 ||
-      textes.some(
-        (texte) => debut >= texte.debut && debut < texte.fin
-      )
+      voisins.some(({ texte, place }) => monte >= place && monte < place + texte.fin - texte.debut)
     ) {
-      afficherMessage(`Il y a déjà un ${nom} à cet endroit.`, true);
+      afficherMessage(`Pas assez de place pour un ${nom} à cet endroit.`, true);
       return;
     }
     const nouveau = { debut, fin, texte: "Nouveau texte" };
     textes.push(nouveau);
     textes.sort((a, b) => a.debut - b.debut);
+    etat.choisi = { sorte: nom === "titre" ? "titres" : "sous_titres", objet: nouveau };
     afficherTextes();
-    const champ = conteneur.querySelectorAll("textarea")[textes.indexOf(nouveau)];
-    champ.focus();
-    champ.select();
     modifier();
+    modifierTexte(conteneur, nouveau, true);
+  }
+
+  function modifierTexte(conteneur, texte, toutChoisir = false) {
+    const ligne = [...conteneur.children].find((candidate) => objets.get(candidate) === texte);
+    const champ = ligne?.querySelector("textarea");
+    champ?.focus();
+    if (toutChoisir) {
+      champ?.select();
+    }
   }
 
   boutonAjouterTexte.addEventListener("click", () => {
     ajouterTexte(listeTextes, etat.montage.sous_titres, 2, "sous-titre");
-  });
-  element("btn-ajouter-titre").addEventListener("click", () => {
-    ajouterTexte(listeTitres, etat.montage.titres, 4, "titre");
   });
 
   /* Voix de synthèse */
@@ -1097,7 +1847,7 @@
     element("sortie-vitesse-voix").textContent = `× ${vitesse.toFixed(2).replace(".", ",")}`;
     element("sortie-volume-voix").textContent = `${Math.round(volume * 100)} %`;
     element("sortie-duree-intro").textContent = `${formaterNombre(etat.montage.voix.duree_intro)} s`;
-    element("debut-voix").textContent = formaterTemps(debut);
+    element("debut-voix").textContent = formaterTemps(placeVoix());
     element("btn-voix-debut").hidden = avant || debut === 0;
     element("btn-voix-ici").hidden = avant;
     element("aide-voix-dessus").hidden = avant;
@@ -1115,12 +1865,18 @@
     if (presente && !avant) {
       const bloc = document.createElement("button");
       bloc.type = "button";
-      bloc.style.left = pourcent(debut);
-      bloc.style.width = pourcent(Math.min(dureeVoix(), etat.duree - debut));
+      const place = placeVoix();
+      bloc.style.left = pourcent(place);
+      bloc.style.width = pourcent(Math.min(dureeVoix(), dureeRestante() - place));
       bloc.textContent = texte;
-      bloc.title = `${formaterTemps(debut)} : ${texte}`;
+      bloc.title = `${formaterTemps(place)} : ${texte}`;
       bloc.setAttribute("aria-label", `Modifier la voix : ${texte}`);
+      rendreMobile(bloc, { sorte: "voix", objet: etat.montage.voix, nom: "Voix" });
       bloc.addEventListener("click", () => {
+        if (!etat.montage.voix || vientDeGlisser()) {
+          return;
+        }
+        choisir("voix", etat.montage.voix);
         ouvrirOnglet("voix");
         chargerVoix();
         texteVoix.focus();
@@ -1370,7 +2126,10 @@
     afficherReglagesVoix();
     modifier();
   }
-  element("btn-voix-ici").addEventListener("click", () => placerVoix(source.currentTime));
+  element("btn-voix-ici").addEventListener("click", () => {
+    // Jamais 0 ici, qui veut dire « au début de la vidéo ».
+    placerVoix(instantMonte() > 0 ? Math.max(0.001, source.currentTime) : 0);
+  });
   element("btn-voix-debut").addEventListener("click", () => placerVoix(0));
 
   element("btn-voix-titre").addEventListener("click", () => {
@@ -1397,7 +2156,7 @@
       lecteurVoix.pause();
       return;
     }
-    const ecoule = tempsMonte(source.currentTime) - tempsMonte(etat.montage.voix.debut);
+    const ecoule = instantMonte() - placeVoix();
     const dedans = voixPrete() && ecoule >= 0 && ecoule < dureeVoix();
     const reste = dedans ? etat.geometrie.volume_sous_voix : 1;
     source.volume = reste;
@@ -1410,15 +2169,9 @@
     }
   }
 
-  // Première image gardée : la vidéo commence là.
-  function premierInstant() {
-    const [coupe] = coupesFusionnees();
-    return coupe && coupe.debut < 0.05 ? coupe.fin : 0;
-  }
-
   // Lit la voix sur l'image figée ; le clip démarre quand elle a fini.
   function lancerAttente() {
-    allerA(premierInstant());
+    allerMonte(0);
     attenteVoix = true;
     element("lecture-libelle").textContent = "Pause";
     lecteurVoix.currentTime = 0;
@@ -1460,7 +2213,7 @@
       if (voixAvant()) {
         lancerAttente();
       } else {
-        allerA(etat.montage.voix.debut);
+        allerMonte(placeVoix());
         source.play().catch(() => {});
       }
     }
@@ -1484,6 +2237,7 @@
     element("sortie-volume").textContent = `${Math.round(volume * 100)} %`;
     volumeMusique.setAttribute("aria-valuetext", `${Math.round(volume * 100)} %`);
     lecteurMusique.volume = volume;
+    afficherBlocs();
     const url = musique
       ? page.dataset.mediaMusiqueUrl + encodeURIComponent(musique)
       : null;
@@ -1498,14 +2252,6 @@
     }
   }
 
-  // Instant dans la vidéo montée : la musique commence avec elle.
-  function tempsMonte(instant) {
-    return coupesFusionnees().reduce(
-      (total, { debut, fin }) => total - Math.max(0, Math.min(fin, instant) - debut),
-      instant
-    );
-  }
-
   function synchroniserMusique() {
     if (attenteVoix) {
       return; // Elle a commencé avec la voix.
@@ -1514,7 +2260,7 @@
       lecteurMusique.pause();
       return;
     }
-    const instant = dureeFigee() + tempsMonte(source.currentTime);
+    const instant = dureeFigee() + instantMonte();
     const duree = lecteurMusique.duration;
     lecteurMusique.currentTime = Number.isFinite(duree) ? instant % duree : instant;
     lecteurMusique.play().catch(() => {});
@@ -2243,7 +2989,9 @@
       decalage_texte: donnees.decalage_texte,
       sous_titres: donnees.sous_titres,
       afficher_sous_titres: donnees.afficher_sous_titres,
-      coupes: donnees.coupes,
+      passages: donnees.passages,
+      zooms: donnees.zooms,
+      sons: donnees.sons,
       titres: donnees.titres,
       musique: donnees.musique,
       volume_musique: donnees.volume_musique,
@@ -2251,19 +2999,31 @@
       police_titre: donnees.police_titre,
       voix: donnees.voix,
     };
-    position.max = String(etat.duree);
-    centreJeu.value = String(donnees.centre_jeu);
-    centreCamera.value = String(donnees.centre_camera);
+    etat.ajouts = donnees.ajouts;
+    etat.dureeClip = donnees.duree_clip;
+    etat.rang = 0;
+    etat.choisi = null;
     hauteurTexte.min = String(donnees.geometrie.decalage_min);
     hauteurTexte.max = String(donnees.geometrie.decalage_max);
-    hauteurTexte.value = String(donnees.decalage_texte);
+    afficherReserve();
+    afficherTout();
+    afficherPolices();
+  }
+
+  // Tout ce qui dépend du montage, après l'ouverture d'un clip ou un retour en arrière.
+  function afficherTout() {
+    centreJeu.value = String(etat.montage.centre_jeu);
+    centreCamera.value = String(etat.montage.centre_camera);
+    hauteurTexte.value = String(etat.montage.decalage_texte);
     decrireCurseurs();
     afficherPlans();
     afficherTextes();
-    afficherCoupes();
     afficherMusique();
     afficherVoix();
-    afficherPolices();
+    Object.entries(choixPolices).forEach(([nom, choix]) => {
+      choix.value = etat.montage[nom] || "";
+    });
+    majDuree();
     dessiner();
   }
 
@@ -2294,8 +3054,12 @@
       }
       chargement.hidden = true;
       editeur.hidden = false;
-      source.src = clip.source_url;
+      etat.passe = [];
+      boutonAnnuler.disabled = true;
+      chargerSource(donnees.source_url);
       afficherMontage(donnees);
+      etat.dernier = JSON.stringify(etat.montage);
+      allerMonte(0);
       const { titre: titreGarde, description } = clipActuel().youtube;
       titreYoutube.value = titreGarde || (donnees.titres[0]?.texte ?? "").slice(0, 100);
       descriptionYoutube.value = description;
@@ -2378,10 +3142,13 @@
       arreterAttente();
     } else if (
       source.paused && voixAvant() && voixPrete() &&
-      source.currentTime <= premierInstant() + 0.05
+      instantMonte() <= 0.05
     ) {
       lancerAttente();
     } else if (source.paused) {
+      if (instantMonte() >= dureeRestante() - 0.1) {
+        allerMonte(0);
+      }
       source.play().catch(() => afficherMessage("Lecture impossible.", true));
     } else {
       source.pause();
@@ -2391,8 +3158,20 @@
   boutonLecture.addEventListener("click", basculerLecture);
   document.addEventListener("keydown", (evenement) => {
     const cible = evenement.target;
+    const ecrit = cible.closest?.("textarea, select, input:not([type=range])");
+    const visible = etat.montage && !element("partie-montage").hidden && !dialogueClips.open;
+    if (visible && !ecrit && evenement.ctrlKey && evenement.key.toLowerCase() === "z") {
+      evenement.preventDefault();
+      annuler();
+      return;
+    }
+    if (visible && !ecrit && evenement.key === "Delete") {
+      evenement.preventDefault();
+      supprimer();
+      return;
+    }
     const saisie = cible.closest?.(
-      "textarea, select, summary, a, .bouton, .menu-lien, .bouton-retirer, .liste-clips button, .menu-plus button, .liste-titres-ia button, input:not([type=range])"
+      "textarea, select, summary, a, dialog, .bouton, .element, .menu-lien, .bouton-retirer, .liste-clips button, .menu-plus button, .liste-titres-ia button, input:not([type=range])"
     );
     if (
       evenement.key !== " " || evenement.repeat || evenement.ctrlKey ||
@@ -2422,16 +3201,17 @@
   ["loadeddata", "seeked", "timeupdate"].forEach((nom) => {
     source.addEventListener(nom, dessiner);
   });
-  position.addEventListener("input", () => allerA(position.valueAsNumber));
+  position.addEventListener("input", () => allerMonte(position.valueAsNumber));
   source.addEventListener("seeked", () => {
-    position.setAttribute("aria-valuetext", formaterTemps(source.currentTime));
+    position.setAttribute("aria-valuetext", formaterTemps(instantMonte()));
   });
   // Un clic dans le vide d'une piste y place la lecture.
   pistes.querySelectorAll(".piste").forEach((piste) => {
     piste.addEventListener("click", (evenement) => {
       if (evenement.target === piste) {
         const { left, width } = piste.getBoundingClientRect();
-        allerA(((evenement.clientX - left) / width) * etat.duree);
+        choisir(null);
+        allerMonte(((evenement.clientX - left) / width) * dureeAxe());
       }
     });
   });
@@ -2456,6 +3236,7 @@
     champ.addEventListener("input", () => {
       etat.montage[nom] = champ.valueAsNumber;
       decrireCurseurs();
+      demanderVignettes();
       modifier();
     });
   });
