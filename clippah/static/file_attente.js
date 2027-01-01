@@ -423,6 +423,7 @@
     cree.classList.toggle("passe", cle < aujourdhui);
     cree.classList.toggle("aujourdhui", cle === aujourdhui);
     cree.classList.toggle("vide", sorties.length === 0);
+    cree.classList.toggle("serre", sorties.length > 1);
     const clip = choisi && clipEnAttente(choisi);
     const entete = creer("button", "jour-numero");
     entete.type = "button";
