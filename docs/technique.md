@@ -495,6 +495,9 @@ sans rechargement automatique. Options : `--port` (5000 par défaut), `--clips`
   dans le navigateur avec les mêmes mesures que FFmpeg. Les corrections sont
   enregistrées toutes seules dans `clip_XX.montage.json` ; le clip et son SRT
   ne sont pas modifiés. Une seule vidéo est créée à la fois.
+- **Place de la musique** : `musique_place` garde `debut` et `fin`, comptés depuis le premier clip
+  (négatifs pendant l'intro, vides aux deux bouts de la vidéo), et `depart`, le début du morceau
+  retiré. `place_musique` dans `vertical.py` et `placeMusique` dans `export.js` font le même calcul.
 - **Montage de plusieurs clips** : `bande.py` convertit les clips ajoutés et les met
   bout à bout, après le clip d'origine, dans `clip_XX.bandeN.mp4` (180 secondes et 20
   ajouts au plus, 500 Mo par fichier du PC). `passages`, dans

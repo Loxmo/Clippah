@@ -130,6 +130,9 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
         not isinstance(musique, str) or not musique or Path(musique).name != musique
     ):
         raise ValueError("musique invalide")
+    place = donnees.get("musique_place") or {}
+    if not isinstance(place, dict):
+        raise ValueError("place de la musique invalide")
     afficher = donnees.get("afficher_sous_titres", True)
     if not isinstance(afficher, bool):
         raise ValueError("affichage des sous-titres invalide")
@@ -162,6 +165,9 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
             _effets(donnees.get("zooms", []), effets.ZOOMS, "zoom", duree),
             _effets(donnees.get("sons", []), effets.SONS, "son", duree),
             passages,
+            _place_musique(place.get("debut"), duree),
+            _place_musique(place.get("fin"), duree),
+            round(_nombre(place.get("depart", 0), "début de la musique", 0, 86400), 3),
         ),
         _textes(donnees.get("sous_titres"), "sous-titre", duree),
         donnees.get("corrige") is True,
@@ -176,6 +182,11 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
         ),
         bande=_bande(donnees.get("bande")),
     )
+
+
+def _place_musique(valeur: Any, duree: float) -> float | None:
+    # Négatif : pendant l'intro, avant les clips.
+    return None if valeur is None else round(_nombre(valeur, "musique", -60, duree), 3)
 
 
 def _bande(valeur: Any) -> str | None:
@@ -219,6 +230,7 @@ def _effets(
                 round(
                     _nombre(objet.get("duree"), f"durée du {nom}", effets.DUREE_MIN, 60), 3
                 ),
+                round(_nombre(objet.get("depart", 0), f"départ du {nom}", 0, 60), 3),
             )
         )
     return tuple(sorted(resultat, key=lambda effet: effet.debut))
@@ -264,6 +276,11 @@ def vers_dict(montage_clip: MontageClip) -> dict[str, Any]:
         "titres": _en_liste(montage.titres),
         "musique": montage.musique.name if montage.musique else None,
         "volume_musique": montage.volume_musique,
+        "musique_place": {
+            "debut": montage.musique_debut,
+            "fin": montage.musique_fin,
+            "depart": montage.musique_depart,
+        },
         "police": montage.police,
         "police_titre": montage.police_titre,
         "voix": montage.voix.en_dict(),

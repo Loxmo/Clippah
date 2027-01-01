@@ -132,8 +132,8 @@ pour changer leur ordre.
 | **Sons** | Glisser un petit son (boum, ding, bip…) et mettre une musique de fond : en chercher une libre, ou prendre un fichier du PC |
 
 **Couper** partage le clip à l'endroit de la lecture, **Supprimer** retire ce que tu as
-choisi et **Annuler** revient en arrière. Tire sur le bord d'un clip, d'un texte, d'un zoom
-ou d'un sous-titre pour le raccourcir ou l'allonger. Une intro apparaît au début de la frise
+choisi et **Annuler** revient en arrière. Tire sur le bord d'un clip, d'un texte, d'un zoom,
+d'un sous-titre, d'un son ou de la musique pour le raccourcir ou l'allonger. Une intro apparaît au début de la frise
 et se voit tout de suite dans l'aperçu. `Espace` lance ou arrête la lecture.
 
 Tes corrections s'enregistrent toutes seules, mais la vidéo ne change qu'après un clic

@@ -30,14 +30,19 @@ DUREE_MIN = 0.2
 
 @dataclass(frozen=True)
 class Effet:
-    """Zoom ou son placé à un instant du montage, en secondes."""
+    """Zoom ou son placé à un instant du montage, en secondes.
+
+    ``depart`` : début du son retiré, quand son bord gauche a été tiré.
+    """
 
     sorte: str
     debut: float
     duree: float
+    depart: float = 0.0
 
     def en_dict(self) -> dict[str, Any]:
-        return {"sorte": self.sorte, "debut": self.debut, "duree": self.duree}
+        valeurs = {"sorte": self.sorte, "debut": self.debut, "duree": self.duree}
+        return {**valeurs, "depart": self.depart} if self.depart else valeurs
 
 
 def catalogue(noms: dict[str, str], durees: dict[str, float]) -> dict[str, Any]:

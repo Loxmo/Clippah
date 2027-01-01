@@ -111,6 +111,8 @@ SON_INTRO = (
     "*min(1,t*200)':d=0.5:s=48000,aformat=sample_rates=48000:channel_layouts=stereo"
 )
 
+MUSIQUE_MIN = 0.3  # plus courte, la musique n'a plus sa place
+
 DUREE_MIN = 0.05  # plus court, un passage ou un texte est ignoré
 
 # Milieu du texte, au-dessus des boutons et de la légende des applications.
@@ -186,6 +188,11 @@ class Montage:
     sons: tuple[Effet, ...] = ()
     # Morceaux joués, dans l'ordre ; ``None`` : tout sauf les coupes. Voir ``ordre.py``.
     passages: tuple[tuple[float, float], ...] | None = None
+    # Place de la musique, comptée depuis le premier clip monté ; négative pendant l'intro.
+    # ``None`` : du début, ou jusqu'à la fin. ``musique_depart`` : début du morceau retiré.
+    musique_debut: float | None = None
+    musique_fin: float | None = None
+    musique_depart: float = 0.0
 
     def __post_init__(self) -> None:
         if not self.plans or self.plans[0].debut != 0:
@@ -614,7 +621,8 @@ def _ajouter_sons(
         instant = figee + temps_monte(effet.debut, montage.coupes)
         filtres.append(
             f"[{entree + index}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,"
-            f"atrim=end={effet.duree:.3f},adelay={round(instant * 1000)}:all=1[bruit{index}]"
+            f"atrim=start={effet.depart:.3f}:end={effet.depart + effet.duree:.3f},"
+            f"asetpts=PTS-STARTPTS,{_retard(instant)}[bruit{index}]"
         )
     filtres.append(
         "[sansbruit]" + "".join(f"[bruit{index}]" for index in range(nombre))
@@ -622,6 +630,12 @@ def _ajouter_sons(
         "alimiter=limit=0.97:level=0[son]"
     )
     return filtres
+
+
+def _retard(instant: float) -> str:
+    # Après un « atrim » qui retire le début, « adelay » seul décale les temps sans écrire
+    # de silence : « aresample » le comble.
+    return f"adelay={round(instant * 1000)}:all=1,aresample=async=1:first_pts=0"
 
 
 def _enchainer(
@@ -728,6 +742,27 @@ def _ajouter_voix(
     ]
 
 
+def place_musique(
+    montage: Montage, figee: float, total: float
+) -> tuple[float, float | None, float]:
+    """Début et fin de la musique dans la vidéo créée, et endroit du morceau où elle part.
+
+    ``total`` : durée des clips montés. Sans fin, elle va jusqu'au bout de la vidéo. Une
+    musique qui n'aurait plus de place reprend toute la vidéo. Même calcul dans export.js.
+    """
+    debut, depart = -figee, montage.musique_depart
+    if montage.musique_debut is not None and montage.musique_debut > -figee:
+        debut = montage.musique_debut
+    elif montage.musique_debut is not None:
+        depart += -figee - montage.musique_debut
+    fin = montage.musique_fin
+    if fin is not None and fin >= total - 0.05:
+        fin = None
+    if (total if fin is None else fin) - debut < MUSIQUE_MIN:
+        return 0.0, None, 0.0
+    return figee + debut, None if fin is None else figee + fin, depart
+
+
 def _son_du_clip(
     montage: Montage,
     outro: Outro | None,
@@ -768,13 +803,16 @@ def _son_du_clip(
         filtres.append(f"{voix}[{'voix' if montage.musique else 'son'}]")
     if montage.musique:
         entree = 2 if outro and outro.logo else 1
-        fondu = min(0.8, fin)
+        depuis, jusqua, depart = place_musique(montage, figee, fin_clip)
+        duree_musique = (fin if jusqua is None else jusqua) - depuis
+        fondu = min(0.8, duree_musique)
         filtres.append(
-            f"[{entree}:a:0]{format_son},atrim=end={fin:.3f},"
-            f"volume={montage.volume_musique:.3f},"
-            + (f"{baisse}," if baisse else "")
-            + f"afade=t=out:st={fin - fondu:.3f}:d={fondu:.3f}"
-            f"[{'fondsonore' if avec_son else 'son'}]"
+            f"[{entree}:a:0]{format_son},"
+            f"atrim=start={depart:.3f}:end={depart + duree_musique:.3f},asetpts=PTS-STARTPTS,"
+            f"afade=t=out:st={duree_musique - fondu:.3f}:d={fondu:.3f},"
+            f"{_retard(depuis)},apad,atrim=end={fin:.3f},"
+            f"volume={montage.volume_musique:.3f}" + (f",{baisse}" if baisse else "")
+            + f"[{'fondsonore' if avec_son else 'son'}]"
         )
         if avec_son:
             filtres.append(

@@ -14,6 +14,7 @@ import zipfile
 
 import pytest
 
+from effets import Effet
 from interface import create_app
 from media import MediaError, find_ffmpeg_tools, probe_media
 import vertical
@@ -505,3 +506,60 @@ def test_apercu_de_lintro_comme_la_video(tmp_path: Path) -> None:
     assert vide == {"groupes": [], "entiere": None}
     for faux in (None, [], {"texte": 3}, {"texte": "a" * (voix.TEXTE_MAX + 1)}):
         assert client.post("/api/voix/intro", json=faux).status_code == 400
+
+
+def test_musique_placee_et_raccourcie(tmp_path: Path) -> None:
+    clip = tmp_path / "c.mp4"
+    _ffmpeg(
+        "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=6",
+        "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-shortest",
+        "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(clip),
+    )  # fmt: skip
+    # Une seconde de grave, puis de l'aigu : on entend où le morceau commence.
+    _ffmpeg(
+        "-f", "lavfi", "-i", "sine=frequency=300:duration=1",
+        "-f", "lavfi", "-i", "sine=frequency=2000:duration=9",
+        "-filter_complex", "concat=n=2:v=0:a=1", str(tmp_path / "m.wav"),
+    )  # fmt: skip
+    montage = Montage(
+        (Plan(0, "jeu-large"),), musique=tmp_path / "m.wav", volume_musique=1.0,
+        musique_debut=2.0, musique_fin=4.5, musique_depart=0.5,
+    )
+    sortie = creer_vertical(clip, tmp_path / "v.mp4", montage, encodeur="libx264")
+    assert probe_media(sortie).duration == pytest.approx(6, abs=0.1)
+    grave = [_niveau(sortie, t) for t in (1.5, 2.1, 3.0, 4.8)]
+    aigu = [_niveau(sortie, t, frequence=2000) for t in (1.5, 2.1, 3.0, 4.8)]
+    assert grave[1] > 10 * max(grave[0], grave[3], 1)
+    assert aigu[2] > 10 * max(aigu[0], aigu[3], 1)
+    assert grave[1] > aigu[1] and aigu[2] > grave[2]
+
+
+@pytest.mark.parametrize("depart", [0.0, 0.3])
+def test_petit_son_place_et_raccourci(tmp_path: Path, depart: float) -> None:
+    clip = tmp_path / "c.mp4"
+    _ffmpeg(
+        "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=4",
+        "-c:v", "libx264", "-preset", "ultrafast", str(clip),
+    )  # fmt: skip
+    bip = Effet("bip", 2.0, 0.4, depart)
+    sortie = creer_vertical(
+        clip, tmp_path / "v.mp4", Montage((Plan(0, "jeu-large"),), sons=(bip,)),
+        encodeur="libx264",
+    )  # fmt: skip
+    avant, pendant, apres = (_niveau(sortie, t, 0.25, 1000) for t in (1.6, 2.1, 2.6))
+    assert pendant > 10 * max(avant, apres, 1)
+
+
+def test_place_de_la_musique() -> None:
+    def place(figee: float = 0.0, total: float = 10.0, **valeurs: float) -> tuple:
+        montage = Montage((Plan(0, "jeu-large"),), **valeurs)
+        return vertical.place_musique(montage, figee, total)
+
+    assert place() == (0.0, None, 0.0)
+    assert place(3.0) == (0.0, None, 0.0)
+    assert place(3.0, musique_debut=2.0, musique_fin=5.0) == (5.0, 8.0, 0.0)
+    # L'intro a raccourci : la musique garde son calage.
+    assert place(1.0, musique_debut=-2.0, musique_depart=0.5) == (0.0, None, 1.5)
+    # Les clips ont raccourci : elle va jusqu'au bout, ou reprend toute la vidéo.
+    assert place(total=4.0, musique_debut=2.0, musique_fin=5.0) == (2.0, None, 0.0)
+    assert place(total=4.0, musique_debut=6.0, musique_depart=1.0) == (0.0, None, 0.0)

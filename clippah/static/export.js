@@ -1160,9 +1160,7 @@
           ouvrirOnglet(onglet);
           allerMonte(place);
         });
-        // Un petit son commence toujours à son début : seule sa fin se tire.
-        const bords = sorte === "zooms" ? ["gauche", "droit"] : ["droit"];
-        rendreMobile(resultat.bloc, { sorte, objet: effet, nom }, bords);
+        rendreMobile(resultat.bloc, { sorte, objet: effet, nom }, ["gauche", "droit"]);
         return [resultat];
       });
     const parPlace = (a, b) => a.place - b.place;
@@ -1209,12 +1207,21 @@
         )
         .sort(parPlace)
     );
-    const fond = musique
-      ? [creerBloc("musique", "musique", `♪ ${musique}`, -dureeFigee(), dureeVideo(), () => ouvrirOnglet("musique"))]
-      : [];
+    const fond = musique ? [blocMusique()] : [];
     ranger(pisteSons, [...fond, ...effets("sons", sons, SONS, "musique").sort(parPlace)]);
     element("nombre-textes").textContent = textesMontes(textes).length || "";
     element("nombre-titres").textContent = textesMontes(titres).length || "";
+  }
+
+  function blocMusique() {
+    const { musique, musique_place: objet } = etat.montage;
+    const { debut, fin } = placeMusique();
+    const nom = `♪ ${musique}`;
+    const resultat = creerBloc("musique", objet, nom, debut, fin - debut, () =>
+      ouvrirOnglet("musique")
+    );
+    rendreMobile(resultat.bloc, { sorte: "musique", objet, nom }, ["gauche", "droit"]);
+    return resultat;
   }
 
   /* Glisser et déposer, à la souris ou au doigt */
@@ -1224,7 +1231,7 @@
   let finGlisse = 0;
   const vientDeGlisser = () => performance.now() - finGlisse < 50;
 
-  // Instant monté sous la souris, même un peu au-dessus ou au-dessous de la frise.
+  // Instant monté sous la souris (négatif sur l'intro), même un peu au-dessus ou au-dessous de la frise.
   function instantSouris({ clientX, clientY }) {
     const { left, right, width } = pisteVideo.getBoundingClientRect();
     const { top, bottom } = pistes.getBoundingClientRect();
@@ -1233,7 +1240,7 @@
     ) {
       return null;
     }
-    return Math.max(0, ((clientX - left) / width) * dureeAxe() - dureeFigee());
+    return ((clientX - left) / width) * dureeAxe() - dureeFigee();
   }
 
   // Instant de la vidéo créée à cet endroit de la frise.
@@ -1312,7 +1319,9 @@
   function debutDepose(instant) {
     const { width } = pisteVideo.getBoundingClientRect();
     return borner(
-      instant - (prise.ecart / width) * dureeAxe(), 0, Math.max(0, dureeRestante() - 0.3)
+      instant - (prise.ecart / width) * dureeAxe(),
+      prise.sorte === "musique" ? -dureeFigee() : 0,
+      Math.max(0, dureeRestante() - 0.3)
     );
   }
 
@@ -1355,6 +1364,16 @@
   window.addEventListener("pointercancel", finirGlisse);
 
   function deplacerBloc({ sorte, objet }, monte) {
+    if (sorte === "musique") {
+      const { debut, fin } = placeMusique();
+      if (objet.fin !== null) {
+        finirMusique(objet, fin + monte - debut);
+      }
+      commencerMusique(objet, monte);
+      choisir(sorte, objet);
+      modifier();
+      return;
+    }
     const debut = arrondir(window.Ordre.lieu(passages(), monte).base);
     if (sorte === "voix") {
       placerVoix(debut);
@@ -1390,12 +1409,15 @@
     source.pause();
     arreterIntro();
     axeFige = dureeAxe(); // l'échelle ne change pas sous la souris
-    const place =
-      sorte === "passages"
+    const musique = sorte === "musique" && placeMusique();
+    const place = musique ? musique.debut
+      : sorte === "passages"
         ? window.Ordre.debuts(passages())[passages().indexOf(objet)]
         : placeDe(objet);
-    const { debut, fin, duree = fin - debut } = objet;
-    prise.depart = { debut, fin: fin ?? debut + duree, duree, place, figee: dureeFigee() };
+    const { debut, fin, duree = fin - debut, depart = 0 } = musique || objet;
+    prise.depart = {
+      debut, fin: fin ?? debut + duree, duree, place, depart, figee: dureeFigee(),
+    };
     prise.parti = true;
     document.body.classList.add("glisse", "tire");
     choisir(sorte, objet);
@@ -1404,7 +1426,9 @@
   function tirerBord({ clientX, clientY }) {
     const { sorte, objet, x } = prise;
     const ecart = ((clientX - x) / pisteVideo.getBoundingClientRect().width) * dureeAxe();
-    const duree = { passages: tirerClip, voix: tirerIntro, sous_titres: tirerSousTitre };
+    const duree = {
+      passages: tirerClip, voix: tirerIntro, sous_titres: tirerSousTitre, musique: tirerMusique,
+    };
     const montree = (duree[sorte] || tirerBloc)(objet, prise, ecart);
     fantome.hidden = false;
     fantome.textContent = `${formaterNombre(montree)} s`;
@@ -1460,15 +1484,34 @@
     return objet.fin - objet.debut;
   }
 
+  // Comme pour un clip, tirer le bord gauche retire le début du morceau.
+  function tirerMusique(objet, { bord, depart }, ecart) {
+    if (bord === "gauche") {
+      const debut = borner(depart.debut + ecart, -depart.figee, depart.fin - DUREE_MIN_BLOC);
+      objet.depart = arrondir(Math.max(0, depart.depart + debut - depart.debut));
+      commencerMusique(objet, debut);
+    } else {
+      finirMusique(objet, Math.max(depart.fin + ecart, depart.debut + DUREE_MIN_BLOC));
+    }
+    const { debut, fin } = placeMusique();
+    return fin - debut;
+  }
+
   // Textes, zooms et sons : ils peuvent passer d'un clip à l'autre.
   function tirerBloc(objet, { sorte, bord, depart }, ecart) {
-    const maxi = { zooms: 60, sons: SONS[objet.sorte]?.duree }[sorte] ?? Infinity;
-    const mini = Math.min(DUREE_MIN_BLOC, depart.duree);
+    const entier = bord === "gauche" ? 0 : depart.depart;
+    const maxi = { zooms: 60, sons: SONS[objet.sorte]?.duree - entier }[sorte] ?? Infinity;
+    const mini = Math.min(sorte === "sons" ? 0.2 : DUREE_MIN_BLOC, depart.duree);
     let { place, duree } = depart;
     if (bord === "gauche") {
       const fin = place + duree;
-      place = borner(place + ecart, Math.max(0, fin - maxi), fin - mini);
+      // Un petit son ne remonte pas avant son propre début.
+      const limite = sorte === "sons" ? place - depart.depart : fin - maxi;
+      place = borner(place + ecart, Math.max(0, limite), fin - mini);
       duree = fin - place;
+      if (sorte === "sons") {
+        objet.depart = arrondir(Math.max(0, depart.depart + place - depart.place));
+      }
       objet.debut = arrondir(window.Ordre.lieu(passages(), place).base);
     } else {
       const reste = Math.max(mini, Math.min(maxi, dureeRestante() - place));
@@ -1489,7 +1532,7 @@
     fantome.hidden = true;
     document.body.classList.remove("glisse", "tire");
     finGlisse = performance.now();
-    if (!["passages", "voix"].includes(sorte)) {
+    if (!["passages", "voix", "musique"].includes(sorte)) {
       etat.montage[sorte].sort((a, b) => a.debut - b.debut);
     }
     afficherPlans();
@@ -1548,11 +1591,12 @@
   const lecteursSons = {};
   let dernierSon = null;
 
-  function jouerSon(sorte, duree = Infinity) {
+  function jouerSon(sorte, duree = Infinity, depart = 0) {
     lecteursSons[sorte] ||= new Audio(`${page.dataset.mediaEffetUrl}${sorte}`);
     const lecteur = lecteursSons[sorte].cloneNode();
+    lecteur.currentTime = depart;
     lecteur.play().catch(() => {});
-    if (duree < SONS[sorte].duree) {
+    if (duree < SONS[sorte].duree - depart) {
       window.setTimeout(() => lecteur.pause(), duree * 1000);
     }
   }
@@ -1563,7 +1607,7 @@
       etat.montage.sons.forEach((son) => {
         const place = placeDe(son);
         if (place !== null && place >= dernierSon && place < instant) {
-          jouerSon(son.sorte, son.duree);
+          jouerSon(son.sorte, son.duree, son.depart);
         }
       });
     }
@@ -1867,6 +1911,7 @@
     }
     suivreSons();
     dessiner();
+    suivreMusique();
     if (!source.paused && !source.ended) {
       window.requestAnimationFrame(animer);
     }
@@ -2609,12 +2654,6 @@
     if (tempsIntro < 0.05 && introVoulue() && montage.voix.ambiance === "drole") {
       jouerBoing();
     }
-    if (lecteurMusique.hasAttribute("src")) {
-      const { duration } = lecteurMusique;
-      lecteurMusique.volume = montage.volume_musique * etat.geometrie.volume_sous_voix;
-      lecteurMusique.currentTime = Number.isFinite(duration) ? tempsIntro % duration : tempsIntro;
-      lecteurMusique.play().catch(() => {});
-    }
     const depart = performance.now() - tempsIntro * 1000;
     const suite = () => {
       if (!introLue) {
@@ -2633,6 +2672,8 @@
         lecteurVoix.currentTime = ecoule;
         lecteurVoix.play().catch(() => {});
       }
+      lecteurMusique.volume = montage.volume_musique * etat.geometrie.volume_sous_voix;
+      suivreMusique();
       dessiner();
       window.requestAnimationFrame(suite);
     };
@@ -2717,23 +2758,64 @@
     }
   }
 
+  // Place de la musique, comptée depuis le premier clip : même calcul que vertical.py.
+  function placeMusique() {
+    const { debut, fin, depart } = etat.montage.musique_place;
+    const total = dureeRestante();
+    const tot = -dureeFigee();
+    const place = {
+      debut: debut === null ? tot : Math.max(debut, tot),
+      fin: fin === null || fin >= total - 0.05 ? total : fin,
+      depart: depart + (debut === null ? 0 : Math.max(0, tot - debut)),
+    };
+    return place.fin - place.debut < DUREE_MIN_BLOC
+      ? { debut: tot, fin: total, depart: 0 }
+      : place;
+  }
+
+  // Collée à un bout de la vidéo, la musique y reste même si la vidéo change de durée.
+  function commencerMusique(objet, debut) {
+    objet.debut = debut <= -dureeFigee() + 0.05 ? null : arrondir(debut);
+  }
+  function finirMusique(objet, fin) {
+    objet.fin = fin >= dureeRestante() - 0.05 ? null : arrondir(fin);
+  }
+
+  const instantMusique = () => instantVideo() - dureeFigee();
+
   function synchroniserMusique() {
-    if (tempsIntro !== null) {
-      return; // Elle a commencé avec l'intro.
-    }
-    if (!lecteurMusique.hasAttribute("src") || source.paused) {
+    const { debut, fin, depart } = placeMusique();
+    const instant = instantMusique();
+    const lue = introLue || (!source.paused && tempsIntro === null);
+    if (!lecteurMusique.hasAttribute("src") || !lue || instant < debut || instant >= fin) {
       lecteurMusique.pause();
       return;
     }
-    const instant = dureeFigee() + instantMonte();
+    const endroit = depart + instant - debut;
     const duree = lecteurMusique.duration;
-    lecteurMusique.currentTime = Number.isFinite(duree) ? instant % duree : instant;
+    lecteurMusique.currentTime = Number.isFinite(duree) ? endroit % duree : endroit;
     lecteurMusique.play().catch(() => {});
+  }
+
+  // Lance, baisse ou arrête la musique quand la lecture passe sur ses bords.
+  function suivreMusique() {
+    const { debut, fin } = placeMusique();
+    const instant = instantMusique();
+    if ((instant >= debut && instant < fin) === lecteurMusique.paused) {
+      synchroniserMusique();
+    }
+    if (etat.montage.musique_place.fin !== null) {
+      lecteurMusique.volume *= borner((fin - instant) / 0.8, 0, 1);
+    }
   }
 
   function choisirMusique(nom) {
     const ancienne = etat.montage.musique;
     etat.montage.musique = nom;
+    etat.montage.musique_place.depart = 0; // un autre morceau commence à son début
+    if (!nom) {
+      Object.assign(etat.montage.musique_place, { debut: null, fin: null });
+    }
     afficherMusique();
     modifier();
     changerCredit(ancienne, nom);
@@ -3460,6 +3542,7 @@
       titres: donnees.titres,
       musique: donnees.musique,
       volume_musique: donnees.volume_musique,
+      musique_place: donnees.musique_place,
       police: donnees.police,
       police_titre: donnees.police_titre,
       voix: donnees.voix,
