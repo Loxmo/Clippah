@@ -268,7 +268,11 @@
     infos.append(creer("p", "file-nom", clip.titre), date);
     if (clip.vod_nom) {
       infos.append(
-        creer("p", "aide", `${clip.vod_nom}, ${clip.clip.replace(/^clip_/, "clip ")}`)
+        creer(
+          "p",
+          "aide",
+          `${clip.vod_nom}, ${clip.clip_titre ? `« ${clip.clip_titre} »` : clip.clip.replace(/^clip_/, "clip ")}`
+        )
       );
     }
     if (clip.message) {

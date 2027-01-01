@@ -8,7 +8,7 @@ peuvent être téléchargées (``voix_naturelles.py``). Le texte n'est jamais en
 from __future__ import annotations
 
 from array import array
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import json
 import math
 import os
@@ -96,6 +96,11 @@ class Voix:
         return asdict(self)
 
 
+def proposer(reglages: Voix) -> Voix:
+    """Réglages montrés dans Export : une intro, si la voix n'a jamais été réglée."""
+    return reglages if reglages.texte or reglages.nom else Voix(mode=INTRO)
+
+
 def _powershell(demande: Path | None = None) -> str:
     programme = shutil.which("powershell")
     if programme is None:
@@ -137,6 +142,14 @@ def lister() -> list[dict[str, str]]:
         if naturelles:
             return naturelles
         raise
+
+
+def _premiere() -> str:
+    """Voix d'un montage sans nom : la première de la liste, comme à l'écran."""
+    voix = voix_naturelles.lister() or _lister_windows()
+    if not voix:
+        raise VoixErreur("aucune voix n'est installée dans Windows")
+    return voix[0]["nom"]
 
 
 def _lister_windows() -> list[dict[str, str]]:
@@ -240,9 +253,10 @@ def _transformer(source: Path, sortie: Path, hauteur: float, rapidite: float) ->
 
 
 def dire(voix_demandee: Voix, sortie: Path) -> Path:
-    """Lit un texte dans ``sortie`` (WAV) ; sans nom, prend la première voix de Windows."""
+    """Lit un texte dans ``sortie`` (WAV) ; sans nom, prend la première de la liste."""
     hauteur, rapidite = EFFETS[voix_demandee.effet]
-    nom = voix_demandee.nom
+    nom = voix_demandee.nom or _premiere()
+    voix_demandee = replace(voix_demandee, nom=nom)
     with tempfile.TemporaryDirectory(prefix="clips_voix_") as dossier:
         brut = Path(dossier) / "voix.wav"
         if nom in voix_naturelles.VOIX:
@@ -266,19 +280,13 @@ def dire(voix_demandee: Voix, sortie: Path) -> Path:
 
 
 def _dire_windows(voix_demandee: Voix, sortie: Path, demande: Path) -> None:
-    nom = voix_demandee.nom
-    if not nom:
-        voix = _lister_windows()
-        if not voix:
-            raise VoixErreur("aucune voix n'est installée dans Windows")
-        nom = voix[0]["nom"]
     demande.write_text(
         json.dumps(
             {
                 # Windows lirait le nom de chaque emoji à voix haute.
                 "texte": voix_naturelles.texte_a_lire(voix_demandee.texte)
                 or voix_demandee.texte,
-                "nom": nom,
+                "nom": voix_demandee.nom,
                 "vitesse": voix_demandee.vitesse,
                 "sortie": str(sortie.resolve()),
             }

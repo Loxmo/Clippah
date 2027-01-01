@@ -18,6 +18,7 @@ from montage_fichier import chemin_vertical
 from ordre import passages_actuels
 from parametres import Parametres
 import vertical
+import voix
 
 T = TypeVar("T")
 
@@ -243,6 +244,7 @@ def decrire(
     passages = passages_actuels(montage.montage.passages, montage.montage.coupes, duree)
     return {
         **donnees,
+        "voix": voix.proposer(montage.montage.voix).en_dict(),
         "passages": [{"debut": debut, "fin": fin} for debut, fin in passages],
         "duree": duree,
         "duree_clip": montage.ajouts[0].debut if montage.ajouts else duree_clip,

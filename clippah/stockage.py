@@ -20,7 +20,10 @@ from bibliotheque import (
     _parse_nombre,
     ChoiceStore,
     clip_key,
+    date_import,
+    groupe_serie,
     noms_series,
+    regrouper_imports,
 )
 from commun import lire_clips_csv
 
@@ -191,6 +194,7 @@ def _clips_d_une_serie(
                 "dossier": dossier_verifie,
                 "cle": cle,
                 "choix": choix,
+                "titre": (ligne.get("titre") or "").strip(),
             }
         )
     return clips
@@ -232,6 +236,7 @@ def _inventaire_stockage(
 ) -> dict[str, Any]:
     racine = Path(racine_clips)
     dossiers: list[dict[str, Any]] = []
+    dates: dict[str, int | None] = {}
     noms = noms_series(racine)
     for info in _details_series_stockage(racine, store):
         fichiers, taille, _ = _signature_arborescence(info["chemin"])
@@ -240,14 +245,22 @@ def _inventaire_stockage(
             cle_chemin = os.path.normcase(os.path.abspath(clip["dossier"]))
             par_dossier.setdefault(
                 cle_chemin,
-                {"choix": clip["choix"], "clip_id": clip["clip_id"]},
+                {
+                    "choix": clip["choix"],
+                    "clip_id": clip["clip_id"],
+                    "titre": clip["titre"],
+                },
             )
         choix = [valeur["choix"] for valeur in par_dossier.values()]
+        nom = noms.get(info["serie"], info["serie"])
+        dates[info["serie"]] = date = date_import(info["chemin"])
         dossiers.append(
             {
                 "jeton": info["jeton"],
                 "serie": info["serie"],
-                "nom": noms.get(info["serie"], info["serie"]),
+                "nom": nom,
+                **groupe_serie(info["serie"], nom, date is not None),
+                "titres": [v["titre"] for v in par_dossier.values() if v["titre"]],
                 "chemin": str(info["chemin"]),
                 "taille": taille,
                 "fichiers": fichiers,
@@ -258,6 +271,7 @@ def _inventaire_stockage(
             }
         )
     dossiers.sort(key=lambda element: element["serie"])
+    dossiers = regrouper_imports(dossiers, [dates[d["serie"]] for d in dossiers])
     return {
         "dossiers": dossiers,
         "total_taille": sum(d["taille"] for d in dossiers),

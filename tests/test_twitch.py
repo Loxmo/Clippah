@@ -310,3 +310,96 @@ def test_case_sans_sous_titres(
     assert incrustes[-1] == ["Bonjour"]
     faux = client.put(clip["montage_url"], json={**montage, "afficher_sous_titres": "non"})
     assert faux.status_code == 400
+
+
+def _vod(tmp_path: Path, video: Path, nom: str = "A_ma_vod") -> Path:
+    """Une VOD découpée, sans source.json, avec deux clips."""
+    dossier = tmp_path / "clips" / nom
+    for clip in ("clip_01", "clip_02"):
+        (dossier / clip).mkdir(parents=True)
+        (dossier / clip / f"{clip}.mp4").write_bytes(video.read_bytes())
+    (dossier / "clips.csv").write_text(
+        "nom,debut,fin,pic,score\nclip_01.mp4,0,2,1,\nclip_02.mp4,5,7,6,\n", encoding="utf-8"
+    )
+    return dossier
+
+
+def _dater(tmp_path: Path, code: str, date_ns: int) -> Path:
+    """Change la date d'un import ; un nouvel identifiant demande un nouveau choix."""
+    for fichier in (tmp_path / "clips").glob("*/source.json"):
+        source = json.loads(fichier.read_text(encoding="utf-8"))
+        if source["clips_twitch"][0] == code:
+            source["date_ns"] = date_ns
+            fichier.write_text(json.dumps(source), encoding="utf-8")
+            return fichier.parent
+    raise AssertionError(code)
+
+
+def _choisir(client, clip: dict, choix: str) -> None:
+    reponse = client.post("/api/choix", json={
+        "vod": clip["vod"], "debut": clip["debut"], "fin": clip["fin"], "choix": choix,
+    })  # fmt: skip
+    assert reponse.status_code == 200, reponse.get_json()
+
+
+def test_imports_ranges_ensemble(client, tmp_path: Path, video: Path) -> None:
+    """Un seul groupe, le dernier import d'abord, sans toucher à ceux des VOD."""
+    _vod(tmp_path, video)
+    _vod(tmp_path, video, "z_autre_vod")
+    _importer(client, "clips.twitch.tv/Ancien")
+    _importer(client, "clips.twitch.tv/Recent1\nclips.twitch.tv/Recent2")
+    _dater(tmp_path, "Ancien", 10**18)
+    _dater(tmp_path, "Recent1", 2 * 10**18)
+
+    clips = client.get("/api/clips").get_json()["clips"]
+    assert [(c["groupe"], c["titre"] or c["clip"]) for c in clips] == [
+        ("A_ma_vod", "clip_01"), ("A_ma_vod", "clip_02"),
+        (":twitch", "Titre <Recent1>"), (":twitch", "Titre <Recent2>"),
+        (":twitch", "Titre <Ancien>"),
+        ("z_autre_vod", "clip_01"), ("z_autre_vod", "clip_02"),
+    ]  # fmt: skip
+    assert {c["groupe_nom"] for c in clips} == {"A_ma_vod", "Clips Twitch", "z_autre_vod"}
+    assert len({c["cle"] for c in clips}) == 7
+
+    for clip in clips:
+        _choisir(client, clip, "garder")
+    export = client.get("/api/export").get_json()["clips"]
+    assert [(c["cle"], c["groupe"]) for c in export] == [(c["cle"], c["groupe"]) for c in clips]
+    # Une action sur un seul clip renvoie le même groupe que la liste.
+    seul = client.post(export[2]["tiktok_url"] + "/publiee", json={"publiee": True}).get_json()
+    assert (seul["cle"], seul["groupe"]) == (export[2]["cle"], ":twitch")
+
+    lives = {v["nom"]: v for v in client.get("/api/accueil").get_json()["lives"]}
+    assert set(lives) == {"A_ma_vod", "Clips Twitch", "z_autre_vod"}
+    assert (lives["Clips Twitch"]["total"], lives["Clips Twitch"]["publies"]) == (3, 1)
+
+
+def test_supprimer_un_import_laisse_les_autres(client, tmp_path: Path, video: Path) -> None:
+    vod = _vod(tmp_path, video)
+    for code in ("Un", "Deux\nclips.twitch.tv/Trois"):
+        _importer(client, f"clips.twitch.tv/{code}")
+    un, deux = _dater(tmp_path, "Un", 10**18), _dater(tmp_path, "Deux", 2 * 10**18)
+
+    def supprimer(dossier: Path, action: str) -> dict:
+        cartes = client.get("/api/stockage").get_json()["dossiers"]
+        carte = next(c for c in cartes if c["serie"] == dossier.name)
+        corps = {"action": action, "jeton": carte["jeton"]}
+        apercu = client.post("/api/stockage/apercu", json=corps).get_json()
+        corps["jeton_apercu"] = apercu["jeton_apercu"]
+        assert client.post("/api/stockage/supprimer", json=corps).status_code == 200
+        return apercu
+
+    cartes = client.get("/api/stockage").get_json()["dossiers"]
+    assert [(c["serie"], c["groupe"]) for c in cartes] == [
+        (vod.name, vod.name), (deux.name, ":twitch"), (un.name, ":twitch"),
+    ]  # fmt: skip
+    assert cartes[1]["titres"] == ["Titre <Deux>", "Titre <Trois>"]
+
+    clips = client.get("/api/clips").get_json()["clips"]
+    _choisir(client, next(c for c in clips if c["titre"] == "Titre <Deux>"), "jeter")
+    assert supprimer(deux, "clips_jetes")["clips"] == 1
+    restants = [c.titre for c in discover_clips(tmp_path / "clips") if c.titre]
+    assert sorted(restants) == ["Titre <Trois>", "Titre <Un>"]
+    assert supprimer(un, "dossier")["clips"] == 1
+    assert not un.exists() and deux.is_dir()
+    assert [c.titre for c in discover_clips(tmp_path / "clips")] == ["", "", "Titre <Trois>"]

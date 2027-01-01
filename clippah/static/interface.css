@@ -1476,6 +1476,22 @@ kbd {
   list-style: none;
 }
 
+.stockage-groupe {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.stockage-groupe h3 {
+  margin: 0;
+}
+
+.stockage-groupe span {
+  color: var(--second);
+}
+
 .carte-stockage {
   padding: 1rem;
   border: 1px solid var(--bord);

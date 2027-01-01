@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+import contextlib
 import hashlib
 import io
 import json
@@ -50,10 +51,13 @@ from bibliotheque import (
     ChoiceStore,
     clip_key,
     ClipEntry,
+    date_import,
     description_clip,
     discover_clips,
+    groupe_serie,
     lire_sous_titres,
     noms_series,
+    regrouper_imports,
 )
 import ecran_best_of
 import envoi_tiktok
@@ -284,6 +288,22 @@ def create_app(
             if clip.cle == cle:
                 return clip
         return None
+
+    def dates_imports(clips: list[ClipEntry]) -> dict[str, int | None]:
+        """Date d'import de chaque série, None pour celles d'une VOD."""
+        return {
+            serie: date_import(racine_clips / serie)
+            for serie in dict.fromkeys(clip.serie for clip in clips)
+        }
+
+    def ranger(clips: list[ClipEntry], dates: dict[str, int | None]) -> list[ClipEntry]:
+        return regrouper_imports(clips, [dates[clip.serie] for clip in clips])
+
+    def groupe_clip(
+        clip: ClipEntry, noms: dict[str, str], dates: dict[str, int | None]
+    ) -> dict[str, str]:
+        nom = noms.get(clip.serie, clip.serie)
+        return groupe_serie(clip.serie, nom, dates[clip.serie] is not None)
 
     def url_video(clip: ClipEntry) -> str:
         return url_for(
@@ -765,6 +785,8 @@ def create_app(
     @app.get("/api/clips")
     def api_clips():
         clips = discover_clips(racine_clips)
+        dates = dates_imports(clips)
+        clips = ranger(clips, dates)
         noms = noms_series(racine_clips)
         elements: list[dict[str, Any]] = []
         tries = 0
@@ -779,6 +801,7 @@ def create_app(
                     "serie": clip.serie,
                     "clip": clip.clip,
                     **description_clip(clip, noms),
+                    **groupe_clip(clip, noms, dates),
                     "debut": clip.debut,
                     "fin": clip.fin,
                     "pic": clip.pic,
@@ -849,8 +872,11 @@ def create_app(
         clip: ClipEntry,
         noms: dict[str, str] | None = None,
         en_file: dict[str, dict[str, Any]] | None = None,
+        dates: dict[str, int | None] | None = None,
     ) -> dict[str, Any]:
         en_file = file_youtube.par_clip() if en_file is None else en_file
+        noms = noms_series(racine_clips) if noms is None else noms
+        dates = dates_imports([clip]) if dates is None else dates
 
         def url(route: str, **valeurs: Any) -> str:
             return url_for(
@@ -868,9 +894,8 @@ def create_app(
             "vod": clip.vod,
             "serie": clip.serie,
             "clip": clip.clip,
-            **description_clip(
-                clip, noms_series(racine_clips) if noms is None else noms
-            ),
+            **description_clip(clip, noms),
+            **groupe_clip(clip, noms, dates),
             "debut": clip.debut,
             "fin": clip.fin,
             **etat,
@@ -893,9 +918,14 @@ def create_app(
     def api_export():
         noms = noms_series(racine_clips)
         en_file = file_youtube.par_clip()
+        clips = clips_gardes()
+        dates = dates_imports(clips)
         return jsonify(
             {
-                "clips": [etat_export(clip, noms, en_file) for clip in clips_gardes()],
+                "clips": [
+                    etat_export(clip, noms, en_file, dates)
+                    for clip in ranger(clips, dates)
+                ],
                 "youtube_connecte": connexion_youtube.etat()["connecte"],
                 "tiktok_connecte": connexion_tiktok.etat()["connecte"],
             }
@@ -1232,6 +1262,7 @@ def create_app(
             return {
                 "vod_nom": noms.get(clip.serie, clip.serie),
                 "clip": clip.clip,
+                "clip_titre": clip.titre,
                 "progression": envois.etat(clip.cle, clip.video, version)["progression"],
                 "apercu_url": None
                 if version is None
@@ -1286,11 +1317,16 @@ def create_app(
         en_file = file_youtube.par_clip()
         a_faire = dict.fromkeys(("a_trier", "a_creer", "a_publier"), 0)
         lives: dict[str, dict[str, Any]] = {}
-        for clip in discover_clips(racine_clips):
+        series: dict[str, set[str]] = {}
+        clips = discover_clips(racine_clips)
+        dates = dates_imports(clips)
+        for clip in clips:
+            groupe = groupe_clip(clip, noms, dates)
+            series.setdefault(groupe["groupe"], set()).add(clip.serie)
             live = lives.setdefault(
-                clip.serie,
+                groupe["groupe"],
                 {
-                    "nom": noms.get(clip.serie, clip.serie),
+                    "nom": groupe["groupe_nom"],
                     "total": 0, "tries": 0, "gardes": 0, "publies": 0,
                 },
             )  # fmt: skip
@@ -1314,12 +1350,13 @@ def create_app(
             elif etat == "prete" and not envoye and clip.cle not in en_file:
                 a_faire["a_publier"] += 1
 
-        def age_live(serie: str) -> float:
+        def age_live(groupe: str) -> float:
             """Les lives découpés en dernier d'abord."""
-            try:
-                return -(racine_clips / serie / "clips.csv").stat().st_mtime
-            except OSError:
-                return 0
+            ages = [0.0]
+            for serie in series[groupe]:
+                with contextlib.suppress(OSError):
+                    ages.append(-(racine_clips / serie / "clips.csv").stat().st_mtime)
+            return min(ages)
 
         file = etat_file()
         analyse = manager.etat()
@@ -1338,7 +1375,7 @@ def create_app(
                     "erreur": analyse["etat"] == "erreur",
                 },
                 "connecte": connexion_youtube.etat()["connecte"],
-                "lives": [lives[serie] for serie in sorted(lives, key=age_live)[:5]],
+                "lives": [lives[groupe] for groupe in sorted(lives, key=age_live)[:5]],
                 "stats": stats.resume(),
             }
         )

@@ -232,23 +232,18 @@
 
   function afficherListe() {
     liste.textContent = "";
-    let serie = null;
+    let groupe = null;
     let clipsSerie = null;
     etat.clips.forEach((clip, index) => {
-      if (clip.serie !== serie) {
-        serie = clip.serie;
+      if (clip.groupe !== groupe) {
+        groupe = clip.groupe;
         clipsSerie = window.ListeVod.ajouter(liste, clip);
       }
       const ligne = document.createElement("li");
       const bouton = document.createElement("button");
       bouton.type = "button";
       bouton.className = "clip-item";
-      const nom = document.createElement("span");
-      nom.className = "clip-nom";
-      const numero = document.createElement("span");
-      numero.className = "clip-numero";
-      numero.textContent = clip.clip.replace(/^clip_/, "");
-      nom.append(numero, clip.phrase || "Sans paroles");
+      const nom = window.ListeVod.nommer(clip);
       bouton.title = `${nomLisible(clip)}, ${window.ListeVod.lieu(clip)} : ${clip.phrase || "sans paroles"}`;
       const badge = document.createElement("span");
       bouton.append(nom, badge);
@@ -1933,6 +1928,12 @@
     }
     if (nom) {
       choixVoix.value = nom;
+    } else if (choixVoix.options.length > 0) {
+      // La voix montrée est celle du montage, même si le texte a été écrit avant la liste.
+      etat.montage.voix.nom = choixVoix.value;
+      if (texte.trim()) {
+        modifier();
+      }
     }
     choixVoix.disabled = choixVoix.options.length === 0;
     vitesseVoix.value = String(vitesse);
@@ -2006,6 +2007,9 @@
       afficherNaturelles(naturelles);
       if (naturelles.installees) {
         voixInstallees = null;
+        if (etat.montage && !etat.montage.voix.texte.trim()) {
+          etat.montage.voix.nom = ""; // rien d'écrit : une voix naturelle est proposée d'abord
+        }
         await chargerVoix();
       }
     } catch (erreur) {
@@ -3046,7 +3050,7 @@
     majListe();
     afficherMessage("");
     annoncer(clip);
-    window.ListeVod.montrer(liste, clip.serie);
+    window.ListeVod.montrer(liste, clip.groupe);
     try {
       const donnees = await demander(clip.montage_url);
       if (etat.index !== index) {

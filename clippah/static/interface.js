@@ -109,8 +109,10 @@
 
   // Une couleur par VOD, dans l'ordre d'apparition (purement visuel).
   function teinte(clip) {
-    const vods = [...new Set(etat.clips.map((element) => element.vod))];
-    return String((vods.indexOf(clip.vod) % NOMBRE_TEINTES) + 1);
+    // Les clips importés partagent celle de leur catégorie.
+    const origine = (element) => (element.groupe === element.serie ? element.vod : element.groupe);
+    const origines = [...new Set(etat.clips.map(origine))];
+    return String((origines.indexOf(origine(clip)) % NOMBRE_TEINTES) + 1);
   }
 
   function positionDepart(clip) {
@@ -155,17 +157,17 @@
 
   function afficherListe() {
     liste.textContent = "";
-    let serieCourante = null;
+    let groupeCourant = null;
     let clipsSerie = null;
     etat.clips.forEach((clip, index) => {
-      if (clip.serie !== serieCourante) {
+      if (clip.groupe !== groupeCourant) {
         const tuile = document.createElement("span");
         tuile.className = "tuile";
         tuile.dataset.teinte = teinte(clip);
         tuile.textContent = initiale(clip);
         tuile.setAttribute("aria-hidden", "true");
         clipsSerie = window.ListeVod.ajouter(liste, clip, tuile);
-        serieCourante = clip.serie;
+        groupeCourant = clip.groupe;
       }
 
       const element = document.createElement("li");
@@ -174,12 +176,7 @@
       bouton.className = "clip-item";
       bouton.dataset.index = String(index);
 
-      const nom = document.createElement("span");
-      nom.className = "clip-nom";
-      const numero = document.createElement("span");
-      numero.className = "clip-numero";
-      numero.textContent = clip.clip.replace(/^clip_/, "");
-      nom.append(numero, clip.phrase || "Sans paroles");
+      const nom = window.ListeVod.nommer(clip);
       bouton.title = `${nomLisible(clip)}, ${window.ListeVod.lieu(clip)} : ${clip.phrase || "sans paroles"}`;
 
       const badge = document.createElement("span");
@@ -205,7 +202,7 @@
   }
 
   function majSelectionEtBadges() {
-    window.ListeVod.montrer(liste, etat.clips[etat.index].serie);
+    window.ListeVod.montrer(liste, etat.clips[etat.index].groupe);
     window.ListeVod.compter(liste, etat.clips, (clips) => {
       const restants = clips.filter((clip) => clip.choix === null).length;
       return restants > 0 ? `${restants} à trier` : "✓";

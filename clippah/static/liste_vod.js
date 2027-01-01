@@ -1,8 +1,9 @@
-/* Clips repliés sous le nom de leur VOD, dans la barre de gauche (Tri et Export). */
+/* Clips repliés sous le nom de leur VOD, dans la barre de gauche (Tri et Export).
+   Les clips importés de Twitch partagent une seule catégorie : voir clip.groupe. */
 window.ListeVod = (() => {
   "use strict";
 
-  let serieChoisie = null;
+  let groupeChoisi = null;
 
   function deplier(bouton, ouvert) {
     bouton.setAttribute("aria-expanded", String(ouvert));
@@ -15,11 +16,11 @@ window.ListeVod = (() => {
     const bouton = document.createElement("button");
     bouton.type = "button";
     bouton.className = "serie-titre";
-    bouton.dataset.serie = clip.serie;
-    bouton.title = clip.vod_nom;
+    bouton.dataset.groupe = clip.groupe;
+    bouton.title = clip.groupe_nom;
     const nom = document.createElement("span");
     nom.className = "serie-nom";
-    nom.textContent = clip.vod_nom;
+    nom.textContent = clip.groupe_nom;
     const compte = document.createElement("span");
     compte.className = "serie-compte";
     const fleche = document.createElement("span");
@@ -38,24 +39,24 @@ window.ListeVod = (() => {
   }
 
   // Changer de VOD déplie la nouvelle et replie celle qu'on quitte.
-  function montrer(liste, serie) {
-    if (serie === serieChoisie) {
+  function montrer(liste, groupe) {
+    if (groupe === groupeChoisi) {
       return;
     }
     liste.querySelectorAll(".serie-titre").forEach((bouton) => {
-      if (bouton.dataset.serie === serie) {
+      if (bouton.dataset.groupe === groupe) {
         deplier(bouton, true);
-      } else if (bouton.dataset.serie === serieChoisie) {
+      } else if (bouton.dataset.groupe === groupeChoisi) {
         deplier(bouton, false);
       }
     });
-    serieChoisie = serie;
+    groupeChoisi = groupe;
   }
 
   // Le nombre affiché à côté du nom, utile quand la VOD est repliée.
   function compter(liste, clips, texte) {
     liste.querySelectorAll(".serie-titre").forEach((bouton) => {
-      const siens = clips.filter((clip) => clip.serie === bouton.dataset.serie);
+      const siens = clips.filter((clip) => clip.groupe === bouton.dataset.groupe);
       bouton.querySelector(".serie-compte").textContent = texte(siens);
     });
   }
@@ -65,5 +66,20 @@ window.ListeVod = (() => {
     return clip.titre ? `« ${clip.titre} »` : `à ${clip.moment}`;
   }
 
-  return { ajouter, montrer, compter, lieu };
+  // Dans la liste : le titre d'un clip importé, sinon son numéro et ses paroles.
+  function nommer(clip) {
+    const nom = document.createElement("span");
+    nom.className = "clip-nom";
+    if (clip.titre) {
+      nom.textContent = clip.titre;
+      return nom;
+    }
+    const numero = document.createElement("span");
+    numero.className = "clip-numero";
+    numero.textContent = clip.clip.replace(/^clip_/, "");
+    nom.append(numero, clip.phrase || "Sans paroles");
+    return nom;
+  }
+
+  return { ajouter, montrer, compter, lieu, nommer };
 })();

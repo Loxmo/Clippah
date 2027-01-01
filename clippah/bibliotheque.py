@@ -39,6 +39,10 @@ CLE_TIKTOK = "monetisable_tiktok"
 CLE_TWITCH = "clips_twitch"
 # De même quand ces clips ont déjà des sous-titres dans l'image.
 CLE_SANS_SOUS_TITRES = "sans_sous_titres"
+# Tous les imports s'affichent ensemble. « : » est interdit dans un nom de dossier
+# Windows : ce groupe ne peut pas être confondu avec une vraie série.
+GROUPE_TWITCH = ":twitch"
+NOM_GROUPE_TWITCH = "Clips Twitch"
 ECHEC_FILENAME = "echec.json"
 _TIMECODE_RE = re.compile(
     r"(\d+):(\d{2}):(\d{2})[,.](\d+)\s*-->\s*"
@@ -170,6 +174,43 @@ def noms_series(clips_dir: str | Path) -> dict[str, str]:
         pris.add(nom)
         noms[serie] = nom
     return noms
+
+
+def date_import(serie_dir: Path) -> int | None:
+    """Date d'un import de clips Twitch, ou None pour les clips d'une VOD."""
+    source = _lire_source_donnees(serie_dir)
+    if source is None or CLE_TWITCH not in source:
+        return None
+    try:
+        return int(source.get("date_ns") or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def groupe_serie(serie: str, nom: str, importee: bool) -> dict[str, str]:
+    """Catégorie où ranger une série à l'écran ; son dossier ne bouge pas."""
+    if importee:
+        return {"groupe": GROUPE_TWITCH, "groupe_nom": NOM_GROUPE_TWITCH}
+    return {"groupe": serie, "groupe_nom": nom}
+
+
+def regrouper_imports(elements: list[Any], imports: list[int | None]) -> list[Any]:
+    """Met les imports à la suite, le plus récent d'abord, à la place du premier.
+
+    ``imports`` : la date de chaque élément, ou None s'il vient d'une VOD. Le reste
+    garde son ordre, comme les clips d'un même import.
+    """
+    dates = [date for date in imports if date is not None]
+    if not dates:
+        return elements
+    premier = next(i for i, date in enumerate(imports) if date is not None)
+    places = sorted(
+        range(len(elements)),
+        key=lambda i: (
+            (i > premier, 0) if (date := imports[i]) is None else (0.5, -date)
+        ),
+    )
+    return [elements[i] for i in places]
 
 
 @dataclass(frozen=True)

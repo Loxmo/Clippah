@@ -616,6 +616,10 @@ avec les mêmes fichiers que pour une VOD et une colonne `titre` en plus dans `c
 Les clips s'y suivent comme dans une VOD, pour que chacun ait son propre moment. Ils sont
 gardés d'office et un clip encore présent n'est pas importé deux fois.
 
+À l'écran, tous ces dossiers sont rangés sous **Clips Twitch**, le dernier import en premier
+(`groupe` et `groupe_nom` dans les réponses, `regrouper_imports` pour l'ordre). Rien ne bouge
+sur le disque : dans Stockage, chaque import garde sa carte et se supprime séparément.
+
 La case **Sans sous-titres** est notée dans `source.json` (`sans_sous_titres`). Les clips sont
 quand même transcrits, car les titres proposés et la liste des clips utilisent les paroles.
 Seul l'affichage est coupé, par `afficher_sous_titres` dans `clip_XX.montage.json` : la case

@@ -445,3 +445,44 @@ def test_volumes_des_nouveaux_montages_seulement() -> None:
     # Un montage déjà enregistré garde les siens, même écrits avant ces réglages.
     assert voix.depuis_dict({"texte": "a", "volume": 1}, 9).volume == 1
     assert voix.depuis_dict({"texte": "a"}, 9).volume == 1
+
+
+def test_voix_jamais_reglee_proposee_en_intro(tmp_path: Path) -> None:
+    depart = voix.proposer(voix.Voix(volume=1.0))
+    assert (depart.mode, depart.effet, depart.ambiance) == ("intro", "normal", "drole")
+    assert (depart.vitesse, depart.volume, depart.duree_intro) == (1.0, 0.7, 3.0)
+    # Une voix déjà réglée ne change pas, même sans texte pour l'instant.
+    for reglee in (
+        voix.Voix("Bonjour", "Microsoft Hortense", volume=1.0),
+        voix.Voix("Bonjour"),
+        voix.Voix(nom="Microsoft Hortense", mode="avant"),
+    ):
+        assert voix.proposer(reglee) is reglee
+
+
+def test_sans_nom_la_voix_lue_est_la_premiere_de_la_liste(
+    fausses_voix: dict[str, bytes], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    lues: list[str] = []
+
+    def naturelle(texte: str, nom: str, sortie: Path) -> None:
+        lues.append(nom)
+        _ecrire_son(sortie)
+
+    def windows(demandee: voix.Voix, sortie: Path, demande: Path) -> None:
+        lues.append(demandee.nom)
+        _ecrire_son(sortie)
+
+    monkeypatch.setattr(voix_naturelles, "lire", naturelle)
+    monkeypatch.setattr(voix, "_dire_windows", windows)
+    voix.dire(Voix("a"), tmp_path / "a.wav")
+    _installer()
+    voix.dire(Voix("a"), tmp_path / "b.wav")
+    voix.dire(Voix("a", "Microsoft Hortense"), tmp_path / "c.wav")
+    assert lues == ["Paul", "Estelle (naturelle)", "Microsoft Hortense"]
+
+
+def _ecrire_son(sortie: Path) -> None:
+    with wave.open(str(sortie), "wb") as son:
+        son.setparams((1, 2, 16000, 0, "NONE", ""))
+        son.writeframes(b"\x00\x10\x00\xf0" * 8000)

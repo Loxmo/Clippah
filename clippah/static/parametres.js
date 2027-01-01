@@ -560,7 +560,7 @@
   demander(page.dataset.clipsUrl)
     .then(({ clips }) => {
       clips.forEach((clip) => {
-        const nom = clip.clip.replace(/^clip_/, "Clip ");
+        const nom = clip.titre || clip.clip.replace(/^clip_/, "Clip ");
         choixClip.add(new Option(`${nom}, ${clip.vod_nom}`, clip.video_url));
       });
       if (clips.length > 0) {

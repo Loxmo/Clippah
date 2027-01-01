@@ -108,13 +108,28 @@
       ? `${compter(etat.dossiers.length, "dossier")}, ${formaterTaille(donnees.total_taille)} en tout`
       : "";
 
+    let groupe = null;
     etat.dossiers.forEach((dossier, index) => {
+      // Les imports se suivent : un seul titre pour tous, mais chacun se supprime seul.
+      const importe = dossier.groupe !== dossier.serie;
+      if (importe && dossier.groupe !== groupe) {
+        const siens = etat.dossiers.filter((autre) => autre.groupe === dossier.groupe);
+        const total = (champ) => siens.reduce((somme, autre) => somme + Number(autre[champ]), 0);
+        const entete = creerElement("li", "stockage-groupe");
+        entete.append(
+          creerElement("h3", "", dossier.groupe_nom),
+          creerElement("span", "", `${compter(total("clips"), "clip")}, ${formaterTaille(total("taille"))}`)
+        );
+        liste.appendChild(entete);
+      }
+      groupe = dossier.groupe;
+      const nomDossier = importe && dossier.titres.length ? dossier.titres.join(", ") : dossier.nom;
       const fragment = modeleCarte.content.cloneNode(true);
       const element = fragment.querySelector(".carte-stockage");
-      element.querySelector(".carte-nom").textContent = dossier.nom;
+      element.querySelector(".carte-nom").textContent = nomDossier;
       const details = element.querySelector(".carte-dossier");
       details.textContent = `Dossier : ${dossier.serie}`;
-      details.hidden = dossier.nom === dossier.serie;
+      details.hidden = nomDossier === dossier.serie;
       const taille = element.querySelector(".carte-taille");
       taille.textContent = formaterTaille(dossier.taille);
       taille.title = `${Number(dossier.taille) || 0} octets`;
@@ -126,7 +141,7 @@
       boutonJetes.dataset.index = String(index);
       boutonJetes.setAttribute(
         "aria-label",
-        `Supprimer les clips jetés : ${dossier.nom}`
+        `Supprimer les clips jetés : ${nomDossier}`
       );
       boutonJetes.addEventListener("click", () => {
         demanderApercu("clips_jetes", dossier.jeton);
@@ -138,7 +153,7 @@
       boutonDossier.dataset.index = String(index);
       boutonDossier.setAttribute(
         "aria-label",
-        `Supprimer ce dossier : ${dossier.nom}`
+        `Supprimer ce dossier : ${nomDossier}`
       );
       boutonDossier.addEventListener("click", () => {
         demanderApercu("dossier", dossier.jeton);
@@ -213,6 +228,10 @@
     dialogue.querySelector(".dialogue-avertissement").textContent =
       TEXTE_IRREVERSIBLE;
     ajouterListe(corpsDialogue, "Éléments concernés :", apercu.noms || []);
+    if (apercu.action === "dossier") {
+      const dossier = etat.dossiers.find((element) => element.jeton === etat.confirmation?.jeton);
+      ajouterListe(corpsDialogue, "Clips de ce dossier :", dossier?.titres || []);
+    }
     ajouterTexte(
       corpsDialogue,
       `À supprimer définitivement : ${compter(Number(apercu.clips) || 0, "clip")}, ${compter(Number(apercu.fichiers) || 0, "fichier")}, ${formaterTaille(apercu.taille)}.`
