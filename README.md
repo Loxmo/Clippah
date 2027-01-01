@@ -284,7 +284,6 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
 - **L'IA ne propose pas de titres** : ouvre Ollama, puis réessaie.
 - **YouTube refuse la connexion** : refais les étapes de
   [la partie YouTube](docs/installation.md#youtube-facultatif).
-
 - **Un clip Twitch ne s'importe pas** : télécharge-le depuis Twitch, puis colle le chemin
   du fichier à la place du lien.
 - **L'onglet Voix est vide** : ajoute une voix française dans les paramètres de Windows,
@@ -293,11 +292,6 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
   jour. Une clé gratuite se colle dans **Paramètres**, **Musiques libres**.
 - **Les voix font robot** : dans l'onglet **Voix**, clique sur **Télécharger les voix naturelles**
   (248 Mo). Elles marchent ensuite sans Internet. Pour les retirer, supprime `models/voix/`.
-
-## Prévu pour la V5
-
-Un petit outil de montage intégré à Clippah, simple, pour faire ses clips soi-même. Ce n'est
-pas encore fait.
 
 ## Pour aller plus loin
 
