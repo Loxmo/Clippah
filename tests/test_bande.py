@@ -254,6 +254,20 @@ def test_ajouter_des_clips_puis_enregistrer(
     assert [p["fin"] for p in auto["passages"]] == [pytest.approx(2, abs=0.05)]
 
 
+def test_clip_twitch_ajoute_sous_son_titre(client, tmp_path: Path) -> None:
+    (tmp_path / "clips" / "vod1" / "clips.csv").write_text(
+        "nom,debut,fin,pic,score,titre\n"
+        "clip_01.mp4,60,62,61,9,\nclip_02.mp4,70,72,71,8,Le gros fail\n",
+        encoding="utf-8",
+    )
+    client.get(URL)
+    cles = [c["cle"] for c in client.get("/api/export").get_json()["clips"]]
+    reponse = client.post(f"{URL}/clips", json={"cle": cles[1]})
+    assert reponse.status_code == 200, reponse.get_json()
+    montage = reponse.get_json()
+    assert [a["nom"] for a in montage["ajouts"]] == ["Le gros fail"]
+
+
 def test_ajouts_refuses(client) -> None:
     client.get(URL)
     assert client.post(f"{URL}/clips", json={"cle": "absent"}).status_code == 400

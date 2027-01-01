@@ -989,7 +989,8 @@ def create_app(
         autre = next((c for c in clips_gardes() if c.cle == cle), None)
         if autre is None:
             return jsonify({"erreur": "ce clip n'est plus dans tes clips gardés"}), 400
-        nom = description_clip(autre, noms_series(racine_clips))["phrase"]
+        description = description_clip(autre, noms_series(racine_clips))
+        nom = description["titre"] or description["phrase"]
         return ajouter_au_montage(
             clip,
             autre.video,

@@ -762,7 +762,9 @@
   }
 
   const clipDe = (base) => etat.ajouts.findLast((ajout) => base >= ajout.debut - 0.01) || null;
-  const nomClip = (base) => clipDe(base)?.nom || clipActuel().phrase || nomLisible(clipActuel());
+  // Un clip Twitch a un titre ; un clip de VOD se reconnaît à ses paroles.
+  const nomCourt = (clip) => clip.titre || clip.phrase || nomLisible(clip);
+  const nomClip = (base) => clipDe(base)?.nom || nomCourt(clipActuel());
 
   function majDuree() {
     const axe = dureeAxe();
@@ -1274,7 +1276,7 @@
         const bouton = document.createElement("button");
         bouton.type = "button";
         const nom = document.createElement("span");
-        nom.textContent = clip.phrase || nomLisible(clip);
+        nom.textContent = nomCourt(clip);
         const lieu = document.createElement("small");
         lieu.textContent = `${clip.vod_nom}, ${Math.round(clip.fin - clip.debut)} s`;
         bouton.append(nom, lieu);
