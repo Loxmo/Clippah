@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -81,6 +82,15 @@ def test_port_deja_utilise_par_clippah(tmp_path) -> None:
     finally:
         serveur.shutdown()
         serveur.server_close()
+
+
+def test_port_libre_trouve_sans_attendre() -> None:
+    with socket.socket() as libre:
+        libre.bind(("127.0.0.1", 0))
+        port = libre.getsockname()[1]
+    debut = time.perf_counter()
+    assert application._port_occupe(port) is False
+    assert time.perf_counter() - debut < 0.5
 
 
 def test_port_pris_par_un_autre_programme() -> None:

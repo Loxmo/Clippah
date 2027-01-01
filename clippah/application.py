@@ -201,6 +201,15 @@ def debloquer_fenetre(fichiers: Path) -> None:
 
 
 def _port_occupe(port: int) -> bool:
+    # Réserver le port répond tout de suite. S'y connecter quand il est libre fait
+    # attendre une seconde sous Windows : ce n'est fait que s'il semble pris.
+    exclusif = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
+    if exclusif is not None:
+        with socket.socket() as essai:
+            essai.setsockopt(socket.SOL_SOCKET, exclusif, 1)
+            with contextlib.suppress(OSError):
+                essai.bind((HOTE, port))
+                return False
     try:
         with socket.create_connection((HOTE, port), timeout=1):
             return True
