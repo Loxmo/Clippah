@@ -102,13 +102,19 @@ et `clips.csv` garde les temps absolus depuis le début de la VOD. `--debut` et
 
 Dans le dossier de sortie :
 
-- `clip_01.mp4`, `clip_02.mp4`, ... : clips H.264 + AAC 192 kbit/s, image et
-  son réencodés ensemble pour des bornes précises et un démarrage commun.
+- `clip_01.mp4`, `clip_02.mp4`, ... : clips H.264 + AAC 192 kbit/s, aux bornes
+  précises, image et son commençant ensemble.
 - `clips.csv` : colonnes `nom,debut,fin,pic,score` (`debut`, `fin` et `pic`
   en secondes depuis le début de la VOD ; `pic` est l'instant réel du pic,
   y compris près du début ou de la fin de la VOD).
 
-L'encodeur vidéo est choisi à chaque exécution par un test réel :
+L'image de la VOD est **copiée sans être réencodée** si elle est en H.264 `yuv420p`, à
+10 Mbit/s au plus (cas des VOD Twitch). C'est environ dix fois plus rapide, et sans perte.
+Le fichier part de l'image clé précédente et note où commencer : lecteurs et FFmpeg montrent
+exactement les images de la VOD, avec parfois une à trois images de plus à la fin. Le
+résultat est vérifié ; s'il n'est pas exact, ou pour une autre VOD, le clip est réencodé.
+
+L'encodeur vidéo sert alors, et il est choisi par un test réel :
 `h264_amf` (AMD, 6 Mbit/s) s'il fonctionne, sinon `libx264` (`-preset medium
 -crf 18`).
 
@@ -424,7 +430,7 @@ publication : le PC peut être éteint.
   jamais le même moment. Un moment retiré n'est pas reproposé par **Ajouter un moment**.
 - **VOD** : elle est seulement lue. Si elle a été déplacée, la page demande où elle est
   et refuse un fichier d'une autre taille.
-- **Vidéo** : 1920 x 1080, à la cadence de la VOD, 12 Mbit/s avec `h264_amf`. Chaque
+- **Vidéo** : 1920 x 1080, à la cadence de la VOD, 13 Mbit/s avec `h264_amf`. Chaque
   passage est encodé à part avec un son brut de la même durée exacte, puis tout est
   assemblé sans réencoder l'image. L'image et le son ne se décalent donc pas.
 - **Intro et outro** : `ecran_best_of.py` pose des textes, le logo et des images (12 au
@@ -585,7 +591,7 @@ nouvelle VOD :
   ensuite transcrit automatiquement avec `whisper-cli` (Vulkan,
   modèle choisi à l'installation, `-l fr`, `-ojf`, `-otxt`) puis `sous_titres.py` produit
   `clip_XX.srt` (mêmes réglages que le parcours manuel, WAV mono 16 kHz
-  temporaire). Les clips sont donnés cinq par cinq à `whisper-cli`, qui ne charge
+  temporaire). Les clips sont donnés dix par dix à `whisper-cli`, qui ne charge
   alors le modèle qu'une fois ; un groupe en échec est refait clip par clip. Si la
   transcription échoue, les vidéos verticales sont créées sans les sous-titres manquants
   et l'erreur s'affiche dans l'état.

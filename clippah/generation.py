@@ -548,7 +548,6 @@ class GenerationManager:
     ) -> list[str]:
         """Range les clips dans ``dossier`` ; renvoie les échecs, s'il en reste un bon."""
         tools = find_ffmpeg_tools()
-        encodeur = encodeur_verifie(tools).name
         lignes: list[list[str]] = []
         codes: list[str] = []
         echecs: list[str] = []
@@ -575,8 +574,11 @@ class GenerationManager:
                             "passe par « Générer des clips »"
                         )
                     video = dossier / clip_id / f"{clip_id}.mp4"
-                    # Même encodage que les clips d'une VOD : image et son partent de 0.
-                    cut_clip(source, video, 0.0, duree, encoder=encodeur, tools=tools)
+                    # Comme les clips d'une VOD : image et son partent de 0.
+                    cut_clip(
+                        source, video, 0.0, duree,
+                        encoder=lambda: encodeur_verifie(tools).name, tools=tools,
+                    )  # fmt: skip
                 except (RuntimeError, OSError, ValueError) as exc:
                     with contextlib.suppress(OSError):
                         (dossier / clip_id / f"{clip_id}.mp4").unlink(missing_ok=True)

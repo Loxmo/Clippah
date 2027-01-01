@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from functools import cache
 from pathlib import Path
 import re
 import sys
@@ -37,7 +38,7 @@ from media import (
     probe_media,
     validate_audio_track,
 )
-from souffle import decode_analysis_audio, split_souffle_peaks
+from souffle import split_souffle_peaks, volume_et_son
 
 CSV_FILENAME = "clips.csv"
 CSV_HEADER = ("nom", "debut", "fin", "pic", "score")
@@ -341,7 +342,9 @@ def run(
             f"Analyse du volume avec filtre passe-haut {passe_haut:g} Hz "
             "(analyse seulement, pas le son des clips)..."
         )
-    curve = extract_volume_curve(
+    # Avec le filtre souffle, le son sert deux fois : la VOD n'est lue qu'une fois.
+    lire = volume_et_son if filtrer_souffle else extract_volume_curve
+    lu = lire(
         media.path,
         piste_audio,
         tools=tools,
@@ -350,6 +353,7 @@ def run(
         duration=window_duration,
         progression=suiveur("son"),
     )
+    curve, audio = lu if filtrer_souffle else (lu, None)
     signaler("moments", part=0)
     print(f"Fenetres analysees : {len(curve)} ({curve.window_seconds:.1f} s)")
 
@@ -357,15 +361,8 @@ def run(
         peaks = find_peaks(
             curve.times, curve.levels, min_excess_db=ecart_min
         )
-        audio = decode_analysis_audio(
-            media.path,
-            piste_audio,
-            tools=tools,
-            start=window_start,
-            duration=window_duration,
-            progression=suiveur("moments"),
-        )
         kept_peaks, souffle_peaks = split_souffle_peaks(peaks, audio)
+        del audio, lu  # plusieurs centaines de Mo pour une longue VOD
         print(
             f"Filtre souffle : {len(souffle_peaks)} pic(s) ecarte(s) "
             f"sur {len(peaks)}"
@@ -412,8 +409,13 @@ def run(
         print(f"Tableau ecrit : {csv_path}")
         return []
 
-    encoder = choose_video_encoder(tools)
-    print(f"Encodeur video : {encoder.name} ({encoder.reason})")
+    @cache
+    def encodeur() -> str:
+        """Essayé seulement si l'image de la VOD ne peut pas être copiée."""
+        choix = choose_video_encoder(tools)
+        print(f"Encodeur video : {choix.name} ({choix.reason})")
+        return choix.name
+
     print(f"{len(clips)} clip(s) a produire dans {output_dir} :")
 
     created: list[Path] = []
@@ -431,7 +433,7 @@ def run(
             clip.start,
             clip.duration,
             audio_index=piste_audio,
-            encoder=encoder.name,
+            encoder=encodeur,
             tools=tools,
         )
         created.append(output_path)

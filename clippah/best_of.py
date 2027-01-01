@@ -125,31 +125,25 @@ def analyser(
 ) -> tuple[float, list[dict[str, float]]]:
     """Durée de la VOD et moments forts, avec la même règle que ``clips.py``."""
     # Import tardif : numpy ne sert qu'à cette étape.
-    from souffle import decode_analysis_audio, split_souffle_peaks
+    from souffle import split_souffle_peaks, volume_et_son
 
     tools = find_ffmpeg_tools()
     media = probe_media(chemin, tools)
     if not media.audio_streams:
         raise MediaError("cette VOD n'a pas de son")
-    # Le volume prend environ quatre fois plus de temps que les souffles.
-    part_volume = 0.8 if decoupe["filtrer_souffle"] else 1.0
-    courbe = extract_volume_curve(
+    filtrer = decoupe["filtrer_souffle"]
+    # Avec le filtre souffle, le son sert deux fois : la VOD n'est lue qu'une fois.
+    lu = (volume_et_son if filtrer else extract_volume_curve)(
         media.path,
         0,
         tools=tools,
         start=0.0,
         duration=media.duration,
-        progression=lambda part: progression(part * part_volume),
+        progression=progression,
     )
+    courbe, audio = lu if filtrer else (lu, None)
     pics = find_peaks(courbe.times, courbe.levels, min_excess_db=decoupe["ecart_min"])
-    if decoupe["filtrer_souffle"]:
-        audio = decode_analysis_audio(
-            media.path,
-            0,
-            tools=tools,
-            duration=media.duration,
-            progression=lambda part: progression(part_volume + part * (1 - part_volume)),
-        )
+    if filtrer:
         pics = split_souffle_peaks(pics, audio)[0]
     return media.duration, trouver_candidats(
         pics, media.duration, decoupe["duree"], decoupe["avant"], interdits

@@ -15,7 +15,14 @@ import tempfile
 import numpy as np
 
 from detection import Peak
-from media import FFmpegTools, MediaError, find_ffmpeg_tools
+from media import (
+    FFmpegTools,
+    MediaError,
+    VolumeCurve,
+    filtres_volume,
+    find_ffmpeg_tools,
+    lire_courbe,
+)
 
 SAMPLE_RATE = 16000
 WINDOW_SECONDS = 0.5
@@ -72,6 +79,55 @@ def decode_analysis_audio(
             "-",
         ]
     )
+    return _lire_flottants(command, duration, progression, Path(video_path).name)
+
+
+def volume_et_son(
+    video_path: str | Path,
+    audio_index: int = 0,
+    *,
+    tools: FFmpegTools | None = None,
+    highpass_hz: float | None = None,
+    start: float = 0.0,
+    duration: float,
+    progression: Callable[[float], None] | None = None,
+) -> tuple[VolumeCurve, np.ndarray]:
+    """``extract_volume_curve`` et ``decode_analysis_audio`` en une seule lecture.
+
+    Une VOD de plusieurs Go est longue à lire sur un disque dur : une fois suffit.
+    """
+    tools = tools or find_ffmpeg_tools()
+    volume = ",".join(filtres_volume(0.5, SAMPLE_RATE, highpass_hz, "volume.txt"))
+    # Conversion faite à part pour chaque sortie : FFmpeg y choisit son propre format,
+    # ce qui change le niveau mesuré de 3 dB.
+    mono = f"aresample={SAMPLE_RATE},aformat=channel_layouts=mono"
+    filtre = (
+        f"[0:a:{audio_index}]asplit[a][b];[a]{mono}[son];[b]{mono},{volume}[niveaux]"
+    )
+    fin = ["-t", f"{duration:.3f}"]
+    command = [tools.ffmpeg, "-hide_banner", "-nostats", "-loglevel", "error", "-nostdin"]
+    if start > 0:
+        command += ["-ss", f"{start:.3f}"]
+    command += ["-i", str(Path(video_path).resolve()), "-filter_complex", filtre]
+    command += ["-map", "[son]", *fin, "-f", "f32le", "-"]
+    command += ["-map", "[niveaux]", *fin, "-f", "null", "-"]
+    # FFmpeg tourne dans ce dossier : aucun chemin Windows à échapper.
+    with tempfile.TemporaryDirectory(prefix="clips_son_") as dossier:
+        audio = _lire_flottants(
+            command, duration, progression, Path(video_path).name, dossier
+        )
+        texte = Path(dossier, "volume.txt").read_text(encoding="utf-8")
+    return lire_courbe(texte, 0.5, duration), audio
+
+
+def _lire_flottants(
+    command: list[str],
+    duration: float | None,
+    progression: Callable[[float], None] | None,
+    nom: str,
+    dossier: str | None = None,
+) -> np.ndarray:
+    """Échantillons float32 écrits par FFmpeg sur sa sortie standard."""
     attendu = 4 * SAMPLE_RATE * duration if duration is not None else 0
     # La place est réservée d'un coup : assembler des morceaux la doublerait.
     audio = np.empty(int(attendu) // 4 + SAMPLE_RATE, dtype="<f4")
@@ -80,7 +136,7 @@ def decode_analysis_audio(
     with tempfile.TemporaryFile() as erreurs:
         try:
             process = subprocess.Popen(
-                command, stdout=subprocess.PIPE, stderr=erreurs
+                command, stdout=subprocess.PIPE, stderr=erreurs, cwd=dossier
             )
         except OSError as exc:
             raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
@@ -102,11 +158,11 @@ def decode_analysis_audio(
             erreurs.seek(0)
             error = erreurs.read().decode("utf-8", "replace").strip()
             raise MediaError(
-                f"Échec du décodage audio de {Path(video_path).name} : {error}"
+                f"Échec du décodage audio de {nom} : {error}"
             )
     if lus % 4 != 0:
         raise MediaError(
-            f"Flux PCM invalide pour {Path(video_path).name} : "
+            f"Flux PCM invalide pour {nom} : "
             f"{lus} octets"
         )
     return audio[: lus // 4]

@@ -19,8 +19,11 @@ import re
 import shutil
 import subprocess
 import tempfile
+from typing import Any
 
 _FRAME_TIME_RE = re.compile(r"^frame:\d+\s+pts:\S+\s+pts_time:(\S+)")
+# Un clip copié garde le débit de sa source : au-delà, il prendrait trop de place.
+DEBIT_COPIE_MAX = 10_000_000
 _RMS_RE = re.compile(r"^lavfi\.astats\.Overall\.RMS_level=(\S+)")
 
 
@@ -56,6 +59,8 @@ class MediaInfo:
     path: Path
     duration: float
     audio_streams: tuple[AudioStream, ...]
+    # Vrai si l'image peut être copiée telle quelle dans un clip.
+    image_copiable: bool = False
 
 
 @dataclass(frozen=True)
@@ -121,8 +126,9 @@ def probe_media(
         "error",
         "-show_entries",
         (
-            "format=duration:"
-            "stream=index,codec_type,codec_name,channels,sample_rate:"
+            "format=duration,bit_rate:"
+            "stream=index,codec_type,codec_name,channels,sample_rate,"
+            "pix_fmt,bit_rate:"
             "stream_tags=language,title"
         ),
         "-of",
@@ -184,6 +190,23 @@ def probe_media(
         path=path,
         duration=duration,
         audio_streams=tuple(audio_streams),
+        image_copiable=_image_copiable(data),
+    )
+
+
+def _image_copiable(data: dict[str, Any]) -> bool:
+    """H.264 lisible partout et de débit raisonnable, comme une VOD Twitch."""
+    image = next(
+        (s for s in data.get("streams") or [] if s.get("codec_type") == "video"), {}
+    )
+    try:
+        debit = int(image.get("bit_rate") or data["format"]["bit_rate"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return (
+        image.get("codec_name") == "h264"
+        and image.get("pix_fmt") == "yuv420p"
+        and debit <= DEBIT_COPIE_MAX
     )
 
 
@@ -239,6 +262,49 @@ def _temps_lu(ligne: str) -> float | None:
         return None
 
 
+def filtres_volume(
+    window_seconds: float = 0.5,
+    sample_rate: int = 16000,
+    highpass_hz: float | None = None,
+    fichier: str = "-",
+) -> list[str]:
+    """Filtres FFmpeg qui écrivent le niveau RMS de chaque fenêtre dans ``fichier``."""
+    samples_per_window = max(1, int(round(window_seconds * sample_rate)))
+    passe_haut = [] if highpass_hz is None else [f"highpass=f={highpass_hz:g}"]
+    return [
+        *passe_haut,
+        f"asetnsamples=n={samples_per_window}:p=0",
+        "astats=metadata=1:reset=1",
+        "ametadata=print:key=lavfi.astats.Overall.RMS_level"
+        f":file={fichier}:direct=1",
+    ]
+
+
+def lire_courbe(
+    texte: str, window_seconds: float = 0.5, duration: float | None = None
+) -> VolumeCurve:
+    """Courbe écrite par ``filtres_volume``, sans ce qui dépasse ``duration``."""
+    times, levels = _parse_volume_output(texte)
+    if duration is not None:
+        kept = [
+            (time, level)
+            for time, level in zip(times, levels)
+            if time < duration - 1e-6
+        ]
+        times = [time for time, _ in kept]
+        levels = [level for _, level in kept]
+    if not times:
+        raise MediaError(
+            "Aucune donnee de volume n'a ete produite pour cette piste audio."
+        )
+
+    return VolumeCurve(
+        times=tuple(times),
+        levels=tuple(levels),
+        window_seconds=window_seconds,
+    )
+
+
 def extract_volume_curve(
     video_path: str | Path,
     audio_index: int = 0,
@@ -280,20 +346,11 @@ def extract_volume_curve(
     media = probe_media(video_path, tools)
     validate_audio_track(media, audio_index)
 
-    samples_per_window = max(1, int(round(window_seconds * sample_rate)))
     filter_parts = [
         f"aresample={sample_rate}",
         "aformat=channel_layouts=mono",
+        *filtres_volume(window_seconds, sample_rate, highpass_hz),
     ]
-    if highpass_hz is not None:
-        filter_parts.append(f"highpass=f={highpass_hz:g}")
-    filter_parts.extend(
-        [
-            f"asetnsamples=n={samples_per_window}:p=0",
-            "astats=metadata=1:reset=1",
-            "ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-:direct=1",
-        ]
-    )
     filter_chain = ",".join(filter_parts)
     command = [
         tools.ffmpeg,
@@ -351,25 +408,59 @@ def extract_volume_curve(
                 f"Echec de l'analyse du volume : {_last_error_line(texte)}"
             )
 
-    times, levels = _parse_volume_output("".join(lignes))
-    if duration is not None:
-        kept = [
-            (time, level)
-            for time, level in zip(times, levels)
-            if time < duration - 1e-6
-        ]
-        times = [time for time, _ in kept]
-        levels = [level for _, level in kept]
-    if not times:
-        raise MediaError(
-            "Aucune donnee de volume n'a ete produite pour cette piste audio."
-        )
+    return lire_courbe("".join(lignes), window_seconds, duration)
 
-    return VolumeCurve(
-        times=tuple(times),
-        levels=tuple(levels),
-        window_seconds=window_seconds,
-    )
+
+def _copier_clip(
+    media: MediaInfo,
+    output: Path,
+    start: float,
+    duration: float,
+    audio_index: int,
+    tools: FFmpegTools,
+) -> bool:
+    """Découpe sans réencoder l'image ; faux si le résultat n'est pas exact.
+
+    La copie part de l'image clé d'avant ``start``. Le MP4 note où commencer :
+    lecteurs et FFmpeg montrent exactement les images de la VOD, sans perte.
+    """
+    command = [
+        tools.ffmpeg, "-hide_banner", "-nostats", "-loglevel", "error", "-nostdin",
+        "-y", "-ss", f"{start:.3f}", "-i", str(media.path.resolve()),
+        "-t", f"{duration:.3f}", "-map", "0:v:0", "-map", f"0:a:{audio_index}",
+        "-sn", "-dn", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+        "-movflags", "+faststart", str(output),
+    ]  # fmt: skip
+    verification = [
+        tools.ffprobe, "-v", "error", "-show_entries", "stream=start_time,duration",
+        "-of", "json", str(output),
+    ]  # fmt: skip
+    try:
+        for commande in (command, verification):
+            resultat = subprocess.run(
+                commande,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
+            )
+            if resultat.returncode != 0:
+                return False
+        pistes = json.loads(resultat.stdout)["streams"]
+        # Près de la fin de la VOD, le clip est plus court que demandé.
+        attendue = min(duration, media.duration - start)
+        return len(pistes) == 2 and all(
+            abs(float(piste["start_time"])) <= 0.05
+            and abs(float(piste["duration"]) - attendue) <= 0.25
+            for piste in pistes
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _verifier_encodeur(encoder: str) -> None:
+    if encoder not in {"h264_amf", "libx264"}:
+        raise ValueError(f"Encodeur vidéo non pris en charge : {encoder}")
 
 
 def cut_clip(
@@ -378,19 +469,19 @@ def cut_clip(
     start: float,
     duration: float,
     audio_index: int = 0,
-    encoder: str = "h264_amf",
+    encoder: str | Callable[[], str] = "h264_amf",
     *,
     tools: FFmpegTools | None = None,
 ) -> Path:
-    """Découpe un clip en réencodant l'image et le son.
+    """Découpe un clip aux bornes précises, image et son commençant à 0.
 
-    La lecture est avancée à ``start`` avant l'entrée FFmpeg, puis les deux
-    flux sont réencodés ensemble pendant ``duration`` secondes. Le
-    réencodage donne des bornes précises et un démarrage commun à 0 pour
-    l'image et le son. La VOD source n'est jamais ouverte en écriture.
+    L'image est copiée telle quelle quand c'est possible : plus rapide, et sans
+    perte. Sinon, les deux flux sont réencodés ensemble. ``encoder`` peut être une
+    fonction, appelée seulement dans ce cas. La VOD source n'est jamais ouverte
+    en écriture.
     """
-    if encoder not in {"h264_amf", "libx264"}:
-        raise ValueError(f"Encodeur vidéo non pris en charge : {encoder}")
+    if isinstance(encoder, str):
+        _verifier_encodeur(encoder)
     if start < 0:
         raise ValueError("start doit être positif ou nul")
     if duration <= 0:
@@ -408,6 +499,13 @@ def cut_clip(
             "Le fichier de sortie ne peut pas être la VOD d'origine."
         )
     output.parent.mkdir(parents=True, exist_ok=True)
+    if media.image_copiable and _copier_clip(
+        media, output, start, duration, audio_index, tools
+    ):
+        return output
+    if not isinstance(encoder, str):
+        encoder = encoder()
+        _verifier_encodeur(encoder)
 
     command = [
         tools.ffmpeg,
