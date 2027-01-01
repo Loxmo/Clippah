@@ -12,6 +12,7 @@ Mêmes réglages que le parcours manuel documenté dans docs/technique.md :
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 import csv
 import os
 from pathlib import Path
@@ -36,7 +37,9 @@ MODELES = {
 CHOIX_FILENAME = "modele-choisi.txt"
 # Clips transcrits par un même whisper-cli : charger le modèle prend plus de temps
 # qu'écouter un clip. Un petit lot laisse l'avancement bouger.
-LOT = 5
+LOT = 10
+# Petits travaux du processeur (son, horaires) faits en même temps.
+TACHES = 4
 
 
 class TranscriptionError(RuntimeError):
@@ -248,8 +251,18 @@ def _transcrire_lot(
     if len(fichiers) < 2:
         return set()
     try:
-        for wav, _, video in fichiers.values():
-            _executer(commande_wav(ffmpeg, video, wav), env=env, etape="Extraction audio")
+        with ThreadPoolExecutor(TACHES) as taches:
+            extractions = [
+                taches.submit(
+                    _executer,
+                    commande_wav(ffmpeg, video, wav),
+                    env=env,
+                    etape="Extraction audio",
+                )
+                for wav, _, video in fichiers.values()
+            ]
+            for extraction in extractions:
+                extraction.result()
         _executer(
             commande_whisper(
                 whisper_cli,
@@ -328,19 +341,12 @@ def transcrire_clips(
     env = os.environ.copy()
     env["PYTHONUTF8"] = "1"
     prets: set[str] = set()
-    with tempfile.TemporaryDirectory(prefix="clips_transcription_") as tmp:
-        for index, (clip_id, video) in enumerate(clips, start=1):
-            if progression:
-                progression(index, len(clips))
-            if index % LOT == 1:
-                prets = _transcrire_lot(
-                    clips[index - 1 : index - 1 + LOT],
-                    whisper_cli=whisper,
-                    modele=model,
-                    ffmpeg=ffmpeg_path,
-                    env=env,
-                    dossier_temporaire=tmp,
-                )
+    with (
+        tempfile.TemporaryDirectory(prefix="clips_transcription_") as tmp,
+        ThreadPoolExecutor(TACHES) as taches,
+    ):
+
+        def finir(clip_id: str, video: Path) -> None:
             transcrire_clip(
                 video,
                 video.parent,
@@ -354,4 +360,29 @@ def transcrire_clips(
                 dossier_temporaire=tmp,
                 deja_transcrit=clip_id in prets,
             )
+
+        en_avance: dict[str, Future[None]] = {}
+        for index, (clip_id, video) in enumerate(clips, start=1):
+            if progression:
+                progression(index, len(clips))
+            if index % LOT == 1:
+                lot = clips[index - 1 : index - 1 + LOT]
+                prets = _transcrire_lot(
+                    lot,
+                    whisper_cli=whisper,
+                    modele=model,
+                    ffmpeg=ffmpeg_path,
+                    env=env,
+                    dossier_temporaire=tmp,
+                )
+                # Après un échec, la reprise se fait clip par clip, dans l'ordre.
+                en_avance = {
+                    autre: taches.submit(finir, autre, sa_video)
+                    for autre, sa_video in lot
+                    if autre in prets
+                }
+            if clip_id in en_avance:
+                en_avance[clip_id].result()
+            else:
+                finir(clip_id, video)
     return len(clips)
