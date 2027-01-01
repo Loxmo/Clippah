@@ -96,6 +96,7 @@
     geometrie: null,
     modifie: false,
     musiques: [],
+    credits: {},
     youtubeConnecte: false,
     tiktokConnecte: false,
     minuteur: null,
@@ -1038,6 +1039,12 @@
   const modeVoix = element("mode-voix");
   const vitesseVoix = element("vitesse-voix");
   const volumeVoix = element("volume-voix");
+  const effetVoix = element("effet-voix");
+  const ambianceIntro = element("ambiance-intro");
+  const dureeIntro = element("duree-min-intro");
+  const fichierImageIntro = element("fichier-image-intro");
+  const boutonImageIntro = element("btn-image-intro");
+  const boutonVoixNaturelles = element("btn-voix-naturelles");
   const etatVoix = element("voix-etat");
   const boutonEcouterVoix = element("btn-voix-ecouter");
   const lecteurVoix = element("lecteur-voix");
@@ -1045,6 +1052,8 @@
   let voixInstallees = null;
   let lectureVoix = ""; // réglages de la lecture chargée, pour savoir si elle est à jour
   let minuteurVoix = 0;
+  let minuteurNaturelles = 0;
+  let minuteurIntro = 0; // silence avant ou après la voix, pendant l'aperçu d'une intro
   let attenteVoix = false; // la voix est lue sur l'image figée, avant le clip
 
   function direVoix(texte, erreur = false) {
@@ -1052,7 +1061,8 @@
     etatVoix.classList.toggle("erreur", erreur);
   }
 
-  const signatureVoix = ({ texte, nom, vitesse }) => JSON.stringify([texte.trim(), nom, vitesse]);
+  const signatureVoix = ({ texte, nom, vitesse, effet }) =>
+    JSON.stringify([texte.trim(), nom, vitesse, effet]);
   const voixPrete = () =>
     etat.montage.voix.texte.trim() !== "" && lectureVoix === signatureVoix(etat.montage.voix);
   // Avant que Windows l'ait lue, la durée est estimée d'après la longueur du texte.
@@ -1061,19 +1071,40 @@
       ? lecteurVoix.duration
       : 0.5 + etat.montage.voix.texte.length / 15 / etat.montage.voix.vitesse;
   const voixAvant = () =>
-    etat.montage.voix.mode === "avant" && etat.montage.voix.texte.trim() !== "";
-  const dureeFigee = () => (voixAvant() ? dureeVoix() : 0);
+    etat.montage.voix.mode !== "dessus" && etat.montage.voix.texte.trim() !== "";
+  const introVoulue = () => voixAvant() && etat.montage.voix.mode === "intro";
+  // Temps laissé à l'image avant le premier mot, comme dans la vidéo créée.
+  function avanceVoix() {
+    if (!introVoulue()) {
+      return 0;
+    }
+    const [mini, maxi, part] = etat.geometrie.avance_intro;
+    const reste = etat.montage.voix.duree_intro - dureeVoix() - etat.geometrie.pause_intro;
+    return borner(part * reste, mini, maxi);
+  }
+  function dureeFigee() {
+    if (!introVoulue()) {
+      return voixAvant() ? dureeVoix() : 0;
+    }
+    const lecture = avanceVoix() + dureeVoix() + etat.geometrie.pause_intro;
+    return Math.max(etat.montage.voix.duree_intro, lecture);
+  }
 
   function afficherReglagesVoix() {
     const { texte, debut, volume, vitesse, mode } = etat.montage.voix;
-    const avant = mode === "avant";
+    const avant = mode !== "dessus";
+    const intro = mode === "intro";
     element("sortie-vitesse-voix").textContent = `× ${vitesse.toFixed(2).replace(".", ",")}`;
     element("sortie-volume-voix").textContent = `${Math.round(volume * 100)} %`;
+    element("sortie-duree-intro").textContent = `${formaterNombre(etat.montage.voix.duree_intro)} s`;
     element("debut-voix").textContent = formaterTemps(debut);
     element("btn-voix-debut").hidden = avant || debut === 0;
     element("btn-voix-ici").hidden = avant;
     element("aide-voix-dessus").hidden = avant;
-    element("aide-voix-avant").hidden = !avant;
+    element("aide-voix-avant").hidden = mode !== "avant";
+    element("aide-voix-intro").hidden = !intro;
+    element("reglages-intro").hidden = !intro;
+    afficherDureeIntro();
     lecteurVoix.volume = volume;
     const presente = texte.trim() !== "";
     boutonEcouterVoix.disabled = !presente;
@@ -1098,8 +1129,43 @@
     }
   }
 
+  const formaterNombre = (valeur) => valeur.toFixed(1).replace(".", ",").replace(",0", "");
+
+  // Au-delà de quelques secondes, les gens passent à la vidéo suivante.
+  function afficherDureeIntro() {
+    const message = element("duree-intro");
+    message.hidden = !introVoulue();
+    if (message.hidden) {
+      return;
+    }
+    const duree = dureeFigee();
+    const longue = duree > 5;
+    message.classList.toggle("erreur", longue);
+    let conseil = "";
+    if (longue) {
+      conseil = "C'est long : les gens risquent de passer la vidéo.";
+    } else if (duree > etat.montage.voix.duree_intro + 0.05) {
+      conseil = "La voix a besoin de plus de temps que la durée choisie.";
+    }
+    message.textContent =
+      `L'intro dure ${voixPrete() ? "" : "environ "}${formaterNombre(duree)} s. ${conseil}`.trim();
+  }
+
+  function afficherImageIntro() {
+    const { image } = etat.montage.voix;
+    const apercu = element("apercu-image-intro");
+    apercu.hidden = !image;
+    if (image) {
+      apercu.src = `${clipActuel().intro_url}?v=${Date.now()}`;
+    } else {
+      apercu.removeAttribute("src");
+    }
+    element("nom-image-intro").textContent = image ? "Image" : "Image : celle du clip";
+    element("btn-retirer-image-intro").hidden = !image;
+  }
+
   function afficherVoix() {
-    const { texte, nom, volume, vitesse, mode } = etat.montage.voix;
+    const { texte, nom, volume, vitesse, mode, effet, ambiance } = etat.montage.voix;
     if (texteVoix.value !== texte) {
       texteVoix.value = texte;
     }
@@ -1116,6 +1182,10 @@
     vitesseVoix.value = String(vitesse);
     volumeVoix.value = String(volume);
     modeVoix.value = mode;
+    effetVoix.value = effet;
+    ambianceIntro.value = ambiance;
+    dureeIntro.value = String(etat.montage.voix.duree_intro);
+    afficherImageIntro();
     arreterAttente();
     lecteurVoix.pause();
     direVoix("");
@@ -1131,9 +1201,10 @@
       return;
     }
     voixInstallees = [];
-    direVoix("Recherche des voix de Windows…");
+    direVoix("Recherche des voix…");
     try {
       const donnees = await demander(page.dataset.voixUrl);
+      afficherNaturelles(donnees.naturelles);
       voixInstallees = donnees.voix;
       if (etat.montage) {
         afficherVoix();
@@ -1148,6 +1219,54 @@
   }
   element("onglet-voix").addEventListener("click", chargerVoix);
   element("onglet-voix").addEventListener("focus", chargerVoix);
+
+  // Voix naturelles : rien n'est téléchargé sans un clic.
+  function afficherNaturelles(naturelles) {
+    const { installees, en_cours: enCours, recu, total, erreur } = naturelles;
+    const taille = (octets) => Math.round(octets / 1e6);
+    const barre = element("voix-naturelles-barre");
+    element("voix-naturelles").hidden = installees;
+    barre.hidden = !enCours;
+    barre.value = Math.min(1, recu / total);
+    boutonVoixNaturelles.hidden = enCours;
+    const message = element("voix-naturelles-etat");
+    message.classList.toggle("erreur", Boolean(erreur));
+    if (enCours) {
+      message.textContent = `Téléchargement des voix : ${taille(recu)} Mo sur ${taille(total)}.`;
+      window.clearTimeout(minuteurNaturelles);
+      minuteurNaturelles = window.setTimeout(suivreNaturelles, 1000);
+    } else if (erreur) {
+      message.textContent = `Voix naturelles : ${erreur}.`;
+    } else {
+      message.textContent =
+        `Des voix moins robotiques, gratuites, peuvent être ajoutées (${taille(total)} Mo). ` +
+        "Une fois téléchargées, elles marchent sans Internet.";
+    }
+  }
+
+  async function suivreNaturelles() {
+    try {
+      const naturelles = await demander(page.dataset.voixNaturellesUrl);
+      afficherNaturelles(naturelles);
+      if (naturelles.installees) {
+        voixInstallees = null;
+        await chargerVoix();
+      }
+    } catch (erreur) {
+      boutonVoixNaturelles.hidden = false;
+      element("voix-naturelles-etat").textContent = `Voix naturelles : ${erreur.message}.`;
+    }
+  }
+
+  boutonVoixNaturelles.addEventListener("click", async () => {
+    boutonVoixNaturelles.hidden = true;
+    try {
+      afficherNaturelles(await demander(page.dataset.voixNaturellesUrl, { method: "POST" }));
+    } catch (erreur) {
+      boutonVoixNaturelles.hidden = false;
+      element("voix-naturelles-etat").textContent = `Voix naturelles : ${erreur.message}.`;
+    }
+  });
 
   // Charge la lecture du texte ; vrai si elle correspond aux réglages actuels.
   async function preparerVoix() {
@@ -1200,17 +1319,51 @@
       volume: volumeVoix.valueAsNumber,
       vitesse: vitesseVoix.valueAsNumber,
       mode: modeVoix.value,
+      effet: effetVoix.value,
+      ambiance: ambianceIntro.value,
+      duree_intro: dureeIntro.valueAsNumber,
     });
     afficherReglagesVoix();
     modifier();
     window.clearTimeout(minuteurVoix);
     minuteurVoix = window.setTimeout(preparerVoix, 900);
   }
-  [texteVoix, vitesseVoix, volumeVoix].forEach((champ) => {
+  [texteVoix, vitesseVoix, volumeVoix, dureeIntro].forEach((champ) => {
     champ.addEventListener("input", changerVoix);
   });
   choixVoix.addEventListener("change", changerVoix);
-  modeVoix.addEventListener("change", changerVoix);
+  [modeVoix, effetVoix, ambianceIntro].forEach((champ) => {
+    champ.addEventListener("change", changerVoix);
+  });
+
+  function changerImageIntro(image) {
+    etat.montage.voix.image = image;
+    afficherImageIntro();
+    modifier();
+  }
+  element("btn-retirer-image-intro").addEventListener("click", () => changerImageIntro(false));
+  boutonImageIntro.addEventListener("click", () => fichierImageIntro.click());
+  fichierImageIntro.addEventListener("change", async () => {
+    const [fichier] = fichierImageIntro.files;
+    fichierImageIntro.value = "";
+    if (!fichier) {
+      return;
+    }
+    const clip = clipActuel();
+    const montage = etat.montage;
+    boutonImageIntro.disabled = true;
+    try {
+      await demander(clip.intro_url, { method: "POST", body: fichier });
+      if (etat.montage === montage) {
+        direVoix("");
+        changerImageIntro(true);
+      }
+    } catch (erreur) {
+      direVoix(`Image non ajoutée : ${erreur.message}.`, true);
+    } finally {
+      boutonImageIntro.disabled = false;
+    }
+  });
 
   function placerVoix(debut) {
     etat.montage.voix.debut = arrondir(borner(debut, 0, etat.duree));
@@ -1269,7 +1422,9 @@
     attenteVoix = true;
     element("lecture-libelle").textContent = "Pause";
     lecteurVoix.currentTime = 0;
-    lecteurVoix.play().catch(arreterAttente);
+    minuteurIntro = window.setTimeout(
+      () => lecteurVoix.play().catch(arreterAttente), avanceVoix() * 1000
+    );
     if (lecteurMusique.hasAttribute("src")) {
       lecteurMusique.volume = etat.montage.volume_musique * etat.geometrie.volume_sous_voix;
       lecteurMusique.currentTime = 0;
@@ -1283,6 +1438,7 @@
       return;
     }
     attenteVoix = false;
+    window.clearTimeout(minuteurIntro);
     lecteurVoix.pause();
     lecteurMusique.pause();
     element("lecture-libelle").textContent = "Lire";
@@ -1290,8 +1446,10 @@
   }
   lecteurVoix.addEventListener("ended", () => {
     if (attenteVoix) {
-      arreterAttente();
-      source.play().catch(() => {});
+      minuteurIntro = window.setTimeout(() => {
+        arreterAttente();
+        source.play().catch(() => {});
+      }, Math.max(0, dureeFigee() - avanceVoix() - dureeVoix()) * 1000);
     }
   });
 
@@ -1313,6 +1471,7 @@
 
   function afficherMusique() {
     const { musique, volume_musique: volume } = etat.montage;
+    afficherCredit();
     choixMusique.textContent = "";
     choixMusique.add(new Option("Aucune", ""));
     const noms = etat.musiques.includes(musique) || !musique
@@ -1361,11 +1520,232 @@
     lecteurMusique.play().catch(() => {});
   }
 
-  choixMusique.addEventListener("change", () => {
-    etat.montage.musique = choixMusique.value || null;
+  function choisirMusique(nom) {
+    const ancienne = etat.montage.musique;
+    etat.montage.musique = nom;
     afficherMusique();
     modifier();
+    changerCredit(ancienne, nom);
+  }
+  choixMusique.addEventListener("change", () => choisirMusique(choixMusique.value || null));
+
+  /* Crédit des musiques libres, ajouté aux textes de YouTube et de TikTok */
+
+  const creditDe = (nom) => etat.credits[nom] || null;
+
+  // Retire l'ancienne ligne si elle est restée telle quelle, puis ajoute la nouvelle.
+  function texteAvecCredit(texte, ancien, nouveau, maximum) {
+    let resultat = texte;
+    if (ancien && resultat.includes(ancien.ligne)) {
+      const lignes = resultat.split("\n");
+      const rang = lignes.indexOf(ancien.ligne);
+      if (rang >= 0) {
+        // La ligne vide ajoutée avec le crédit part avec lui.
+        const vide = rang > 0 && lignes[rang - 1] === "";
+        lignes.splice(vide ? rang - 1 : rang, vide ? 2 : 1);
+        resultat = lignes.join("\n");
+      }
+    }
+    if (nouveau?.obligatoire && !resultat.includes(nouveau.ligne)) {
+      const suite = resultat.trim() ? `${resultat.trimEnd()}\n\n${nouveau.ligne}` : nouveau.ligne;
+      if (suite.length > maximum) {
+        afficherMessage("Le texte est trop long pour ajouter le crédit de la musique : copie-le à la main.", true);
+        return resultat;
+      }
+      return suite;
+    }
+    return resultat;
+  }
+
+  function changerCredit(ancienne, nouvelle) {
+    const ancien = creditDe(ancienne);
+    const nouveau = creditDe(nouvelle);
+    const description = texteAvecCredit(
+      descriptionYoutube.value, ancien, nouveau, descriptionYoutube.maxLength
+    );
+    if (description !== descriptionYoutube.value) {
+      descriptionYoutube.value = description;
+      garderTextes();
+    }
+    ongletTikTok.changerLegende((legende, maximum) =>
+      texteAvecCredit(legende, ancien, nouveau, maximum)
+    );
+  }
+
+  // Une description remplacée par celle de l'IA garde le crédit.
+  const avecCredit = (texte) =>
+    texteAvecCredit(texte, null, creditDe(etat.montage?.musique), descriptionYoutube.maxLength);
+
+  function afficherCredit() {
+    const credit = creditDe(etat.montage.musique);
+    element("credit-musique").hidden = !credit;
+    element("credit-musique-titre").textContent = credit?.obligatoire
+      ? "Crédit à garder dans la description :"
+      : "Crédit facultatif :";
+    element("credit-musique-ligne").textContent = credit?.ligne || "";
+  }
+
+  element("btn-credit-musique").addEventListener("click", async (evenement) => {
+    const bouton = evenement.currentTarget;
+    bouton.textContent = await navigator.clipboard
+      .writeText(creditDe(etat.montage.musique)?.ligne || "")
+      .then(() => "✓ Copié", () => "Copie impossible");
+    window.setTimeout(() => {
+      bouton.textContent = "Copier le crédit";
+    }, 2000);
   });
+
+  /* Recherche de musiques libres */
+
+  const champRecherche = element("texte-recherche-musique");
+  const boutonRecherche = element("btn-recherche-musique");
+  const boutonSuite = element("btn-suite-musique");
+  const listeMusiques = element("resultats-musique");
+  const lecteurLibre = element("lecteur-musique-libre");
+  let recherche = { texte: "", page: 0, nombre: 0 };
+  let ecoute = null; // bouton du morceau en cours d'écoute
+
+  function direRecherche(texte, erreur = false) {
+    const message = element("recherche-musique-etat");
+    message.textContent = texte;
+    message.classList.toggle("erreur", erreur);
+  }
+
+  function arreterEcoute() {
+    lecteurLibre.pause();
+    lecteurLibre.removeAttribute("src");
+    if (ecoute) {
+      ecoute.textContent = "Écouter";
+      ecoute = null;
+    }
+  }
+  lecteurLibre.addEventListener("ended", arreterEcoute);
+
+  // Le fichier passe par le serveur, qui le contrôle avant de le faire écouter.
+  async function ecouter(morceau, bouton) {
+    const arret = ecoute === bouton;
+    arreterEcoute();
+    if (arret) {
+      return;
+    }
+    source.pause();
+    ecoute = bouton;
+    bouton.textContent = "Chargement…";
+    const url = `${page.dataset.musiquesLibresUrl}/${morceau.id}/ecoute`;
+    try {
+      const reponse = await fetch(url);
+      if (!reponse.ok) {
+        throw new Error((await reponse.json().catch(() => ({}))).erreur || `HTTP ${reponse.status}`);
+      }
+      const son = await reponse.blob();
+      if (ecoute !== bouton) {
+        return;
+      }
+      URL.revokeObjectURL(lecteurLibre.dataset.adresse || "");
+      lecteurLibre.dataset.adresse = URL.createObjectURL(son);
+      lecteurLibre.src = lecteurLibre.dataset.adresse;
+      lecteurLibre.volume = 0.5;
+      bouton.textContent = "Arrêter";
+      await lecteurLibre.play();
+    } catch (erreur) {
+      if (ecoute === bouton) {
+        arreterEcoute();
+        direRecherche(`Écoute impossible : ${erreur.message}.`, true);
+      }
+    }
+  }
+
+  async function ajouterLibre(morceau, bouton) {
+    const clip = clipActuel();
+    bouton.disabled = true;
+    bouton.textContent = "Téléchargement…";
+    try {
+      const donnees = await demander(`${page.dataset.musiquesLibresUrl}/${morceau.id}`, {
+        method: "POST",
+      });
+      arreterEcoute();
+      etat.musiques = donnees.musiques;
+      etat.credits = donnees.credits;
+      bouton.textContent = "✓ Ajoutée";
+      if (etat.montage && clipActuel().montage_url === clip.montage_url) {
+        choisirMusique(donnees.ajoutee);
+        direRecherche(`« ${morceau.titre} » est ajoutée à ce clip.`);
+      }
+    } catch (erreur) {
+      bouton.textContent = "Ajouter";
+      direRecherche(`Musique non ajoutée : ${erreur.message}.`, true);
+    }
+    bouton.disabled = false;
+  }
+
+  function ligneMusique(morceau) {
+    const ligne = document.createElement("li");
+    const texte = document.createElement("p");
+    const details = document.createElement("small");
+    const minutes = `${Math.floor(morceau.duree / 60)}:${String(morceau.duree % 60).padStart(2, "0")}`;
+    texte.textContent = morceau.titre;
+    details.textContent = `${morceau.artiste} · ${minutes} · ${morceau.licence} · ${morceau.source}`;
+    texte.append(details);
+    const bouton = (libelle, action) => {
+      const cree = document.createElement("button");
+      cree.type = "button";
+      cree.className = "bouton secondaire";
+      cree.textContent = libelle;
+      cree.setAttribute("aria-description", morceau.titre);
+      cree.addEventListener("click", () => action(morceau, cree));
+      return cree;
+    };
+    const lien = document.createElement("a");
+    lien.href = morceau.page;
+    lien.target = "_blank";
+    lien.rel = "noopener noreferrer";
+    lien.textContent = "Page du morceau";
+    ligne.append(
+      texte,
+      bouton("Écouter", ecouter),
+      bouton(morceau.ajoute ? "✓ Ajoutée" : "Ajouter", ajouterLibre),
+      lien
+    );
+    return ligne;
+  }
+
+  async function chercherMusiques(texte, numero) {
+    boutonRecherche.disabled = true;
+    boutonSuite.disabled = true;
+    direRecherche("Recherche…");
+    try {
+      const donnees = await demander(
+        `${page.dataset.musiquesLibresUrl}?q=${encodeURIComponent(texte)}&page=${numero}`
+      );
+      if (numero === 1) {
+        arreterEcoute();
+        listeMusiques.textContent = "";
+        recherche.nombre = 0;
+      }
+      recherche = { texte, page: numero, nombre: recherche.nombre + donnees.morceaux.length };
+      listeMusiques.append(...donnees.morceaux.map(ligneMusique));
+      boutonSuite.hidden = !donnees.suite;
+      const reste = donnees.restantes === null
+        ? ""
+        : ` Il reste ${donnees.restantes} recherche${donnees.restantes > 1 ? "s" : ""} pour aujourd'hui.`;
+      direRecherche(((recherche.nombre ? "" : "Aucune musique trouvée, essaie un autre mot.") + reste).trim());
+    } catch (erreur) {
+      direRecherche(`Recherche impossible : ${erreur.message}.`, true);
+    }
+    boutonRecherche.disabled = false;
+    boutonSuite.disabled = false;
+  }
+
+  element("recherche-musique").addEventListener("submit", (evenement) => {
+    evenement.preventDefault();
+    const texte = champRecherche.value.trim();
+    if (texte.length < 2) {
+      direRecherche("Écris quelques mots à chercher.", true);
+      return;
+    }
+    chercherMusiques(texte, 1);
+  });
+  boutonSuite.addEventListener("click", () => chercherMusiques(recherche.texte, recherche.page + 1));
   volumeMusique.addEventListener("input", () => {
     etat.montage.volume_musique = volumeMusique.valueAsNumber;
     afficherMusique();
@@ -1391,9 +1771,7 @@
       );
       etat.musiques = donnees.musiques;
       if (etat.montage && clipActuel().montage_url === clip.montage_url) {
-        etat.montage.musique = donnees.ajoutee;
-        afficherMusique();
-        modifier();
+        choisirMusique(donnees.ajoutee);
       }
     } catch (erreur) {
       afficherMessage(`Musique non ajoutée : ${erreur.message}.`, true);
@@ -1748,17 +2126,18 @@
     }
     const libre =
       !descriptionYoutube.value.trim() ||
-      descriptionYoutube.value === textesIA.description;
+      descriptionYoutube.value === creditDe(etat.montage?.musique)?.ligne ||
+      descriptionYoutube.value === avecCredit(textesIA.description);
     textesIA.description = description;
     boutonDescription.hidden = libre;
     if (libre) {
-      descriptionYoutube.value = description;
+      descriptionYoutube.value = avecCredit(description);
     }
     garderTextes();
   }
 
   boutonDescription.addEventListener("click", () => {
-    descriptionYoutube.value = textesIA.description;
+    descriptionYoutube.value = avecCredit(textesIA.description);
     boutonDescription.hidden = true;
     garderTextes();
   });
@@ -2098,14 +2477,16 @@
 
   (async () => {
     try {
-      const [donnees, { musiques }] = await Promise.all([
+      const [donnees, { musiques }, { credits }] = await Promise.all([
         demander(page.dataset.exportUrl),
         demander(page.dataset.musiquesUrl),
+        demander(`${page.dataset.musiquesLibresUrl}/credits`),
       ]);
       etat.clips = donnees.clips;
       etat.youtubeConnecte = donnees.youtube_connecte;
       etat.tiktokConnecte = donnees.tiktok_connecte;
       etat.musiques = musiques;
+      etat.credits = credits;
       afficherListe();
       programmerSuivi();
       if (etat.clips.length > 0) {

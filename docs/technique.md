@@ -14,13 +14,15 @@ clippah/            tout le code
   generation.py     analyse d'une nouvelle VOD
   bibliotheque.py   liste des clips et choix garder / jeter
   twitch.py         clips déjà faits sur Twitch : liens et téléchargement
-  voix.py           voix de synthèse de Windows
+  voix.py           voix de synthèse, effets et voix de Windows
+  voix_naturelles.py voix naturelles téléchargées à la demande
   commun.py         petites fonctions partagées
   stockage.py       tailles et suppression des clips
   file_attente.py   file d'attente et dates de sortie des shorts
   file_tiktok.py    brouillons TikTok envoyés à l'heure des shorts
   statistiques.py   stats des vidéos, comparaisons et résumé de la semaine
   analytics.py      rapports détaillés de YouTube Analytics
+  musiques_libres.py recherche et ajout de musiques libres (Openverse)
   musique.py        alertes « musique possible » à côté des clips
   polices.py        polices au choix pour les textes des vidéos
   best_of.py        passages du best of de chaque VOD
@@ -274,6 +276,24 @@ compte encore comme une caméra.
 
 Les musiques ajoutées dans **Export** sont rangées dans `parametres/musiques/`.
 
+### Musiques libres
+
+`musiques_libres.py` cherche dans [Openverse](https://docs.openverse.org/api/), qui regroupe surtout
+des morceaux de Jamendo. Une recherche part seulement sur Entrée ou un clic.
+
+- Seules CC0, le domaine public et CC BY sont proposés : pas de NC (chaîne monétisée), de ND (un
+  montage est une adaptation) ni de SA. La licence est vérifiée à nouveau avant l'ajout.
+- Sans clé, Openverse accepte 10 recherches par jour (relevé le 01/01/2027). Une recherche déjà faite
+  est gardée un jour en mémoire. La clé facultative est dans `%LOCALAPPDATA%\Clippah\openverse`.
+- La page n'envoie que l'identifiant du morceau. L'adresse est relue chez Openverse, en HTTPS
+  seulement, et les adresses locales ou privées sont refusées, même après une redirection.
+- Un morceau fait 20 Mo et 15 minutes au plus. ffprobe vérifie que c'est bien du son.
+- `<musique>.credit.json` garde le titre, l'artiste, la licence, le lien et la date. Pour CC BY, la
+  ligne de crédit est ajoutée à la description YouTube et à la légende TikTok si elle n'est pas
+  vide. Changer de musique la retire, sauf si elle a été modifiée.
+- La licence n'empêche pas une réclamation automatique de YouTube. Une reprise ou un remix peut
+  aussi avoir été mal étiqueté par la personne qui l'a publié.
+
 ### Voix de synthèse
 
 L'onglet **Voix** d'Export règle le texte (300 caractères au plus), la voix, la vitesse, le
@@ -289,6 +309,31 @@ volume et le moment. Ces réglages sont dans `clip_XX.montage.json`, sous `voix`
 - `mode` vaut `dessus` (par défaut) ou `avant`. Avant le clip, la première image gardée reste
   figée pendant la voix, puis l'image, le son et les textes du clip démarrent ensemble. La
   vidéo dure plus longtemps d'autant, `debut` ne sert pas et seule la musique est baissée.
+- Les emojis ne sont pas lus.
+- `effet` change la hauteur et la rapidité avec FFmpeg : `energique`, `ecureuil` ou `grave`.
+
+Avec `mode` à `intro`, une petite intro précède le clip. `duree_intro` est sa durée minimale
+(2 à 8 s, 3 par défaut) : elle s'allonge si la voix a besoin de plus.
+
+- Le fond est l'image floutée et un peu assombrie, avec un zoom lent ; la même image est nette au
+  milieu. C'est la première image gardée, ou `clip_XX.intro.png` si `image` est vrai.
+- Le texte est écrit par groupes de trois mots au plus. Le moment de chaque groupe est estimé
+  d'après sa longueur : il peut être un peu décalé du mot entendu. L'image arrive 0,4 à 0,9 s avant
+  la voix. Après elle, la phrase entière reste affichée si elle est lisible.
+- `ambiance` vaut `drole` (l'image rebondit et tremble, avec un « boing » calculé par FFmpeg) ou
+  `sobre`.
+- L'aperçu de la page montre seulement l'image figée et la voix.
+
+**Voix naturelles** : `voix_naturelles.py` télécharge Pocket TTS 4.0.1 et son modèle français dans
+`models/voix/` (248 Mo, ignoré par Git), après un clic.
+
+- Les versions et les empreintes SHA-256 sont fixes : un fichier différent est refusé.
+- Le programme est lancé à chaque lecture, avec des fichiers locaux seulement. Aucun serveur n'est
+  ouvert et le texte passe par l'entrée standard.
+- Les nombres sont écrits en lettres avant la lecture, car le modèle lit mal les chiffres. Toutes les
+  voix sont mises au même niveau. Marius est écarté : il déformait des mots aux essais.
+- Les voix du catalogue sous licence non commerciale (Cosette, Jean) ne sont pas proposées, et rien
+  ne permet de copier la voix de quelqu'un.
 
 ### Envoi sur YouTube
 

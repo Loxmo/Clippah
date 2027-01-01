@@ -126,6 +126,7 @@ def depuis_dict(donnees: Any, parametres: Parametres, duree: float) -> MontageCl
             coupes,
             _textes(donnees.get("titres", []), "titre", duree),
             parametres.musiques / musique if musique else None,
+            # Sans valeur, le montage date d'avant ce réglage : il garde l'ancien volume.
             _nombre(donnees.get("volume_musique", 0.15), "volume", 0, 1),
             _police(donnees.get("police")),
             _police(donnees.get("police_titre")),

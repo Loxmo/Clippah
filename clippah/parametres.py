@@ -35,6 +35,7 @@ DEUX_MONETISATIONS = (
 )
 DUREE_MIN, DUREE_MAX = 1.0, 3.0
 TAILLE_LOGO_MAX = 10 * 1024 * 1024
+PIXELS_IMAGE_MAX = 50_000_000
 TAILLE_MUSIQUE_MAX = 50 * 1024 * 1024
 MUSIQUES = (".mp3", ".wav", ".m4a", ".ogg", ".flac")
 DEFAUTS: dict[str, Any] = {
@@ -178,6 +179,35 @@ def _format_image(contenu: bytes) -> str | None:
     return None
 
 
+def enregistrer_image(
+    contenu: bytes, sortie: Path, tools: FFmpegTools | None = None
+) -> None:
+    """Convertit une image reçue en PNG ; ``sortie`` reste intacte en cas d'échec."""
+    lecteur = _format_image(contenu)
+    if lecteur is None:
+        raise ValueError("image PNG, JPG ou WebP attendue")
+    if len(contenu) > TAILLE_LOGO_MAX:
+        raise ValueError("image trop lourde (10 Mo au plus)")
+    tools = tools or find_ffmpeg_tools()
+    with tempfile.TemporaryDirectory(dir=sortie.parent) as temporaire:
+        source, image = Path(temporaire, "source"), Path(temporaire, "image.png")
+        source.write_bytes(contenu)
+        commande = [tools.ffmpeg, "-v", "error", "-nostdin", "-y"]
+        # Une image géante remplirait la mémoire une fois décompressée.
+        commande += ["-max_pixels", str(PIXELS_IMAGE_MAX)]
+        commande += ["-f", lecteur, "-i", str(source), "-frames:v", "1"]
+        commande += ["-vf", "scale='min(1280,iw)':'min(1280,ih)'"]
+        commande[-1] += ":force_original_aspect_ratio=decrease,format=rgba"
+        commande.append(str(image))
+        try:
+            resultat = subprocess.run(commande, capture_output=True, check=False)
+        except OSError as exc:
+            raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
+        if resultat.returncode != 0 or not image.is_file():
+            raise ValueError("image illisible")
+        os.replace(image, sortie)
+
+
 class Parametres:
     """Lecture et écriture du dossier de réglages."""
 
@@ -232,28 +262,8 @@ class Parametres:
         self, contenu: bytes, tools: FFmpegTools | None = None
     ) -> None:
         """Convertit l'image reçue en PNG ; l'ancien logo reste en cas d'échec."""
-        lecteur = _format_image(contenu)
-        if lecteur is None:
-            raise ValueError("image PNG, JPG ou WebP attendue")
-        if len(contenu) > TAILLE_LOGO_MAX:
-            raise ValueError("image trop lourde (10 Mo au plus)")
-        tools = tools or find_ffmpeg_tools()
         self.dossier.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=self.dossier) as temporaire:
-            source, sortie = Path(temporaire, "source"), Path(temporaire, "logo.png")
-            source.write_bytes(contenu)
-            commande = [tools.ffmpeg, "-v", "error", "-nostdin", "-y"]
-            commande += ["-f", lecteur, "-i", str(source), "-frames:v", "1"]
-            commande += ["-vf", "scale='min(1280,iw)':'min(1280,ih)'"]
-            commande[-1] += ":force_original_aspect_ratio=decrease,format=rgba"
-            commande.append(str(sortie))
-            try:
-                resultat = subprocess.run(commande, capture_output=True, check=False)
-            except OSError as exc:
-                raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
-            if resultat.returncode != 0 or not sortie.is_file():
-                raise ValueError("image illisible")
-            os.replace(sortie, self.logo)
+        enregistrer_image(contenu, self.logo, tools)
 
     def retirer_logo(self) -> dict[str, Any]:
         """Supprime le logo ; sans texte, l'écran de fin est aussi désactivé."""

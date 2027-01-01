@@ -68,7 +68,14 @@ from media import MediaError
 import montage_best_of
 import montage_fichier
 import musique
-from parametres import DEFAUTS, TAILLE_LOGO_MAX, TAILLE_MUSIQUE_MAX, Parametres
+import musiques_libres
+from parametres import (
+    DEFAUTS,
+    TAILLE_LOGO_MAX,
+    TAILLE_MUSIQUE_MAX,
+    Parametres,
+    enregistrer_image,
+)
 from polices import POLICES
 from stockage import (
     _apercu_public,
@@ -80,7 +87,9 @@ from stockage import (
 import statistiques
 import tiktok
 import titres_ia
+import vertical
 import voix
+import voix_naturelles
 import youtube
 
 # Nom affiché dans les titres, le menu et le README (seul endroit à modifier
@@ -181,6 +190,10 @@ def create_app(
     )
     analyses_musique = musique.Analyses(
         Path(choix_csv).resolve().parent / "parametres" / "musique.json"
+    )
+    libres = musiques_libres.MusiquesLibres(
+        parametres,
+        (dossier_youtube or youtube.dossier_defaut()).with_name("openverse"),
     )
     ressources_best_of = ecran_best_of.Ressources(
         logo=parametres.logo,
@@ -309,6 +322,8 @@ def create_app(
             texte_voix_max=voix.TEXTE_MAX,
             vitesse_min=voix.VITESSE_MIN,
             vitesse_max=voix.VITESSE_MAX,
+            intro_min=voix.INTRO_MIN,
+            intro_max=voix.INTRO_MAX,
         )
 
     @app.get("/file-attente")
@@ -500,18 +515,100 @@ def create_app(
             return jsonify({"erreur": f"Musique non enregistrée : {exc}"}), 500
         return jsonify({"musiques": parametres.liste_musiques(), "ajoutee": ajoutee})
 
+    def _libre(action: Callable[[], Any]):
+        """Exécute une demande à Openverse et traduit ses erreurs."""
+        try:
+            return action()
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except musiques_libres.MusiqueErreur as exc:
+            return jsonify({"erreur": str(exc)}), 502
+        except OSError:
+            return jsonify({"erreur": "enregistrement impossible sur ce PC"}), 500
+
+    @app.get("/api/musiques-libres")
+    def api_musiques_libres():
+        page = request.args.get("page", 1, type=int)
+        return _libre(lambda: jsonify(libres.chercher(request.args.get("q"), page)))
+
+    @app.get("/api/musiques-libres/credits")
+    def api_musiques_libres_credits():
+        return jsonify({"credits": libres.credits()})
+
+    @app.get("/api/musiques-libres/<ident>/ecoute")
+    def api_musiques_libres_ecoute(ident: str):
+        def envoyer():
+            contenu = libres.ecouter(ident)[1]
+            extension = musiques_libres._extension(contenu)
+            reponse = send_file(
+                io.BytesIO(contenu), download_name=f"ecoute{extension}", conditional=True
+            )
+            reponse.headers["X-Content-Type-Options"] = "nosniff"
+            return reponse
+
+        return _libre(envoyer)
+
+    @app.post("/api/musiques-libres/<ident>")
+    def api_musiques_libres_ajouter(ident: str):
+        """Télécharge le morceau sur ce PC ; son adresse ne vient jamais de la page."""
+
+        def ajouter():
+            ajoutee = libres.ajouter(ident)
+            return jsonify(
+                {
+                    "ajoutee": ajoutee,
+                    "musiques": parametres.liste_musiques(),
+                    "credits": libres.credits(),
+                }
+            )
+
+        return _libre(ajouter)
+
+    @app.get("/api/openverse")
+    def api_openverse():
+        return jsonify(libres.etat())
+
+    @app.put("/api/openverse")
+    def api_openverse_cle():
+        def enregistrer():
+            libres.enregistrer_cle(request.get_json(silent=True))
+            return jsonify(libres.etat())
+
+        return _libre(enregistrer)
+
+    @app.delete("/api/openverse")
+    def api_openverse_retirer():
+        def retirer():
+            libres.retirer_cle()
+            return jsonify(libres.etat())
+
+        return _libre(retirer)
+
     @app.get("/media-musique/<nom>")
     def media_musique(nom: str):
         if nom not in parametres.liste_musiques():
             abort(404)
         return send_file((parametres.musiques / nom).resolve(), conditional=True)
 
+    installation_voix = voix_naturelles.Installation()
+
     @app.get("/api/voix")
     def api_voix():
+        naturelles = installation_voix.etat()
         try:
-            return jsonify({"voix": voix.lister()})
+            return jsonify({"voix": voix.lister(), "naturelles": naturelles})
         except voix.VoixErreur as exc:
-            return jsonify({"voix": [], "erreur": str(exc)})
+            return jsonify({"voix": [], "erreur": str(exc), "naturelles": naturelles})
+
+    @app.get("/api/voix/naturelles")
+    def api_voix_naturelles():
+        return jsonify(installation_voix.etat())
+
+    @app.post("/api/voix/naturelles")
+    def api_voix_naturelles_installer():
+        """Télécharge les voix naturelles, après un clic seulement."""
+        installation_voix.lancer()
+        return jsonify(installation_voix.etat())
 
     @app.post("/api/voix/essai")
     def api_voix_essai():
@@ -774,6 +871,7 @@ def create_app(
             "source_url": url_video(clip),
             "montage_url": url("api_export_montage"),
             "creer_url": url("api_export_creer"),
+            "intro_url": url("api_export_intro"),
             "youtube_url": url("api_export_youtube"),
             "youtube": envois.etat(clip.cle, clip.video, version),
             "tiktok_url": url("api_export_tiktok"),
@@ -838,6 +936,31 @@ def create_app(
             return jsonify({"erreur": MESSAGE_ANALYSE_EN_COURS}), 409
         file_export.ajouter(clip.cle, clip.video)
         return jsonify(etat_export(clip))
+
+    @app.get("/api/export/<vod>/<debut>/<fin>/intro")
+    def api_export_intro(vod: str, debut: str, fin: str):
+        image = vertical.chemin_image(clip_demande(vod, debut, fin).video)
+        try:
+            contenu = image.read_bytes()
+        except OSError:
+            abort(404)
+        reponse = send_file(io.BytesIO(contenu), mimetype="image/png")
+        reponse.headers["Cache-Control"] = "no-store"
+        return reponse
+
+    @app.post("/api/export/<vod>/<debut>/<fin>/intro")
+    def api_export_intro_image(vod: str, debut: str, fin: str):
+        """Copie une image à côté du clip, sous un nom fixe."""
+        clip = clip_demande(vod, debut, fin)
+        if (request.content_length or 0) > TAILLE_LOGO_MAX:
+            return jsonify({"erreur": "image trop lourde (10 Mo au plus)"}), 413
+        try:
+            enregistrer_image(request.get_data(), vertical.chemin_image(clip.video))
+        except ValueError as exc:
+            return jsonify({"erreur": str(exc)}), 400
+        except (MediaError, OSError):
+            return jsonify({"erreur": "Image non enregistrée."}), 500
+        return jsonify({"image": True})
 
     @app.put("/api/export/<vod>/<debut>/<fin>/youtube")
     def api_export_youtube(vod: str, debut: str, fin: str):

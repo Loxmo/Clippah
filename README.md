@@ -122,9 +122,9 @@ tu n'as rien à changer. Sinon, chaque onglet règle une chose :
 | **Sous-titres** | Corriger le texte, en ajouter, changer leur hauteur et leur police |
 | **Cadrage** | Choisir ce qu'on voit à chaque moment : ta caméra, le jeu ou les deux |
 | **Titres** | Afficher un titre en haut de la vidéo, avec la police de ton choix |
-| **Voix** | Faire lire un texte par une voix de synthèse, par-dessus le clip ou avant lui, sur une image figée |
+| **Voix** | Faire lire un texte par une voix de synthèse, avec un effet : par-dessus le clip, avant lui sur une image figée, ou dans une petite intro |
 | **Coupes** | Revoir les passages retirés, les ajuster ou les remettre |
-| **Musique** | Ajouter un morceau et régler son volume |
+| **Musique** | Chercher une musique libre, l'écouter et l'ajouter, ou prendre un fichier du PC, puis régler son volume |
 | **YouTube** | Préparer le titre et la description, puis envoyer la vidéo |
 | **TikTok** | Préparer la légende, la copier et noter les vidéos publiées |
 
@@ -282,6 +282,10 @@ Aucun de ces fichiers n'est envoyé sur GitHub. Ne déplace pas et ne renomme pa
   du fichier à la place du lien.
 - **L'onglet Voix est vide** : ajoute une voix française dans les paramètres de Windows,
   **Heure et langue**, puis **Voix**.
+- **La recherche de musiques s'arrête** : sans clé, Openverse accepte environ 10 recherches par
+  jour. Une clé gratuite se colle dans **Paramètres**, **Musiques libres**.
+- **Les voix font robot** : dans l'onglet **Voix**, clique sur **Télécharger les voix naturelles**
+  (248 Mo). Elles marchent ensuite sans Internet. Pour les retirer, supprime `models/voix/`.
 
 ## Prévu pour la V5
 
@@ -289,6 +293,11 @@ Un petit outil de montage intégré à Clippah, simple, pour faire ses clips soi
 pas encore fait.
 
 ## Pour aller plus loin
+
+Les voix naturelles utilisent [Pocket TTS](https://github.com/kyutai-labs/pocket-tts), de Kyutai
+(code MIT, modèle [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Estelle et
+Javert sont des voix CC0. Éponine vient du corpus
+[VCTK](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0).
 
 [Détails techniques](docs/technique.md) : options des scripts, organisation du code,
 tests, mesures et limites connues.

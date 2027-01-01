@@ -1,7 +1,8 @@
-"""Voix de synthèse lue dans une vidéo, avec les voix installées dans Windows.
+"""Voix de synthèse lue dans une vidéo.
 
-Rien n'est envoyé sur Internet et rien n'est à installer : PowerShell, présent sur
-tous les Windows 10 et 11, écrit la lecture dans un fichier WAV.
+Les voix installées dans Windows marchent sans rien ajouter : PowerShell, présent sur
+tous les Windows 10 et 11, écrit la lecture dans un fichier WAV. Des voix plus naturelles
+peuvent être téléchargées (``voix_naturelles.py``). Le texte n'est jamais envoyé sur Internet.
 """
 
 from __future__ import annotations
@@ -18,10 +19,24 @@ import tempfile
 from typing import Any
 import wave
 
+from media import MediaError, find_ffmpeg_tools
+import voix_naturelles
+from voix_naturelles import VoixErreur
+
 TEXTE_MAX = 300
 VITESSE_MIN, VITESSE_MAX = 0.7, 1.6
-# Par-dessus le clip, ou avant lui sur sa première image figée.
-MODES = DESSUS, AVANT = "dessus", "avant"
+# Durée minimale d'une intro, en secondes ; une voix plus longue l'allonge.
+INTRO_MIN, INTRO_MAX, INTRO_DEFAUT = 2.0, 8.0, 3.0
+# Par-dessus le clip, avant lui sur sa première image figée, ou dans une intro.
+MODES = DESSUS, AVANT, INTRO = "dessus", "avant", "intro"
+AMBIANCES = SOBRE, DROLE = "sobre", "drole"
+# Hauteur et rapidité de la voix, multipliées par ces nombres.
+EFFETS = {
+    "normal": (1.0, 1.0),
+    "energique": (1.08, 1.15),
+    "ecureuil": (1.5, 1.1),
+    "grave": (0.78, 0.95),
+}
 DELAI = 60
 # Les voix de Windows finissent par plus d'une demi-seconde de silence.
 SEUIL_SILENCE = 30  # sur 32767 : plus bas que la fin d'un mot, même douce
@@ -57,24 +72,25 @@ try { $flux.CopyTo($fichier) } finally { $fichier.Dispose(); $flux.Dispose() }
 """
 
 
-class VoixErreur(RuntimeError):
-    """Erreur lisible de la voix de synthèse."""
-
-
 @dataclass(frozen=True)
 class Voix:
     """Phrase lue dans une vidéo ; sans texte, rien n'est lu.
 
     ``debut`` est un instant du clip d'origine, comme pour les titres. Il ne sert pas
-    quand la voix est lue avant le clip.
+    quand la voix est lue avant le clip. ``ambiance``, ``image`` et ``duree_intro``
+    ne servent qu'à l'intro ; l'image choisie est rangée à côté du clip (``vertical.chemin_image``).
     """
 
     texte: str = ""
     nom: str = ""
     debut: float = 0.0
-    volume: float = 1.0
+    volume: float = 0.7
     vitesse: float = 1.0
     mode: str = DESSUS
+    effet: str = "normal"
+    ambiance: str = DROLE
+    image: bool = False
+    duree_intro: float = INTRO_DEFAUT
 
     def en_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -113,7 +129,18 @@ def _powershell(demande: Path | None = None) -> str:
 
 
 def lister() -> list[dict[str, str]]:
-    """Voix installées, les françaises d'abord."""
+    """Voix utilisables : les naturelles si elles sont là, puis celles de Windows."""
+    naturelles = voix_naturelles.lister()
+    try:
+        return naturelles + _lister_windows()
+    except VoixErreur:
+        if naturelles:
+            return naturelles
+        raise
+
+
+def _lister_windows() -> list[dict[str, str]]:
+    """Voix installées dans Windows, les françaises d'abord."""
     try:
         donnees = json.loads(_powershell())
         voix = [{"nom": str(v["nom"]), "langue": str(v["langue"])} for v in donnees]
@@ -148,6 +175,12 @@ def depuis_dict(donnees: Any, duree: float) -> Voix:
     mode = donnees.get("mode", DESSUS)
     if mode not in MODES:
         raise ValueError("place de la voix invalide")
+    effet = donnees.get("effet", "normal")
+    if not isinstance(effet, str) or effet not in EFFETS:
+        raise ValueError("effet de la voix invalide")
+    ambiance, image = donnees.get("ambiance", DROLE), donnees.get("image", False)
+    if ambiance not in AMBIANCES or not isinstance(image, bool):
+        raise ValueError("intro invalide")
     return Voix(
         texte,
         nom.strip(),
@@ -155,6 +188,12 @@ def depuis_dict(donnees: Any, duree: float) -> Voix:
         _nombre(donnees.get("volume", 1.0), "volume de la voix", 0, 1),
         _nombre(donnees.get("vitesse", 1.0), "vitesse", VITESSE_MIN, VITESSE_MAX),
         mode,
+        effet,
+        ambiance,
+        image,
+        _nombre(
+            donnees.get("duree_intro", INTRO_DEFAUT), "durée de l'intro", INTRO_MIN, INTRO_MAX
+        ),
     )
 
 
@@ -185,29 +224,65 @@ def _couper_blancs(fichier: Path) -> None:
         provisoire.unlink(missing_ok=True)
 
 
+def _transformer(source: Path, sortie: Path, hauteur: float, rapidite: float) -> None:
+    """Change la hauteur et la rapidité d'une voix, avec FFmpeg."""
+    with wave.open(str(source)) as lu:
+        cadence = lu.getframerate()
+    # Lue plus vite, la voix monte ; atempo règle ensuite la durée sans toucher au ton.
+    filtre = (
+        f"asetrate={round(cadence * hauteur)},aresample={cadence},"
+        f"atempo={rapidite / hauteur:.4f}"
+    )
+    commande = [find_ffmpeg_tools().ffmpeg, "-v", "error", "-nostdin", "-y"]
+    commande += ["-i", str(source), "-af", filtre, "-c:a", "pcm_s16le", str(sortie)]
+    if subprocess.run(commande, capture_output=True, check=False).returncode != 0:
+        raise VoixErreur("l'effet n'a pas pu être appliqué à la voix")
+
+
 def dire(voix_demandee: Voix, sortie: Path) -> Path:
-    """Lit un texte dans ``sortie`` (WAV) ; sans nom, prend la première voix."""
+    """Lit un texte dans ``sortie`` (WAV) ; sans nom, prend la première voix de Windows."""
+    hauteur, rapidite = EFFETS[voix_demandee.effet]
+    nom = voix_demandee.nom
+    with tempfile.TemporaryDirectory(prefix="clips_voix_") as dossier:
+        brut = Path(dossier) / "voix.wav"
+        if nom in voix_naturelles.VOIX:
+            voix_naturelles.lire(voix_demandee.texte, nom, brut)
+            rapidite *= voix_demandee.vitesse  # ce modèle ne règle pas sa vitesse
+        else:
+            _dire_windows(voix_demandee, brut, Path(dossier) / "demande.json")
+        if not brut.is_file() or brut.stat().st_size < 100:
+            raise VoixErreur("ce texte n'a pas pu être lu")
+        try:
+            if (hauteur, rapidite) == (1.0, 1.0):
+                shutil.copyfile(brut, sortie)
+            else:
+                _transformer(brut, sortie, hauteur, rapidite)
+        except (wave.Error, EOFError, OSError, MediaError):
+            raise VoixErreur("l'effet n'a pas pu être appliqué à la voix") from None
+    _couper_blancs(sortie)
+    if nom in voix_naturelles.VOIX:
+        voix_naturelles.egaliser(sortie)
+    return sortie
+
+
+def _dire_windows(voix_demandee: Voix, sortie: Path, demande: Path) -> None:
     nom = voix_demandee.nom
     if not nom:
-        voix = lister()
+        voix = _lister_windows()
         if not voix:
             raise VoixErreur("aucune voix n'est installée dans Windows")
         nom = voix[0]["nom"]
-    with tempfile.TemporaryDirectory(prefix="clips_voix_") as dossier:
-        demande = Path(dossier) / "demande.json"
-        demande.write_text(
-            json.dumps(
-                {
-                    "texte": voix_demandee.texte,
-                    "nom": nom,
-                    "vitesse": voix_demandee.vitesse,
-                    "sortie": str(sortie.resolve()),
-                }
-            ),
-            encoding="utf-8",
-        )
-        _powershell(demande)
-    if not sortie.is_file() or sortie.stat().st_size < 100:
-        raise VoixErreur("Windows n'a pas pu lire ce texte")
-    _couper_blancs(sortie)
-    return sortie
+    demande.write_text(
+        json.dumps(
+            {
+                # Windows lirait le nom de chaque emoji à voix haute.
+                "texte": voix_naturelles.texte_a_lire(voix_demandee.texte)
+                or voix_demandee.texte,
+                "nom": nom,
+                "vitesse": voix_demandee.vitesse,
+                "sortie": str(sortie.resolve()),
+            }
+        ),
+        encoding="utf-8",
+    )
+    _powershell(demande)

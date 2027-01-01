@@ -75,6 +75,9 @@ journal.txt
 ggml-*.bin*
 models/modele-choisi.txt
 
+# Voix naturelles téléchargées
+/models/voix/
+
 # Exécutable, installation et zip : ils passent par les releases GitHub
 /Clippah-fichiers/
 /build/

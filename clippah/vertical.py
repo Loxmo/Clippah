@@ -9,7 +9,8 @@ cadrage peut changer pendant le clip :
 - ``camera-seule`` : la grande caméra en carré, sur un fond flou ;
 - ``camera-pleine`` : pareil, quand la caméra remplit tout l'écran.
 
-Un écran de fin (logo et texte sur la dernière image floutée) peut être ajouté.
+Un écran de fin (logo et texte sur la dernière image floutée) peut être ajouté, et une
+intro peut précéder le clip : une image, et le texte lu par la voix écrit en grand.
 
 Le clip d'origine et la VOD ne sont jamais modifiés.
 """
@@ -19,12 +20,14 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+import math
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+import textwrap
 
 from media import (
     FFmpegTools,
@@ -73,6 +76,24 @@ HAUTEUR_TITRE = {
 
 # Volume du clip et de la musique pendant que la voix de synthèse parle.
 VOLUME_SOUS_VOIX = 0.25
+
+# Intro : pause après la voix, fondu vers le clip, place de l'image et du texte.
+INTRO_PAUSE, INTRO_FONDU = 0.1, 0.15
+# Avant la voix, l'image arrive seule ; un peu plus longtemps si l'intro est longue.
+INTRO_AVANCE, INTRO_AVANCE_MAX, INTRO_AVANCE_PART = 0.4, 0.9, 0.2
+# Après la voix, la phrase entière est montrée si elle reste lisible.
+INTRO_RELECTURE, INTRO_LIGNES, INTRO_HAUTEUR, TAILLE_RELECTURE_MIN = 0.5, 4, 400, 80
+INTRO_IMAGE = (880, 740)
+INTRO_IMAGE_Y, INTRO_TEXTE_Y = 1060, 470
+INTRO_BORD = 12
+TAILLE_INTRO = 150
+INTRO_CARACTERES, INTRO_MOTS = 12, 3
+INTRO_CADENCE = 60
+# Petit « boing » calculé par FFmpeg, joué quand l'image arrive.
+SON_INTRO = (
+    "aevalsrc='0.28*sin(2*PI*(260*t+1100*t*t)+4*sin(2*PI*19*t))*exp(-9*t)"
+    "*min(1,t*200)':d=0.5:s=48000,aformat=sample_rates=48000:channel_layouts=stereo"
+)
 
 DUREE_MIN = 0.05  # plus court, un passage ou un texte est ignoré
 
@@ -139,7 +160,7 @@ class Montage:
     coupes: tuple[tuple[float, float], ...] = ()  # passages retirés
     titres: tuple[Caption, ...] = ()
     musique: Path | None = None
-    volume_musique: float = 0.15
+    volume_musique: float = 0.07
     # Polices choisies pour ce clip ; ``None`` : celles des réglages.
     police: str | None = None
     police_titre: str | None = None
@@ -263,9 +284,190 @@ def _filtre_plan(nom: str, cadrage: str, reglages: Reglages) -> list[str]:
     ]
 
 
+def chemin_image(clip: Path) -> Path:
+    """Image choisie pour l'intro d'un clip."""
+    return clip.with_suffix(".intro.png")
+
+
+def _avance_voix(montage: Montage, duree_voix: float) -> float:
+    """Temps laissé à l'image de l'intro avant le premier mot."""
+    if montage.voix.mode != synthese.INTRO:
+        return 0.0
+    reste = montage.voix.duree_intro - duree_voix - INTRO_PAUSE
+    return min(INTRO_AVANCE_MAX, max(INTRO_AVANCE, INTRO_AVANCE_PART * reste))
+
+
 def _duree_figee(montage: Montage, duree_voix: float | None) -> float:
-    """Durée de la première image figée, quand la voix est lue avant le clip."""
-    return duree_voix if duree_voix and montage.voix.mode == synthese.AVANT else 0.0
+    """Durée ajoutée avant le clip, quand la voix est lue avant lui."""
+    if not duree_voix or montage.voix.mode == synthese.DESSUS:
+        return 0.0
+    if montage.voix.mode == synthese.AVANT:
+        return duree_voix
+    lecture = _avance_voix(montage, duree_voix) + duree_voix + INTRO_PAUSE
+    return max(montage.voix.duree_intro, lecture)
+
+
+def _entree_voix(montage: Montage, outro: Outro | None) -> int:
+    """Rang de la voix dans les entrées ; les deux images de l'intro la suivent."""
+    return 1 + bool(outro and outro.logo) + bool(montage.musique)
+
+
+def _filtre_intro(montage: Montage, outro: Outro | None, figee: float) -> list[str]:
+    """Pose l'intro sur ``[monte]``, dont le début est figé ; finit sans étiquette."""
+    fond = _entree_voix(montage, outro) + 1
+    images = math.ceil(figee * INTRO_CADENCE)
+    video = "scale=out_color_matrix=bt709:out_range=tv,format="
+    carte, x, y = "", "(W-w)/2", f"{INTRO_IMAGE_Y}-h/2"
+    if montage.voix.ambiance == synthese.DROLE:
+        # L'image monte, dépasse un peu sa place, puis tremble et se balance doucement.
+        carte = "rotate=a='0.07*sin(17*t)*exp(-2.2*t)+0.012*sin(1.8*t)':c=black@0:ow='hypot(iw,ih)':oh=ow,"
+        x += "+14*sin(41*t)*exp(-3.5*t)"
+        y += "+1300*exp(-11*t)*cos(13*t)"
+    return [
+        f"[{fond}:v]{video}yuv444p,zoompan=z='1+0.1*on/{images}'"
+        f":x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d={images}"
+        f":s={LARGEUR}x{HAUTEUR}:fps={INTRO_CADENCE},setsar=1[introfond]",
+        f"[{fond + 1}:v]format=rgba,{carte}{video}yuva444p[introcarte]",
+        f"[introfond][introcarte]overlay=x='{x}':y='{y}':eval=frame:format=yuv444,"
+        f"format=yuva420p,fade=t=out:st={figee - INTRO_FONDU:.3f}:d={INTRO_FONDU}"
+        ":alpha=1[intro]",
+        "[monte][intro]overlay=eof_action=pass,setsar=1",
+    ]
+
+
+def _preparer_intro(
+    clip: Path, montage: Montage, duree: float, dossier: Path, tools: FFmpegTools
+) -> None:
+    """Écrit le fond flou et l'image nette de l'intro dans ``dossier``."""
+    image = chemin_image(clip)
+    if montage.voix.image:
+        if not image.is_file():
+            raise MediaError("Image de l'intro introuvable : choisis-la à nouveau.")
+        source = ["-i", str(image)]
+    else:
+        # La première image gardée, comme celle qui reste figée.
+        gardes = passages_gardes(montage.coupes, duree)
+        source = ["-ss", f"{gardes[0][0] if gardes else 0:.3f}", "-i", str(clip)]
+    largeur, hauteur = INTRO_IMAGE
+    graphe = (
+        "[0:v]scale=iw*sar:ih,setsar=1,format=rgba,split[a][b];"
+        f"[a]scale={LARGEUR}:{HAUTEUR}:force_original_aspect_ratio=increase,"
+        f"crop={LARGEUR}:{HAUTEUR},scale=270:480,gblur=sigma=7,"
+        f"scale={LARGEUR}:{HAUTEUR}:flags=bicubic,lutrgb=r=val*0.7:g=val*0.7:b=val*0.7,"
+        "format=rgb24[fond];"
+        f"[b]scale={largeur}:{hauteur}:force_original_aspect_ratio=decrease"
+        f":flags=lanczos,pad=iw+{2 * INTRO_BORD}:ih+{2 * INTRO_BORD}"
+        f":{INTRO_BORD}:{INTRO_BORD}:white[carte]"
+    )
+    commande = [tools.ffmpeg, "-v", "error", "-nostdin", "-y", *source]
+    commande += ["-filter_complex", graphe]
+    commande += ["-map", "[fond]", "-frames:v", "1", "fond.png"]
+    commande += ["-map", "[carte]", "-frames:v", "1", "carte.png"]
+    try:
+        resultat = subprocess.run(
+            commande, cwd=dossier, capture_output=True, check=False
+        )
+    except OSError as exc:
+        raise MediaError(f"Impossible de lancer FFmpeg : {exc}") from exc
+    if resultat.returncode != 0 or not Path(dossier, "carte.png").is_file():
+        raise MediaError("L'image de l'intro est illisible.")
+
+
+def _groupes_intro(texte: str) -> list[list[str]]:
+    """Découpe un texte en groupes de quelques mots, sur deux lignes au plus."""
+    mots: list[str] = []
+    for mot in texte.split():
+        # « ? » ou un emoji seul restent avec le mot d'avant.
+        if mots and not any(c.isalnum() for c in mot):
+            mots[-1] += f"\u00a0{mot}"
+        else:
+            mots.append(mot)
+    groupes: list[list[str]] = []
+    for mot in mots:
+        precedent = groupes[-1] if groupes else []
+        pause = bool(precedent) and precedent[-1].endswith((".", ",", "!", "?", ":", ";", "…"))
+        if (
+            precedent
+            and not pause
+            and len(precedent) < INTRO_MOTS
+            and max(map(len, _deux_lignes([*precedent, mot]))) <= INTRO_CARACTERES
+        ):
+            precedent.append(mot)
+        else:
+            groupes.append([mot])
+    return groupes
+
+
+def _deux_lignes(mots: list[str]) -> list[str]:
+    """Une ligne si elle est courte, sinon les deux lignes les plus égales."""
+    entiere = " ".join(mots)
+    if len(mots) == 1 or len(entiere) <= INTRO_CARACTERES:
+        return [entiere]
+    return min(
+        ([" ".join(mots[:n]), " ".join(mots[n:])] for n in range(1, len(mots))),
+        key=lambda lignes: max(map(len, lignes)),
+    )
+
+
+def _phrase_entiere(mots: list[str]) -> tuple[list[str], int] | None:
+    """Lignes et taille de toute la phrase ; ``None`` si elle serait trop petite."""
+    meilleure: tuple[list[str], int] = ([], 0)
+    for nombre in range(1, min(INTRO_LIGNES, len(mots)) + 1):
+        # La plus petite largeur qui fait tenir les mots sur ce nombre de lignes.
+        for largeur in range(max(map(len, mots)), len(" ".join(mots)) + 1):
+            lignes = textwrap.wrap(
+                " ".join(mots), largeur, break_long_words=False, break_on_hyphens=False
+            )
+            if len(lignes) <= nombre:
+                break
+        taille = min(
+            TAILLE_INTRO,
+            TAILLE_INTRO * INTRO_CARACTERES // max(map(len, lignes)),
+            int(INTRO_HAUTEUR / (1.2 * len(lignes))),
+        )
+        if taille > meilleure[1]:
+            meilleure = lignes, taille
+    return meilleure if meilleure[1] >= TAILLE_RELECTURE_MIN else None
+
+
+def _evenements_intro(montage: Montage, duree_voix: float, figee: float) -> list[str]:
+    """Texte lu, écrit en grand et réparti sur la voix selon sa longueur."""
+    groupes = _groupes_intro(montage.voix.texte)
+    # Une ponctuation compte comme une petite pause.
+    poids = [
+        sum(3 if c in ".,!?:;…" else c.isalnum() for c in "".join(groupe)) + len(groupe)
+        for groupe in groupes
+    ]
+    debut = _avance_voix(montage, duree_voix)
+    debut_voix = debut + synthese.BLANC_DEBUT
+    parole = max(DUREE_MIN, duree_voix - synthese.BLANC_DEBUT - synthese.BLANC_FIN)
+    textes: list[tuple[float, float, list[str], int]] = []
+    lus = 0
+    for groupe, part in zip(groupes, poids):
+        lus += part
+        fin = debut_voix + parole * lus / sum(poids)
+        lignes = _deux_lignes(groupe)
+        longueur = max(INTRO_CARACTERES, *map(len, lignes))
+        textes.append((debut, fin, lignes, TAILLE_INTRO * INTRO_CARACTERES // longueur))
+        debut = fin
+    entiere = _phrase_entiere([mot for groupe in groupes for mot in groupe])
+    if len(groupes) > 1 and entiere and figee - debut >= INTRO_RELECTURE:
+        textes.append((debut, figee, *entiere))
+    elif textes:
+        textes[-1] = (textes[-1][0], figee, *textes[-1][2:])
+    evenements: list[str] = []
+    for rang, (debut, fin, lignes, taille) in enumerate(textes):
+        effets = ""
+        if rang == len(textes) - 1:
+            effets = rf"\fad(0,{round(INTRO_FONDU * 1000)})"
+        if montage.voix.ambiance == synthese.DROLE:
+            effets += r"\fscx70\fscy70\t(0,70,\fscx108\fscy108)\t(70,130,\fscx100\fscy100)"
+        evenements.append(
+            f"Dialogue: 1,{_temps_ass(debut)},{_temps_ass(fin)},Texte,"
+            rf"{{\pos({LARGEUR // 2},{INTRO_TEXTE_Y})\fs{taille}\bord10{effets}}}"
+            + _texte_ass("\n".join(lignes))
+        )
+    return evenements
 
 
 def _filtre_outro(outro: Outro, instant: float, texte: str) -> list[str]:
@@ -346,21 +548,37 @@ def _ajouter_voix(
     duree_voix: float,
 ) -> list[str]:
     """Pose la voix de synthèse ; le reste du son baisse, ou attend qu'elle ait fini."""
-    entree = 1 + bool(outro and outro.logo) + bool(montage.musique)
+    entree = _entree_voix(montage, outro)
     figee = _duree_figee(montage, duree_voix)
     fin = figee + temps_monte(duree, montage.coupes) + (outro.duree if outro else 0)
-    debut = 0.0 if figee else temps_monte(montage.voix.debut, montage.coupes)
+    if figee:
+        debut = _avance_voix(montage, duree_voix)
+    else:
+        debut = temps_monte(montage.voix.debut, montage.coupes)
     parole = (
         f"[{entree}:a:0]aformat=sample_rates=48000:channel_layouts=stereo,"
         f"volume={montage.voix.volume:.3f},adelay={round(debut * 1000)}:all=1,"
         f"apad,atrim=end={fin:.3f}"
     )
+    boing = ""
+    if figee and (montage.voix.mode, montage.voix.ambiance) == (
+        synthese.INTRO, synthese.DROLE,
+    ):  # fmt: skip
+        boing = f"{SON_INTRO}[boing]"
     if not (avec_son or montage.musique):
-        return [f"{parole}[son]"]
+        if not boing:
+            return [f"{parole}[son]"]
+        return [
+            f"{parole}[parole]",
+            boing,
+            "[parole][boing]amix=inputs=2:duration=first:normalize=0,"
+            "alimiter=limit=0.97:level=0[son]",
+        ]
     # Le volume remonte en 0,4 s après le dernier mot.
     remontee = f"{VOLUME_SOUS_VOIX}+{1 - VOLUME_SOUS_VOIX}*(t-{debut + duree_voix:.3f})/0.4"
+    # Avant le clip, la musique est baissée dès le début.
     baisse = (
-        f"volume='if(lt(t,{debut:.3f}),1,"
+        f"volume='if(lt(t,{0.0 if figee else debut:.3f}),1,"
         f"clip({remontee},{VOLUME_SOUS_VOIX},1))':eval=frame"
     )
     if figee:
@@ -374,7 +592,9 @@ def _ajouter_voix(
     return [
         *filtres,
         f"{parole}[parole]",
-        "[sousvoix][parole]amix=inputs=2:duration=first:normalize=0,"
+        *([boing] if boing else []),
+        f"[sousvoix][parole]{'[boing]' if boing else ''}"
+        f"amix=inputs={3 if boing else 2}:duration=first:normalize=0,"
         "alimiter=limit=0.97:level=0[son]",
     ]
 
@@ -445,7 +665,7 @@ def construire_filtre(
     """Graphe FFmpeg des images, de ``[0:v]`` à ``[sortie]``.
 
     ``duree`` est celle du clip ; elle sert aux coupes et à l'écran de fin.
-    ``figee`` : durée ajoutée au début, sur la première image gardée.
+    ``figee`` : durée ajoutée au début, sur la première image gardée ou pour l'intro.
     """
     plans = _plans_gardes(montage, duree)
     noms = [f"p{index}" for index in range(len(plans))]
@@ -465,6 +685,10 @@ def construire_filtre(
     assemblage = f"{entrees}concat=n={len(plans)}:v=1:a=0"
     if figee:
         assemblage += f",tpad=start_mode=clone:start_duration={figee:.3f}"
+        if montage.voix.mode == synthese.INTRO:
+            filtres.append(f"{assemblage}[monte]")
+            *intro, assemblage = _filtre_intro(montage, outro, figee)
+            filtres += intro
     if outro:
         filtres.append(f"{assemblage}[clip]")
         filtres.extend(
@@ -559,11 +783,13 @@ def construire_ass(
     *,
     montage: Montage | None = None,
     figee: float = 0.0,
+    duree_voix: float = 0.0,
 ) -> str:
     """Textes ASS placés selon le cadrage affiché au même moment.
 
     ``montage`` ajoute les titres et règle la taille, la position et les coupes.
-    ``figee`` retarde tous les textes, comme le clip.
+    ``figee`` retarde tous les textes, comme le clip. ``duree_voix`` ajoute ceux de
+    l'intro, s'il y en a une.
     """
     montage = montage or Montage((Plan(0, "jeu-large"),))
     taille = montage.reglages.taille_texte
@@ -598,6 +824,8 @@ Format: Layer, Start, End, Style, Text
         for titre in montage.titres
     ]
     lignes: list[str] = []
+    if figee and duree_voix and montage.voix.mode == synthese.INTRO:
+        lignes += _evenements_intro(montage, duree_voix, figee)
     for style, hauteurs, decalage, caption in textes:
         # Aucun texte ne déborde sur l'écran de fin.
         limite = min(caption.end, duree) if outro else caption.end
@@ -665,7 +893,10 @@ def creer_vertical(
         raise MediaError(f"Musique introuvable : {montage.musique.name}")
     if outro and outro.logo and not outro.logo.is_file():
         raise MediaError(f"Logo de l'écran de fin introuvable : {outro.logo}")
-    avec_texte = bool(captions or montage.titres or (outro and outro.texte))
+    avec_intro = bool(montage.voix.texte) and montage.voix.mode == synthese.INTRO
+    avec_texte = bool(
+        captions or montage.titres or (outro and outro.texte) or avec_intro
+    )
 
     provisoire = sortie.with_name(f"{sortie.stem}.en-cours{sortie.suffix}")
     with tempfile.TemporaryDirectory(prefix="clips_vertical_") as dossier:
@@ -677,6 +908,8 @@ def creer_vertical(
                 raise MediaError(f"Voix de synthèse : {exc}") from exc
             duree_voix = probe_media(lecture, tools).duration
         figee = _duree_figee(montage, duree_voix)
+        if avec_intro:
+            _preparer_intro(source, montage, media.duration, Path(dossier), tools)
         # FFmpeg tourne dans ce dossier : aucun chemin Windows à échapper.
         fichier_ass = None
         if avec_texte:
@@ -689,6 +922,7 @@ def creer_vertical(
                     media.duration,
                     montage=montage,
                     figee=figee,
+                    duree_voix=duree_voix or 0.0,
                 ),
                 encoding="utf-8",
             )
@@ -704,6 +938,10 @@ def creer_vertical(
             commande += ["-stream_loop", "-1", "-i", str(montage.musique.resolve())]
         if duree_voix is not None:
             commande += ["-i", str(lecture)]
+        if avec_intro:
+            commande += ["-i", "fond.png", "-loop", "1"]
+            commande += ["-framerate", str(INTRO_CADENCE), "-t", f"{figee:.3f}"]
+            commande += ["-i", "carte.png"]
         filtre = construire_filtre(
             montage, fichier_ass, outro, media.duration, figee
         )

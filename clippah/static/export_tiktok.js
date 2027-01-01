@@ -192,5 +192,15 @@ window.OngletTikTok = ({
     dire("");
   }
 
-  return { ouvrir, maj, majDuree };
+  // Une légende vide reprend le texte de YouTube, crédit compris : elle reste vide.
+  function changerLegende(changer) {
+    const texte = legende.value.trim() ? changer(legende.value, legende.maxLength) : legende.value;
+    if (texte !== legende.value) {
+      legende.value = texte;
+      compter();
+      garder();
+    }
+  }
+
+  return { ouvrir, maj, majDuree, changerLegende };
 };

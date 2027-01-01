@@ -10,6 +10,7 @@
   <script src="{{ url_for('static', filename='parametres.js') }}" defer></script>
   <script src="{{ url_for('static', filename='youtube.js') }}" defer></script>
   <script src="{{ url_for('static', filename='tiktok.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='openverse.js') }}" defer></script>
 </head>
 <body class="clippah">
   {% set page_active = "parametres" %}
@@ -242,6 +243,33 @@
         Les vidéos s'envoient ensuite une par une depuis <a href="{{ url_for('page_export') }}">Export</a>,
         toujours en privé. Tes identifiants restent sur cet ordinateur, en dehors du projet.
         <a href="{{ url_for('page_aide') }}#connecter-youtube">Voir toutes les étapes</a>
+      </p>
+    </section>
+
+    <section id="openverse" class="panneau" aria-label="Musiques libres" data-url="{{ url_for('api_openverse') }}">
+      <h2>Musiques libres</h2>
+      <p id="openverse-etat" role="status" aria-live="polite">Chargement…</p>
+      <form id="formulaire-openverse" autocomplete="off" hidden>
+        <div class="champ">
+          <label for="openverse-id">client_id</label>
+          <input id="openverse-id" type="password" maxlength="300" autocomplete="off" required>
+        </div>
+        <div class="champ">
+          <label for="openverse-secret">client_secret</label>
+          <input id="openverse-secret" type="password" maxlength="300" autocomplete="off" required>
+        </div>
+        <div class="actions">
+          <button id="btn-openverse-cle" class="bouton secondaire" type="button">Enregistrer la clé</button>
+        </div>
+      </form>
+      <div class="actions">
+        <button id="btn-openverse-retirer" class="bouton secondaire" type="button" hidden>Retirer la clé</button>
+      </div>
+      <p id="message-openverse" class="message" role="status" aria-live="polite"></p>
+      <p class="aide">
+        La recherche de musiques d'Export marche sans clé, mais Openverse la limite à environ 10 par
+        jour. Une clé gratuite augmente cette limite. Elle reste sur cet ordinateur, en dehors du projet.
+        <a id="openverse-inscription" target="_blank" rel="noopener noreferrer">Comment obtenir une clé<span class="visuellement-cache"> (nouvel onglet)</span></a>
       </p>
     </section>
 

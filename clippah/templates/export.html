@@ -26,6 +26,8 @@
     data-media-musique-url="{{ url_for('media_musique', nom='') }}"
     data-voix-url="{{ url_for('api_voix') }}"
     data-essai-voix-url="{{ url_for('api_voix_essai') }}"
+    data-voix-naturelles-url="{{ url_for('api_voix_naturelles') }}"
+    data-musiques-libres-url="{{ url_for('api_musiques_libres') }}"
     data-manquantes-url="{{ url_for('api_export_manquantes') }}"
   >
     <h1 class="visuellement-cache">Export</h1>
@@ -145,11 +147,21 @@
               <select id="mode-voix" aria-describedby="aide-voix">
                 <option value="dessus">Par-dessus le clip</option>
                 <option value="avant">Avant le clip, sur une image figée</option>
+                <option value="intro">Intro avant le clip</option>
               </select>
             </label>
             <label class="curseur" for="vitesse-voix">
               <span>Vitesse : <output id="sortie-vitesse-voix"></output></span>
               <input id="vitesse-voix" type="range" min="{{ vitesse_min }}" max="{{ vitesse_max }}" step="0.05">
+            </label>
+            <label class="curseur" for="effet-voix">
+              Effet
+              <select id="effet-voix">
+                <option value="normal">Normal</option>
+                <option value="energique">Énergique</option>
+                <option value="ecureuil">Écureuil</option>
+                <option value="grave">Grosse voix</option>
+              </select>
             </label>
             <label class="curseur" for="volume-voix">
               <span>Volume : <output id="sortie-volume-voix"></output></span>
@@ -165,8 +177,42 @@
               La première image reste figée pendant la voix, puis le clip démarre en entier. La
               vidéo dure donc un peu plus longtemps.
             </p>
+            <p id="aide-voix-intro" class="aide" hidden>
+              Le texte s'affiche en grand pendant qu'il est lu, sur un fond flouté, puis le clip
+              démarre en entier. Une durée plus longue laisse le temps de relire la phrase ; pour une
+              voix plus lente, baisse la vitesse. L'aperçu montre seulement la première image du clip&nbsp;: crée la
+              vidéo pour voir l'intro.
+            </p>
           </div>
+          <div id="reglages-intro" class="curseurs" hidden>
+            <label class="curseur" for="duree-min-intro">
+              <span>Durée de l'intro : <output id="sortie-duree-intro"></output></span>
+              <input id="duree-min-intro" type="range" min="{{ intro_min }}" max="{{ intro_max }}" step="0.5" aria-describedby="duree-intro">
+            </label>
+            <label class="curseur" for="ambiance-intro">
+              Ambiance
+              <select id="ambiance-intro">
+                <option value="drole">Drôle</option>
+                <option value="sobre">Sobre</option>
+              </select>
+            </label>
+            <div class="curseur">
+              <span id="nom-image-intro">Image</span>
+              <div class="image-intro">
+                <img id="apercu-image-intro" alt="Image choisie pour l'intro" hidden>
+                <input id="fichier-image-intro" type="file" accept=".png,.jpg,.jpeg,.webp" hidden>
+                <button id="btn-image-intro" class="bouton secondaire" type="button">Choisir une image…</button>
+                <button id="btn-retirer-image-intro" class="bouton secondaire" type="button" hidden>Reprendre celle du clip</button>
+              </div>
+            </div>
+          </div>
+          <p id="duree-intro" class="aide" role="status" aria-live="polite" hidden></p>
           <p id="voix-etat" class="message" role="status" aria-live="polite"></p>
+          <div id="voix-naturelles" class="voix-naturelles" hidden>
+            <p id="voix-naturelles-etat" class="aide" role="status" aria-live="polite"></p>
+            <progress id="voix-naturelles-barre" max="1" value="0" aria-label="Téléchargement des voix" hidden></progress>
+            <button id="btn-voix-naturelles" class="bouton secondaire" type="button">Télécharger les voix naturelles</button>
+          </div>
           <div class="onglet-bas">
             <button id="btn-voix-ecouter" class="bouton secondaire" type="button">Écouter</button>
             <button id="btn-voix-titre" class="bouton secondaire" type="button">Reprendre le titre</button>
@@ -195,11 +241,30 @@
               <input id="volume-musique" type="range" min="0" max="0.6" step="0.01">
             </label>
           </div>
-          <p class="aide">Prends une musique libre de droits : YouTube et TikTok peuvent bloquer les autres.</p>
-          <div class="onglet-bas">
-            <input id="fichier-musique" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
-            <button id="btn-ajouter-musique" class="bouton secondaire" type="button">Ajouter un fichier…</button>
+          <div id="credit-musique" class="credit-musique" hidden>
+            <p class="aide"><strong id="credit-musique-titre"></strong> <span id="credit-musique-ligne"></span></p>
+            <button id="btn-credit-musique" class="bouton secondaire" type="button">Copier le crédit</button>
           </div>
+          <div>
+            <input id="fichier-musique" type="file" accept=".mp3,.wav,.m4a,.ogg,.flac" hidden>
+            <button id="btn-ajouter-musique" class="bouton secondaire" type="button">Ajouter un fichier du PC…</button>
+          </div>
+          <form id="recherche-musique" class="recherche-musique" role="search">
+            <label for="texte-recherche-musique">Chercher une musique libre</label>
+            <div class="recherche-musique-champ">
+              <input id="texte-recherche-musique" type="search" maxlength="100" autocomplete="off" placeholder="funny, cartoon, epic…" aria-describedby="aide-recherche-musique">
+              <button id="btn-recherche-musique" class="bouton secondaire" type="submit">Chercher</button>
+            </div>
+            <p id="aide-recherche-musique" class="aide">Écris en anglais, le choix est plus grand. Les morceaux viennent d'Openverse.</p>
+          </form>
+          <p id="recherche-musique-etat" class="message" role="status" aria-live="polite"></p>
+          <ul id="resultats-musique" class="resultats-musique" aria-label="Musiques trouvées"></ul>
+          <button id="btn-suite-musique" class="bouton secondaire" type="button" hidden>Voir plus de musiques</button>
+          <audio id="lecteur-musique-libre"></audio>
+          <p class="aide">
+            Une licence libre n'empêche pas YouTube de réclamer une musique par erreur : envoie d'abord
+            la vidéo en privé et vérifie. Les autres musiques peuvent être bloquées.
+          </p>
           <audio id="lecteur-musique" loop preload="auto"></audio>
         </section>
 

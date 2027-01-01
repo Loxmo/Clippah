@@ -3245,7 +3245,7 @@ kbd {
   align-self: start;
 }
 
-#formulaire-tiktok:not([hidden]) {
+:is(#formulaire-tiktok, #formulaire-openverse):not([hidden]) {
   display: grid;
   gap: 16px;
   margin-block: 16px;
@@ -4287,4 +4287,82 @@ button.tuile-stat[aria-pressed="true"] {
   :focus-visible {
     outline: 3px solid CanvasText;
   }
+}
+
+/* Voix : image de l'intro et voix à télécharger */
+.image-intro,
+.voix-naturelles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.image-intro img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.image-intro img[hidden],
+.voix-naturelles[hidden] {
+  display: none;
+}
+
+/* Musiques libres */
+.recherche-musique-champ,
+.credit-musique,
+.resultats-musique li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.recherche-musique label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.recherche-musique input {
+  flex: 1 1 180px;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--bord-champ);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.resultats-musique {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resultats-musique p {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.resultats-musique small {
+  display: block;
+}
+
+.credit-musique p {
+  flex: 1 1 200px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.credit-musique[hidden] {
+  display: none;
 }
